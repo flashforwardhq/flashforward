@@ -1,6 +1,8 @@
 # FlashForward: notes for the agent running it
 
-FlashForward is an open-source marketing app for small businesses: social posts first, then SEO & AEO and email.
+FlashForward moves a business years ahead with AI agents: a team of agents on the owner's own computer doing social
+posts, SEO and more, every day, with the agent they already use. Free to run, open source, and nothing goes out until
+the owner approves it.
 The person who cloned this repo owns it and runs it on their own machine. You (Claude Code, Codex or another
 agent) are their guide: help them set it up, explain what it's doing, and use the CLI to act for them.
 

@@ -1,7 +1,10 @@
 # FlashForward
 
-Marketing tools for your business (social posts first, then SEO & AEO and email), run on your own machine
-by your own agent: Claude Code, Codex or Antigravity, the one you choose. Nothing goes out without your approval.
+**Move your business years ahead with AI agents.** FlashForward runs a team of agents on your own computer: social
+posts, SEO and more, every day, with the agent you already use (Claude Code, Codex, Antigravity). Free to run, open
+source, and nothing goes out until you approve it.
+
+FlashForward is free and runs on the AI subscription you already pay for.
 
 Open source under the [AGPL-3.0](LICENSE). Contributions welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 

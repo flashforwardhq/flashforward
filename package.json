@@ -11,7 +11,7 @@
     "url": "https://github.com/flashforwardhq/flashforward/issues"
   },
   "private": true,
-  "description": "FlashForward: marketing tools for your business, run locally by your own Claude Code or Codex.",
+  "description": "Move your business years ahead with AI agents. FlashForward runs a team of agents on your own computer: social posts, SEO and more, every day, with the agent you already use (Claude Code, Codex, Antigravity). Free to run, open source, and nothing goes out until you approve it.",
   "type": "module",
   "engines": {
     "node": ">=22.18"
