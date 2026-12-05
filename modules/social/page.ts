@@ -1,0 +1,1445 @@
+// Social posts: every post has a purpose, an idea that serves it, and a style that carries the idea.
+// Tabs: Overview, Calendar, Ideas & Research, Plan, Styles, Results, Setup.
+// Data: state() in modules/social/module.ts → c.data.
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import './page.css';
+import { register, type ViewCtx, type FlowCtx } from '../../frontend/lib/modules/index.ts';
+import { weekPattern, mondayOf, weekNo, addDays as addDateDays, type PlanSettings, type Purpose } from './lib/plan.ts';
+import { contrast, paletteOf, backdropCss } from './styles/look.ts';
+
+const T = 'social';
+const PC: Record<string, string> = { entertain: 'yellow', connect: 'blue', show: 'purple', prove: 'green', teach: 'orange', sell: 'red' };
+const KIND: Record<string, string> = { moment: 'Moments coming up', voice: 'What buyers say', trend: 'Trends', competitor: 'Competitors', result: 'From your results' };
+const PRIMARY_METRIC: Record<string, { key: string; label: string }> = {
+  teach: { key: 'saves', label: 'Saves' },
+  entertain: { key: 'shares', label: 'Shares' },
+  connect: { key: 'comments', label: 'Comments' },
+  prove: { key: 'saves', label: 'Saves' },
+  show: { key: 'reach', label: 'Reach' },
+  sell: { key: 'reach', label: 'Reach' },
+};
+const STEP: Record<string, string> = {
+  research: 'Researching for next week’s posts', ideas: 'Thinking of post ideas', write_post: 'Making a post', study: 'Studying competitors on Instagram',
+  photos: 'Collecting your product photos', previews: 'Drawing style previews', learn: 'Learning from how posts did', measure: 'Reading how a post did',
+  publish: 'Posting on Instagram', check_instagram: 'Opening your Instagram in Chrome',
+};
+const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const LIVE = ['queued', 'running'];
+const IMG = /\.(png|jpe?g|webp)$/i;
+/** Names for the parts of a style's content, in the word editor. */
+const PART: Record<string, string> = { ending: 'Last slide', line: 'line', cta: 'button', hook: 'Cover', points: 'Point', tweets: 'Card', pages: 'Page', slides: 'Slide', messages: 'Message',
+  top: 'top', bottom: 'bottom', text: 'text', title: 'Title', worry: 'The worry', answer: 'The answer', facts: 'The facts', small: 'Small line', contact: 'Chat name', time: 'time' };
+
+// What you're looking at, kept while the page re-renders (reset when switching businesses).
+const ui = {
+  bizId: 0,
+  view: 'month' as 'week' | 'month',
+  week: 0,
+  month: 0,
+  open: 0,
+  dayPick: {} as Record<string, number>,
+  sdSlide: 0,
+  draft: null as any,
+  savingPlan: false,
+  edits: {} as Record<string, string>,
+  editItem: '',
+  captionDraft: '',
+  captionItem: '',
+  redoBusy: '',
+  rewriteBusy: '',
+  stylePickItem: '',
+  stylePickSel: '',
+  styleModal: null as null | { id: string; images: string[]; loading: boolean; error: string },
+  docId: 0,
+  lessonsEdit: null as string | null,
+  savingLessons: false,
+  metricOpen: '',
+  loop: '',
+  brand: null as any,
+  openIdea: 0,
+  noteKind: '',
+  notesAll: false,
+  lib: { kind: 'all', state: 'ready', purpose: 'all', group: 'all' },
+  phSel: null as string[] | null,
+};
+let C: ViewCtx; // the latest context, for actions
+
+function syncBiz(bid?: number) {
+  if (!bid || ui.bizId === bid) return;
+  ui.bizId = bid;
+  ui.week = 0; ui.month = 0; ui.open = 0; ui.dayPick = {}; ui.sdSlide = 0;
+  ui.draft = null; ui.savingPlan = false;
+  ui.edits = {}; ui.editItem = ''; ui.captionDraft = ''; ui.captionItem = '';
+  ui.redoBusy = ''; ui.rewriteBusy = '';
+  ui.stylePickItem = ''; ui.stylePickSel = ''; ui.styleModal = null;
+  ui.docId = 0; ui.lessonsEdit = null; ui.savingLessons = false; ui.metricOpen = ''; ui.loop = ''; ui.brand = null; ui.openIdea = 0; ui.noteKind = ''; ui.notesAll = false; ui.phSel = null;
+}
+
+// Example Reels in the Styles tab play while they're on screen, and load only then.
+if (typeof window !== 'undefined' && 'IntersectionObserver' in window) {
+  const io = new IntersectionObserver((es) => es.forEach((en) => {
+    const v = en.target as HTMLVideoElement;
+    if (en.isIntersecting) { if (!v.getAttribute('src')) v.src = v.dataset.src ?? ''; void v.play().catch(() => {}); } else v.pause();
+  }), { rootMargin: '150px' });
+  const seen = new WeakSet<Element>();
+  new MutationObserver(() => document.querySelectorAll('video[data-pv]').forEach((v) => { if (!seen.has(v)) { seen.add(v); io.observe(v); } }))
+    .observe(document.documentElement, { childList: true, subtree: true });
+}
+
+// Focus-to-slide sync when editing slide copy in Ready for you, plus Escape to close modals.
+if (typeof document !== 'undefined') {
+  document.addEventListener('focusin', (ev) => {
+    const el = ev.target as HTMLElement | null;
+    const cpath = el?.dataset?.cpath;
+    const nAttr = el?.dataset?.slideIdx;
+    if (!cpath || nAttr == null || !C?.S?.editing) return;
+    const target = Number(nAttr);
+    if (!Number.isFinite(target) || C.S.slide === target) return;
+    C.S.slide = target;
+    // Update the preview slide & thumbnails in place so the drawer scroll & cursor don't jump.
+    const box = document.querySelector('.rdr .post-ig, .item .post-ig');
+    const thumbs = box?.querySelectorAll<HTMLButtonElement>('.pv-th');
+    const thumbImg = thumbs?.[target]?.querySelector('img');
+    const mainImg = box?.querySelector<HTMLImageElement>('.slide.img > img');
+    if (box && thumbs?.length && mainImg && thumbImg) {
+      mainImg.src = thumbImg.src;
+      mainImg.alt = `Slide ${target + 1} of ${thumbs.length}`;
+      const navSpan = box.querySelector('.slide-n span');
+      if (navSpan) navSpan.textContent = `${target + 1} / ${thumbs.length}`;
+      thumbs.forEach((b, idx) => b.classList.toggle('on', idx === target));
+    } else {
+      C.h.render();
+    }
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && (ui.stylePickItem || ui.styleModal)) {
+      ui.stylePickItem = ''; ui.stylePickSel = ''; ui.styleModal = null;
+      C?.h?.render();
+    }
+  });
+}
+
+// ---------------------------------------------------------------- small helpers
+const e = (s: unknown) => C.h.esc(String(s ?? ''));
+const ic = (n: string, s = 13, cls = '') => C.h.icon(n, s, cls);
+const pname = (p: string) => C.data?.purposes?.[p]?.name ?? p;
+const pchip = (p: string, ending = '') => p ? `<span class="chip c-${PC[p] ?? 'gray'}">${e(pname(p))}${ending ? ` → ${e(pname(ending))}` : ''}</span>` : '';
+const fmtLabel = (f: string) => ({ reel: 'Reel', carousel: 'Carousel', single: 'Single' }[f] ?? f);
+const dateOf = (d: string) => new Date(`${d}T12:00:00`);
+const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const addDays = (d: string, n: number) => { const x = dateOf(d); x.setDate(x.getDate() + n); return ymd(x); };
+const monday = (d: string) => addDays(d, -((dateOf(d).getDay() + 6) % 7));
+const dayLabel = (d: string, o: Intl.DateTimeFormatOptions = { weekday: 'short', day: 'numeric', month: 'short' }) => dateOf(d).toLocaleDateString('en-GB', o);
+const stamp = (t: string | null) => (t ? new Date(t).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
+const live = () => (C.S.activity ?? []).filter((r: any) => r.tool === T && LIVE.includes(r.status));
+const busy = (step: string) => live().some((r: any) => r.step === step);
+const posts = (st?: string) => [...(C.S.ready ?? []), ...(C.S.approved ?? [])].filter((r: any) => r.tool === T && r.kind === 'post' && (!st || r.status === st));
+/** Posting is connected for this post: Instagram, and the image host for pictures (a Reel's video goes to Instagram directly). */
+const postOn = (r?: any) => !!(C.h.conn('instagram_api')?.on && (r?.format === 'reel' || C.h.conn('imgbb')?.on));
+const noProfile = () => !(C.S.biz ?? []).some((s: any) => s.facts?.length);
+const num = (n: number | null | undefined) => (n == null ? '–' : n >= 10000 ? `${Math.round(n / 1000)}k` : n.toLocaleString());
+
+/** Start a step (a manual one, or the dashboard's own `social/<what>` routes) and refresh when it ends. */
+async function start(what: string, input: Record<string, unknown> = {}, done?: (r: any) => void) {
+  try {
+    const { run } = what === 'make' ? await C.h.call(T, 'make', input) : await C.h.runStep(T, what, input);
+    await C.h.refresh(); C.h.render();
+    C.h.watchRun(run, async (r) => {
+      await C.h.refresh();
+      if (done) done(r);
+      else if (r.status === 'done') C.h.toast(e(r.summary), 'sparkle');
+      else if (r.status === 'failed') C.h.toast(`Didn’t work: ${e(r.error)}`, 'alert');
+      C.h.render();
+    });
+  } catch (er: any) { C.h.toast(`Couldn’t start: ${e(er.message)}`, 'alert'); }
+}
+async function call(name: string, body: unknown, ok?: string) {
+  try {
+    const r = await C.h.call(T, name, body);
+    await C.h.refresh();
+    if (ok) C.h.toast(ok, 'check');
+    C.h.render();
+    return r;
+  } catch (er: any) { C.h.toast(e(er.message), 'alert'); return null; }
+}
+const runBtn = (what: string, label: string, icon: string, o: { primary?: boolean; off?: string; step?: string; arg?: string } = {}) =>
+  o.off ? `<button class="btn sm" disabled title="${e(o.off)}">${ic(icon)} ${label}</button>`
+    : busy(o.step ?? what) ? `<button class="btn sm" disabled><i class="rn-spin"></i> ${label}</button>`
+    : `<button class="btn sm${o.primary ? ' primary' : ''}" data-act="socStart" data-arg="${e(o.arg ?? what)}">${ic(icon)} ${label}</button>`;
+const runsCard = (steps?: string[]) => {
+  // Queued future `publish` runs live in "Going up on Instagram" (with Take back), not in "Flash is working" with Stop.
+  const l = live().filter((r: any) => (!steps || steps.includes(r.step)) && !(r.step === 'publish' && r.status === 'queued'));
+  return l.length ? `<section class="card"><h3>Flash is working</h3>${l.map((r: any) => C.h.runCard({ run: r.id, kind: r.step, title: STEP[r.step] ?? r.step })).join('')}</section>` : '';
+};
+
+// ---------------------------------------------------------------- a post, small
+function postThumb(item: any, slot: any, size: 'card' | 'mini' = 'card') {
+  if (item?.images?.[0]) return `<img class="sp-img" src="${e(item.images[0])}" alt="" loading="lazy">`;
+  const p = slot?.purpose ?? item?.purpose ?? '';
+  const does = C.data?.purposes?.[p]?.does ?? '';
+  return `<div class="sp-ph p-${PC[p] ?? 'gray'}">${size === 'card' ? `<b>${e(pname(p))}</b><span>${e(does)}</span>` : ''}</div>`;
+}
+// A post that waits on the business's settings, not on Flash: no spinner, and why (the full reason is its title).
+const HELD: Record<string, string> = { quiet: 'Paused: quiet hours', paused: 'Paused', limit: 'Waits for tomorrow' };
+const spin = (s: any) => (s.making && !s.held ? '<i class="rn-spin"></i> ' : '');
+const heldTip = (s: any) => (s.making && s.held ? ` title="${e(s.held.reason)}"` : '');
+function isMissed(r: any) {
+  if (!r || r.status !== 'approved' || !r.missed?.at) return false;
+  if (new Date(r.missed.at).getTime() > Date.now()) return false;
+  const s = r.slot ? slotOf(String(r.slot)) : null;
+  if (s && new Date(`${s.day}T${s.at}:00`).getTime() > Date.now() + 60_000) return false;
+  return true;
+}
+function slotFutureAt(r: any) {
+  const s = r?.slot ? slotOf(String(r.slot)) : null;
+  return s && new Date(`${s.day}T${s.at}:00`).getTime() > Date.now() + 60_000 ? s : null;
+}
+function slotStatus(s: any) {
+  const it = s.item;
+  if (s.state === 'skipped') return ['Skipped', 'gray'];
+  if (s.making && s.held) return [HELD[s.held.kind] ?? 'Waiting', 'gray'];
+  if (s.making) return ['Making…', 'purple'];
+  if (it) {
+    if (isMissed(it)) return ['Missed time', 'orange'];
+    return ({ ready: ['Waiting for you', 'orange'], approved: ['Approved', 'green'], scheduled: ['Scheduled', 'blue'], posted: ['Posted', 'green'], failed: ['Didn’t post', 'red'] } as any)[it.status] ?? [it.status, 'gray'];
+  }
+  if (s.day < C.data.today) return ['No post', 'gray'];
+  return s.idea ? ['Idea ready', 'gray'] : ['Planned', 'gray'];
+}
+function slotCard(s: any) {
+  const [st, col] = slotStatus(s);
+  return `<button class="sp p-${PC[s.purpose] ?? 'gray'}${s.state === 'skipped' ? ' off' : ''}${ui.open === s.id ? ' on' : ''}" data-act="socOpen" data-arg="${s.id}" aria-label="${e(`${dayLabel(s.day)} ${s.at}: ${pname(s.purpose)}`)}">
+      <span class="sp-top"><span class="sp-at">${e(s.at)}</span>${pchip(s.purpose, s.ending)}</span>
+      ${postThumb(s.item, s)}
+      <span class="sp-t">${e(s.item?.title ?? s.idea?.title ?? '')}</span>
+      <span class="chip c-${col}"${heldTip(s)}>${spin(s)}${e(st)}</span></button>`;
+}
+
+/** The posts on one day, in time order (skipped days left out), so the drawer steps only through that day. */
+function daySlots(day: string) {
+  return ((C.data?.slots ?? []) as any[])
+    .filter((s) => s.day === day && s.state !== 'skipped')
+    .sort((a, b) => String(a.at).localeCompare(String(b.at)) || a.id - b.id);
+}
+function drawerNav(s: any) {
+  const list = daySlots(s.day);
+  const i = list.findIndex((x) => x.id === s.id);
+  return { prev: i > 0 ? list[i - 1] : null, next: i >= 0 && i < list.length - 1 ? list[i + 1] : null, n: i + 1, total: list.length };
+}
+
+// ---------------------------------------------------------------- Overview
+// The weekly loop sits on top: it's what Social posts does for the owner. Eight stages; the one where the work is now
+// is marked and open below, with this week's real proof (findings, ideas, posts, results). Under it: what Flash
+// learned and what that changed in next week's plan. A new business sees its first week instead.
+type St = 'done' | 'live' | 'you' | 'next' | 'idle';
+type Stage = { id: string; name: string; who: string; what: string; now: string; short: string; st: St; link: string; icon: string };
+function stages(): Stage[] {
+  const p = C.data.pipeline;
+  const posting = postOn();
+  return [
+    { id: 'research', name: 'Research', who: 'Flash', icon: 'search', link: 'ideas', what: 'Looks for what’s coming up, what your buyers say and what competitors post.',
+      now: p.research.findings ? `${p.research.findings} findings this week` : p.research.last ? `Last ${stamp(p.research.last)}` : 'Not yet', short: p.research.findings ? `${p.research.findings} found` : p.research.last ? shortAt(p.research.last) : 'Not yet', st: p.research.findings ? 'done' : 'idle' },
+    { id: 'plan', name: 'Plan', who: 'Flash', icon: 'calendar', link: 'plan', what: 'Lays out four weeks of posts. Each has a purpose: entertain, connect, show, prove, teach or sell.',
+      now: p.plan.planned ? `${p.plan.planned} posts planned` : 'Nothing planned yet', short: p.plan.planned ? `${p.plan.planned} planned` : 'Not yet', st: p.plan.planned ? 'done' : 'idle' },
+    { id: 'ideas', name: 'Ideas', who: 'Flash', icon: 'sparkle', link: 'ideas', what: 'Writes an idea for each day, built on the research.',
+      now: p.ideas.open ? `${p.ideas.ready} ready, ${p.ideas.open} to write` : p.ideas.ready ? 'Next 9 days covered' : 'Not yet', short: p.ideas.open ? `${p.ideas.open} to write` : p.ideas.ready ? '9 days covered' : 'Not yet', st: p.ideas.open ? 'next' : p.ideas.ready ? 'done' : 'idle' },
+    { id: 'make', name: 'Make', who: 'Flash', icon: 'edit', link: 'calendar', what: 'The day before, writes the post in a style that fits, draws the slides and checks them.',
+      now: p.make.live ? `${p.make.live} being made now` : p.make.next ? `Next: ${dayLabel(p.make.next.day)}` : 'Nothing due', short: p.make.live ? 'Making now' : p.make.next ? dayLabel(p.make.next.day) : 'Nothing due', st: p.make.live ? 'live' : p.make.next ? 'next' : 'idle' },
+    { id: 'you', name: 'You approve', who: 'You', icon: 'check', link: '', what: 'Nothing goes out until you say yes. Edit the words, try another style, or discard it with a reason.',
+      now: p.you.waiting ? `${p.you.waiting} waiting for you` : 'Nothing waiting', short: p.you.waiting ? `${p.you.waiting} waiting` : 'All clear', st: p.you.waiting ? 'you' : 'done' },
+    { id: 'post', name: 'Post', who: posting ? 'Automatic' : 'You', icon: 'send', link: 'calendar', what: posting ? 'Goes up on Instagram at its planned time.' : 'Download it and post it yourself, or connect Instagram and it goes up on its own.',
+      now: p.post.next ? `Next ${stamp(p.post.next)}` : p.post.posted ? `${p.post.posted} posted` : 'Nothing yet', short: p.post.next ? shortAt(p.post.next) : p.post.posted ? `${p.post.posted} posted` : 'Nothing yet', st: p.post.next ? 'next' : p.post.posted ? 'done' : 'idle' },
+    { id: 'measure', name: 'Measure', who: 'Automatic', icon: 'chart', link: 'results', what: 'Reads reach, saves, shares and comments 48 hours and 7 days after.',
+      now: p.measure.posted ? `${p.measure.measured} of ${p.measure.posted} read` : 'After the first post', short: p.measure.posted ? `${p.measure.measured} of ${p.measure.posted} read` : 'After 1st post', st: p.measure.posted && p.measure.measured >= p.measure.posted ? 'done' : p.measure.posted ? 'next' : 'idle' },
+    { id: 'learn', name: 'Learn', who: 'Flash', icon: 'book', link: 'results', what: 'Every Sunday, turns results and your choices into lessons, and changes next week’s mix of posts.',
+      now: p.learn.last ? `Last ${stamp(p.learn.last)}` : 'First one on Sunday', short: p.learn.last ? shortAt(p.learn.last) : 'Sunday', st: p.learn.last ? 'done' : 'idle' },
+  ];
+}
+/** Where the work is now: you (if posts wait), a stage being made, else the first stage that's next. */
+function nowStage(list: Stage[]) {
+  return (list.find((s) => s.st === 'you') ?? list.find((s) => s.st === 'live') ?? list.find((s) => s.st === 'next') ?? list.find((s) => s.st === 'idle') ?? list[list.length - 1]).id;
+}
+const shortAt = (t: string) => new Date(t).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+const stageHref = (s: Stage) => (s.id === 'you' ? '#/ready' : `#/tool/social/${s.link}`);
+const thumbs = (list: any[], n = 4) => list.slice(0, n).map((r) => `<a class="lp-th" href="${r.status === 'ready' ? `#/ready/${e(r.id)}` : `#/tool/social/calendar`}" title="${e(r.title)}">${r.images?.[0] ? `<img src="${e(r.images[0])}" alt="" loading="lazy">` : `<span class="sp-ph p-${PC[r.purpose] ?? 'gray'}"></span>`}</a>`).join('');
+const bestOf = (m: any) => m?.['7d'] ?? m?.['48h'] ?? null;
+/** This week's proof for one stage. */
+function stageProof(id: string) {
+  const d = C.data;
+  const p = d.pipeline;
+  const ahead = (d.slots ?? []).filter((s: any) => s.day >= d.today && s.state !== 'skipped');
+  const empty = (t: string) => `<p class="muted sm-t">${t}</p>`;
+  if (id === 'research') {
+    const found = (d.notes ?? []).filter((n: any) => n.kind !== 'result').slice(0, 3);
+    return found.length ? `<ul class="lp-list">${found.map((n: any) => `<li><span class="lp-k">${e(KIND[n.kind] ?? n.kind)}</span>${e(n.text)}</li>`).join('')}</ul>
+      ${d.week?.read ? `<p class="muted sm-t">Also read ${d.week.read} competitor posts this week.</p>` : ''}` : empty('No findings yet. The first research runs as soon as your business profile is ready.');
+  }
+  if (id === 'plan') {
+    const counts = Object.entries(d.counts ?? {}).filter(([, n]) => Number(n) > 0);
+    return counts.length ? `<div class="row wrap lp-mix">${counts.map(([k, n]) => `<span class="chip c-${PC[k] ?? 'gray'}">${n}× ${e(pname(k))}</span>`).join('')}</div>
+      <p class="muted sm-t">${d.plan?.perWeek ?? ''} posts a week${d.plan?.by === 'me' ? ', in the mix you set' : `, mixed for your goal: ${e(d.goals?.[d.plan?.goal]?.name ?? '')}`}.</p>
+      ${p.learn.changed ? `<p class="lp-changed">${ic('loop', 12)} Changed by results: ${e(p.learn.changed)}</p>` : ''}` : empty('Nothing planned yet.');
+  }
+  if (id === 'ideas') {
+    const next = ahead.filter((s: any) => s.idea || s.item).slice(0, 3);
+    return next.length ? `<ul class="lp-list">${next.map((s: any) => `<li><span class="lp-k">${e(dayLabel(s.day))}</span>${pchip(s.purpose)} ${e(s.item?.title ?? s.idea?.title ?? '')}</li>`).join('')}</ul>` : empty('No ideas yet. They come after the research.');
+  }
+  if (id === 'make') {
+    const made = (d.slots ?? []).filter((s: any) => s.item?.images?.length).sort((a: any, b: any) => b.day.localeCompare(a.day)).map((s: any) => s.item);
+    const nxt = p.make.next;
+    return `${made.length ? `<div class="lp-ths">${thumbs(made)}</div>` : ''}${nxt ? `<p class="muted sm-t">Next to make: ${e(dayLabel(nxt.day))}, ${e(nxt.at)}.</p>` : made.length ? '' : empty('Nothing made yet.')}`;
+  }
+  if (id === 'you') {
+    const w = posts('ready');
+    return w.length ? `<div class="lp-ths">${thumbs(w)}</div><a class="btn sm primary" href="#/ready">Review ${w.length === 1 ? 'it' : `all ${w.length}`}</a>`
+      : empty('Nothing waiting. This is your only job in the loop: a quick look and a yes.');
+  }
+  if (id === 'post') {
+    const last = (d.posts ?? []).filter((r: any) => r.status === 'posted').sort((a: any, b: any) => String(b.done_at).localeCompare(String(a.done_at)))[0];
+    return `${p.post.next ? `<p class="sm-t">Next goes up ${e(stamp(p.post.next))}.</p>` : ''}${last ? `<p class="muted sm-t">Last posted: “${e(last.title)}”, ${e(stamp(last.done_at))}${last.permalink ? ` · <a href="${e(last.permalink)}" target="_blank" rel="noopener">Open on Instagram</a>` : ''}.</p>` : ''}${!p.post.next && !last ? empty(postOn() ? 'Nothing posted yet.' : 'Nothing posted yet. Connect Instagram posting in Setup and approved posts go up on their own.') : ''}`;
+  }
+  if (id === 'measure') {
+    const best = (d.posts ?? []).filter((r: any) => bestOf(r.metrics)).sort((a: any, b: any) => (bestOf(b.metrics).reach ?? 0) - (bestOf(a.metrics).reach ?? 0))[0];
+    if (!best) return empty('Results come 48 hours after the first post goes up.');
+    const m = bestOf(best.metrics);
+    return `<div class="lp-best">${thumbs([best], 1)}<div><b>Best so far: “${e(best.title)}”</b>
+      <p class="muted sm-t">${num(m.reach)} reached · ${num(m.saves)} saves · ${num(m.shares)} shares · ${num(m.comments)} comments</p></div></div>`;
+  }
+  return learnBody(true);
+}
+/** What Flash learned last, and what it changed: the loop closing. */
+function learnBody(full = false) {
+  const l = C.data.pipeline.learn;
+  if (!l.lessons?.length) return `<p class="muted sm-t">Flash’s first lessons come once 2 posts have results. From then on, every Sunday it learns what worked and changes next week’s mix of posts.</p>`;
+  const shown = full ? l.lessons : l.lessons.slice(0, 2);
+  return `<ul class="lp-list">${shown.map((x: any) => `<li>${e(x.text)}</li>`).join('')}</ul>
+    ${l.changed ? `<p class="lp-changed">${ic('loop', 12)} What it changed in your plan: ${e(l.changed)}</p>` : l.from === 'competitors' ? '<p class="muted sm-t">From competitors’ posts. Lessons from your own results come once 2 posts are measured.</p>' : ''}`;
+}
+/** One line of what this week's loop did, in counts (no estimates). */
+function weekLine() {
+  const w = C.data.week;
+  if (!w) return '';
+  const pl = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  const flash = [w.found && `found ${pl(w.found, 'thing')} worth posting about`, w.read && `read ${pl(w.read, 'competitor post')}`,
+    w.ideas && `wrote ${pl(w.ideas, 'idea')}`, w.made && `made ${pl(w.made, 'post')}`].filter(Boolean) as string[];
+  const you = [w.approved && `you approved ${w.approved}`, w.posted && `${pl(w.posted, 'post')} went up`].filter(Boolean) as string[];
+  if (!flash.length && !you.length) return '';
+  return `<p class="lp-week"><b>This week</b> ${flash.length ? `Flash ${flash.join(', ')}` : ''}${flash.length && you.length ? '; ' : ''}${you.join(', ')}.</p>`;
+}
+/** A new business: what happens in its first week, by day. */
+function firstWeek() {
+  const p = C.data.pipeline;
+  const first = p.make.next?.day as string | undefined;
+  const sun = addDays(monday(C.data.today), 6);
+  const rows: [string, string][] = [
+    ['Today', 'Flash researches what’s coming up, what your buyers say and what competitors post, then writes ideas.'],
+    [first ? dayLabel(addDays(first, -1)) : 'The day before', 'It makes your first post: words, slides and a check.'],
+    [first ? dayLabel(first) : 'Its day', `You approve it, and it goes up${postOn() ? ' on Instagram on its own' : ' when you post it'}.`],
+    [first ? dayLabel(addDays(first, 2)) : '2 days later', 'Flash reads how it did: reach, saves, shares, comments.'],
+    [first && addDays(first, 2) <= sun ? dayLabel(sun) : 'Then every Sunday', 'Once 2 posts have results, it learns what worked and changes next week’s plan.'],
+  ];
+  return `<div class="lp-first"><b>Your first week</b><ol>${rows.map(([when, what]) => `<li><span class="lp-k">${e(when)}</span>${e(what)}</li>`).join('')}</ol></div>`;
+}
+function loopCard() {
+  const p = C.data.pipeline;
+  const list = stages();
+  const now = nowStage(list);
+  const sel = list.find((s) => s.id === ui.loop) ?? list.find((s) => s.id === now)!;
+  const fresh = !p.post.posted && !p.you.waiting && !p.ideas.ready;
+  const selI = list.indexOf(sel);
+  return `<section class="card lp">
+    <div class="sec-h"><h3>Your weekly loop</h3><a class="btn sm ghost" href="#/tool/social/plan">${ic('sliders')} Plan</a></div>
+    <p class="lp-lead">Flash researches, plans, writes and makes your Instagram posts, reads how they did, and gets better every week. Your part is one step: say yes.</p>
+    ${fresh ? '' : weekLine()}
+    <ol class="lp-step" aria-label="The weekly loop">${list.map((s) => {
+      const cls = ['lp-i', `lp-${s.st}`, s.id === sel.id && 'on', s.id === now && 'is-now', s.id === 'you' && 'is-you'].filter(Boolean).join(' ');
+      return `<li class="${cls}"><button data-act="socLoop" data-arg="${s.id}" aria-pressed="${s.id === sel.id}" aria-label="${e(`${s.name}: ${s.now}`)}">
+        <span class="lp-c" aria-hidden="true">${s.st === 'live' ? '<i class="rn-spin"></i>' : ic(s.icon, 14)}</span>
+        <span class="lp-tx">${s.id === now ? '<span class="lp-now">Now</span>' : ''}<b>${e(s.name)}</b><span class="lp-st lp-sh">${e(s.short)}</span><span class="lp-st lp-lg">${e(s.now)}</span></span></button></li>`;
+    }).join('')}</ol>
+    <div class="lp-back"><span>${ic('loop', 12)} What Flash learns shapes next week’s plan</span></div>
+    ${fresh ? firstWeek() : `<div class="lp-detail" style="--at:${((selI + 0.5) / list.length) * 100}%">
+      <div class="lp-dh"><span class="lp-di">${ic(sel.icon, 14)}</span><div class="grow"><b>${e(sel.name)}</b> <span class="lp-who">${e(sel.who)}</span><p class="muted sm-t">${e(sel.what)}</p></div>
+        <a class="btn sm ghost" href="${stageHref(sel)}">${sel.id === 'you' ? 'Ready for you' : 'Open'} ${ic('chevron', 12)}</a></div>
+      ${stageProof(sel.id)}</div>`}
+    ${fresh || sel.id === 'learn' ? '' : `<div class="lp-learn"><div class="lp-lh">${ic('book', 14)} <b>What Flash learned</b>${p.learn.last ? `<span class="muted sm-t">${e(stamp(p.learn.last))}</span>` : ''}</div>${learnBody()}</div>`}
+  </section>`;
+}
+function postKit(r: any) {
+  const dl = (i: number) => `${r.images[i]}?download=${encodeURIComponent(`${(r.title || 'post').toLowerCase().replace(/[^\w]+/g, '-').slice(0, 40)}-${i + 1}.png`)}`;
+  const mine = `<button class="btn sm${r.status === 'failed' ? '' : ' primary'}" data-act="markPosted" data-arg="${e(r.id)}">${ic('check')} I posted it</button>`;
+  const back = ['approved', 'scheduled', 'failed'].includes(r.status) ? `<button class="btn sm ghost" data-act="socUnapprove" data-arg="${e(r.id)}" title="Move back to Ready for you">Take back</button>` : '';
+  const missed = isMissed(r);
+  const futureSlot = !missed ? slotFutureAt(r) : null;
+  const state = r.status === 'scheduled' ? `<span class="chip c-blue">${ic('clock', 12)} ${r.run_at && new Date(r.run_at).getTime() > Date.now() ? `Goes up ${e(stamp(r.run_at))}` : 'Posting on Instagram…'}</span>${back}`
+    : r.status === 'approved' && postOn(r) ? `<button class="btn sm primary" data-act="publishPost" data-arg="${e(r.id)}">${ic('send')} Post on Instagram now</button>${missed ? `<button class="btn sm" data-act="socReschedule" data-arg="${e(r.id)}">${ic('clock')} Move to next open day</button>` : futureSlot ? `<button class="btn sm" data-act="socSchedule" data-arg="${e(r.id)}">${ic('clock')} Schedule for ${e(dayLabel(futureSlot.day))}, ${e(futureSlot.at)}</button>` : ''}<button class="btn sm" data-act="markPosted" data-arg="${e(r.id)}">${ic('check')} I posted it</button>${back}`
+    : r.status === 'failed' ? `<button class="btn sm primary" data-act="retryPost" data-arg="${e(r.id)}">${ic('refresh')} Try again</button>${mine}${back}`
+    : r.status === 'posted' ? `<span class="chip c-green">Posted</span>${r.permalink ? `<a class="btn sm" href="${e(r.permalink)}" target="_blank" rel="noopener">Open on Instagram</a>` : ''}` : `${mine}${back}`;
+  const reel = r.video ? `<a class="kit-i" href="${e(`${r.video}?download=${encodeURIComponent(`${(r.title || 'reel').toLowerCase().replace(/[^\w]+/g, '-').slice(0, 40)}.mp4`)}`)}" download title="Download the Reel"><img src="${e(r.images?.[0] ?? '')}" alt="The Reel" loading="lazy"><span>${ic('download', 12)} ${r.seconds ? `${r.seconds}s ` : ''}Reel</span></a>` : '';
+  return `<div class="kit"><div class="kit-imgs">${reel || (r.images ?? []).map((u: string, i: number) => `<a class="kit-i" href="${e(dl(i))}" download title="Download slide ${i + 1}"><img src="${e(u)}" alt="Slide ${i + 1}" loading="lazy"><span>${ic('download', 12)} ${i + 1}</span></a>`).join('')}</div>
+    <div class="kit-c"><div class="caption sm">${e(r.text ?? '').replace(/\n/g, '<br>')}</div><div class="row wrap"><button class="btn sm" data-act="copyCaption" data-arg="${e(r.id)}">${ic('copy')} Copy caption</button>${state}</div></div></div>`;
+}
+function overview() {
+  const waiting = posts('ready');
+  const going = [...posts('scheduled'), ...posts('failed')];
+  const approved = posts('approved');
+  const off = noProfile() ? 'Create the business profile first' : '';
+  const measuredN = (C.data.posts ?? []).filter((p: any) => p.status === 'posted' && (p.metrics?.['7d'] || p.metrics?.['48h'])).length;
+  const anyAuto = approved.some((r: any) => postOn(r));
+  const anyManual = approved.some((r: any) => !postOn(r));
+  const appHead = anyAuto && !anyManual ? 'Approved: ready to post on Instagram' : anyAuto ? 'Approved: post now or download' : 'Approved: post these yourself';
+  const appHelp = anyAuto && !anyManual
+    ? 'Tap “Post on Instagram now” to send it immediately, or download the files to post from your phone and tap “I posted it”.'
+    : `Download the slides, copy the caption, post from your phone, then tap “I posted it”.${!C.h.conn('instagram_api')?.on ? ' Or connect Instagram posting in <a href="#/tool/social/setup">Setup</a>.' : !C.h.conn('imgbb')?.on ? ' Connect <a href="#/tool/social/setup">ImgBB</a> to post picture carousels automatically.' : ''}`;
+  return `${loopCard()}
+    ${runsCard()}
+    ${waiting.length ? `<section class="card"><h3>Waiting for you <span class="count">${waiting.length}</span></h3>${waiting.map((r: any) => `<a class="li-row" href="#/ready/${e(r.id)}">${r.images?.[0] ? `<img class="pt" src="${e(r.images[0])}" alt="" width="40" height="50" loading="lazy">` : ''}<div class="grow"><b>${e(r.title)}</b><span>${e(r.label ?? '')}${r.when ? ` · ${e(r.when)}` : ''}</span></div><span class="btn sm primary">Review</span></a>`).join('')}</section>` : ''}
+    ${going.length ? `<section class="card"><h3>Going up on Instagram <span class="count soft">${going.length}</span></h3>${going.map((r: any) => `<div class="kit-row"><b>${e(r.title)}</b>${r.status === 'failed' ? `<p class="err-t">${ic('alert', 12)} ${e(r.error || 'Posting didn’t work.')}</p>` : ''}${postKit(r)}</div>`).join('')}</section>` : ''}
+    ${approved.length ? `<section class="card"><h3>${appHead} <span class="count soft">${approved.length}</span></h3>
+      <p class="muted sm-t">${appHelp}</p>
+      ${approved.map((r: any) => `<div class="kit-row"><b>${e(r.title)}</b>${isMissed(r) ? `<p class="muted sm-t">${ic('clock', 12)} Missed ${e(stamp(r.missed.at))}${r.missed.reason ? ` — ${e(r.missed.reason)}` : ''}</p>` : ''}${postKit(r)}</div>`).join('')}</section>` : ''}
+    <section class="card"><h3>Ask Flash now</h3><p class="muted sm-t">Flash does all of these on its own clock. Ask now if you don’t want to wait.</p>
+      <div class="row wrap">
+        ${runBtn('write', 'Make the next post', 'edit', { primary: true, off, step: 'write_post', arg: 'make' })}
+        ${runBtn('research', 'Research now', 'search', { off })}
+        ${runBtn('ideas', 'Write ideas', 'sparkle', { off })}
+        ${runBtn('study', 'Study competitors', 'eye', { off: C.h.conn('instagram')?.on ? '' : 'Connect Instagram in Chrome first' })}
+        ${runBtn('photos', 'Collect product photos', 'image', { off: C.S.business?.site ? '' : 'Add your website first' })}
+        ${runBtn('learn', 'Learn from results', 'book', { off: off || (measuredN < 2 ? 'Flash learns once 2 posts have results' : '') })}</div></section>`;
+}
+
+// ---------------------------------------------------------------- Calendar
+function slotDetail(s: any) {
+  const d = C.data;
+  const it = s.item;
+  const made = !!it;
+  const skipped = s.state === 'skipped';
+  const opts = (list: string[], cur: string, none = '') => `${none ? `<option value="" ${cur ? '' : 'selected'}>${none}</option>` : ''}${list.map((p) => `<option value="${p}" ${p === cur ? 'selected' : ''}>${e(pname(p))}</option>`).join('')}`;
+  const purposes = Object.keys(d.purposes);
+  const missed = isMissed(it);
+  const future = (s.day >= d.today || missed) && !['scheduled', 'posted'].includes(it?.status);
+  const editable = future && !skipped;
+  const imgs: string[] = it?.images ?? [];
+  const slideIdx = Math.min(ui.sdSlide, Math.max(0, imgs.length - 1));
+  const dlCur = it?.video
+    ? `${it.video}?download=${encodeURIComponent(`${(it.title || 'reel').toLowerCase().replace(/[^\w]+/g, '-').slice(0, 40)}.mp4`)}`
+    : imgs[slideIdx]
+      ? `${imgs[slideIdx]}?download=${encodeURIComponent(`${(it.title || 'post').toLowerCase().replace(/[^\w]+/g, '-').slice(0, 40)}-${slideIdx + 1}.png`)}`
+      : '';
+  const preview = it?.video
+    ? `<div class="sd-pv-wrap"><video src="${e(it.video)}" poster="${e(imgs[0] ?? '')}" controls muted playsinline loop preload="metadata"></video></div>`
+    : imgs.length
+      ? `<div class="sd-pv-wrap"><a href="${it.status === 'ready' ? `#/ready/${e(it.id)}` : e(imgs[slideIdx])}" ${it.status === 'ready' ? '' : 'target="_blank" rel="noopener"'}><img src="${e(imgs[slideIdx])}" alt="Slide ${slideIdx + 1}"></a>
+          ${imgs.length > 1 ? `<div class="sd-nav"><button class="btn sm ghost" data-act="socSdSlide" data-arg="-1" aria-label="Previous slide">${ic('chevron', 13, 'flip')}</button><span class="muted sm-t">${slideIdx + 1} / ${imgs.length}</span><button class="btn sm ghost" data-act="socSdSlide" data-arg="1" aria-label="Next slide">${ic('chevron', 13)}</button></div>` : ''}</div>`
+      : postThumb(null, s);
+
+  const [st, col] = slotStatus(s);
+  const acts = [
+    it?.status === 'ready' ? `<a class="btn primary" href="#/ready/${e(it.id)}">Review</a>` : '',
+    it?.status === 'approved' && postOn(it) ? `<button class="btn primary" data-act="publishPost" data-arg="${e(it.id)}">${ic('send')} Post on Instagram</button>` : '',
+    missed && postOn(it) ? `<button class="btn" data-act="socReschedule" data-arg="${e(it.id)}">${ic('clock')} Move to next open day</button>` : !missed && it?.status === 'approved' && slotFutureAt(it) && postOn(it) ? `<button class="btn" data-act="socSchedule" data-arg="${e(it.id)}">${ic('clock')} Schedule for this time</button>` : '',
+    it?.status === 'failed' ? `<button class="btn primary" data-act="retryPost" data-arg="${e(it.id)}">${ic('refresh')} Try again</button>` : '',
+    ['approved', 'failed'].includes(it?.status) ? `<button class="btn" data-act="markPosted" data-arg="${e(it.id)}">${ic('check')} I posted it</button>` : '',
+    it?.permalink ? `<a class="btn" href="${e(it.permalink)}" target="_blank" rel="noopener">Open on Instagram</a>` : '',
+    !it && editable ? (s.making ? (s.held ? `<button class="btn" disabled>${ic(({ quiet: 'moon', paused: 'pause' } as any)[s.held.kind] ?? 'chart')} ${e(s.held.reason)}</button>` : `<button class="btn" disabled><i class="rn-spin"></i> Making…</button>`) : `<button class="btn primary" data-act="socMake" data-arg="${s.id}">${ic('edit')} Make it now</button>`) : '',
+    future && skipped ? `<button class="btn primary" data-act="socSkip" data-arg="${s.id}:0">Bring it back</button>` : '',
+  ].filter(Boolean);
+  const minor = [
+    it?.text ? `<button class="btn sm ghost" data-act="copyCaption" data-arg="${e(it.id)}">${ic('copy')} Copy caption</button>` : '',
+    dlCur && it?.status !== 'ready' ? `<a class="btn sm ghost" href="${e(dlCur)}" download>${ic('download')} ${it?.video ? 'Reel' : imgs.length > 1 ? `Slide ${slideIdx + 1}` : 'Image'}</a>` : '',
+    ['approved', 'scheduled', 'failed'].includes(it?.status) ? `<button class="btn sm ghost" data-act="socUnapprove" data-arg="${e(it.id)}">Take back</button>` : '',
+    future && !skipped ? `<button class="btn sm ghost" data-act="socSkip" data-arg="${s.id}:1">${ic('skip')} Skip this day</button>` : '',
+  ].filter(Boolean);
+
+  const nav = drawerNav(s);
+  return `<div class="dr-back rd-back" data-act="socOpen" data-arg="0"></div>
+  <aside class="rdr sdr" role="dialog" aria-modal="true" aria-labelledby="sd-t">
+    <div class="rd-h"><div class="grow"><span class="muted sm-t">${e(dayLabel(s.day, { weekday: 'long', day: 'numeric', month: 'long' }))} · ${e(s.at)}</span>
+      <h2 id="sd-t">${e(it?.title || s.idea?.title || pname(s.purpose))}</h2>
+      <div class="row wrap sd-tags">${pchip(s.purpose, s.ending)}<span class="chip c-${col}"${heldTip(s)}>${spin(s)}${e(st)}</span>${it ? `<span class="muted sm-t">${e(it.styleName || '')}${it.format ? ` · ${e(fmtLabel(it.format))}${it.seconds ? ` (${it.seconds}s)` : ''}` : ''}${imgs.length > 1 ? ` · ${imgs.length} slides` : ''}</span>` : ''}</div></div>
+      ${nav.prev || nav.next ? `<div class="sdr-nav" role="group" aria-label="Other posts">
+        <button class="icon-btn" data-act="socOpenNav" data-arg="${nav.prev ? nav.prev.id : ''}" aria-label="Previous post"${nav.prev ? '' : ' disabled'}>${ic('chevron', 14, 'flip')}</button>
+        <span class="muted sm-t">${nav.n} / ${nav.total}</span>
+        <button class="icon-btn" data-act="socOpenNav" data-arg="${nav.next ? nav.next.id : ''}" aria-label="Next post"${nav.next ? '' : ' disabled'}>${ic('chevron', 14)}</button>
+      </div>` : ''}
+      <button class="icon-btn" data-act="socOpen" data-arg="0" aria-label="Close">${ic('x', 14)}</button></div>
+    <div class="rd-b">
+      <div class="sd-pv">${preview}</div>
+      ${minor.length ? `<div class="row wrap sd-minor">${minor.join('')}</div>` : ''}
+      ${skipped ? '<p class="muted sm-t">This day is skipped — no post will be made or sent.</p>' : ''}
+      ${it?.status === 'failed' && it.error ? `<p class="err-t">${ic('alert', 12)} ${e(it.error)}</p>` : ''}
+      ${missed ? `<p class="muted sm-t">${ic('clock', 12)} Missed ${e(stamp(it.missed.at))}${it.missed.reason ? ` — ${e(it.missed.reason)}` : ''}</p>` : ''}
+      ${it?.text ? `<p class="rd-l">Caption</p><div class="sd-idea"><span class="caption sm">${e(it.text).replace(/\n/g, '<br>')}</span></div>` : ''}
+      ${made ? '' : `<p class="rd-l">The idea</p><div class="sd-idea">${s.idea ? `<b>${e(s.idea.title)}</b>${s.idea.angle ? `<span>${e(s.idea.angle)}</span>` : ''}${s.idea.why ? `<span class="muted sm-t">${ic('sparkle', 11)} ${e(s.idea.why)}</span>` : ''}`
+        : '<span class="muted sm-t">No idea yet. Flash writes one a few days before, from this week’s research. Or give it yours:</span>'}
+        ${editable ? `<form class="rv-add" data-form="socIdea"><input type="hidden" name="slot" value="${s.id}"><input class="in" name="title" placeholder="${s.idea ? 'Use your own idea instead' : 'Your idea for this day'}" autocomplete="off" aria-label="Your idea"><button class="btn sm" type="submit">${ic('plus')} Use</button></form>` : ''}</div>`}
+      <p class="rd-l">When and what it’s for</p>
+      <div class="sd-f two">
+        <label>Day<input class="in" type="date" min="${e(d.today)}" value="${e(s.day)}" data-change="socSlotDay" data-arg="${s.id}" ${!editable ? 'disabled' : ''}></label>
+        <label>Time<input class="in" type="time" value="${e(s.at)}" data-change="socSlotAt" data-arg="${s.id}" ${!editable ? 'disabled' : ''}></label>
+        <label>What it’s for<select class="in" data-change="socSlotPurpose" data-arg="${s.id}" ${made || !editable ? 'disabled' : ''}>${opts(purposes, s.purpose)}</select></label>
+        <label>Ends with<select class="in" data-change="socSlotEnding" data-arg="${s.id}" ${made || !editable || s.purpose === 'connect' || s.purpose === 'sell' ? 'disabled' : ''}>${opts(['sell', 'connect', 'show'].filter((x) => x !== s.purpose), s.ending, 'Nothing extra')}</select></label>
+      </div>
+      ${made && it.status === 'ready' ? '<p class="muted sm-t">To change what it’s for, discard the post in Ready for you first.</p>' : ''}
+    </div>
+    ${acts.length ? `<div class="rd-f"><span class="grow"></span>${acts.join('')}</div>` : ''}
+  </aside>`;
+}
+function calendar() {
+  escOnce();
+  const d = C.data;
+  const byDay = new Map<string, any[]>();
+  for (const s of d.slots) (byDay.get(s.day) ?? byDay.set(s.day, []).get(s.day)!).push(s);
+  const first = monday(addDays(d.today, ui.week * 7));
+  const open = d.slots.find((s: any) => s.id === ui.open);
+  const atMin = ui.view === 'week' ? ui.week <= -3 : ui.month <= -1;
+  const atMax = ui.view === 'week' ? ui.week >= 5 : ui.month >= 2;
+  const head = `<div class="cal-h"><div class="seg" role="tablist"><button class="${ui.view === 'week' ? 'on' : ''}" data-act="socView" data-arg="week">Week</button><button class="${ui.view === 'month' ? 'on' : ''}" data-act="socView" data-arg="month">Month</button></div>
+      <div class="row"><button class="btn sm ghost cal-nav-b" data-act="socNav" data-arg="-1" aria-label="Earlier"${atMin ? ' disabled' : ''}>${ic('chevron', 14, 'flip')}</button>
+      <b class="cal-r">${ui.view === 'week' ? `${e(dayLabel(first, { day: 'numeric', month: 'short' }))} – ${e(dayLabel(addDays(first, 6), { day: 'numeric', month: 'short' }))}` : e(monthTitle())}</b>
+      <button class="btn sm ghost cal-nav-b" data-act="socNav" data-arg="1" aria-label="Later"${atMax ? ' disabled' : ''}>${ic('chevron', 14)}</button>
+      ${(ui.view === 'week' ? ui.week : ui.month) ? '<button class="btn sm ghost" data-act="socNav" data-arg="0">Today</button>' : ''}</div>
+      <form class="rv-add cal-add" data-form="socAdd"><input class="in" type="date" name="day" min="${addDays(d.today, 1)}" value="${addDays(d.today, 1)}" aria-label="Day"><select class="in" name="purpose" aria-label="What it’s for">${Object.keys(d.purposes).map((p) => `<option value="${p}">${e(pname(p))}</option>`).join('')}</select><button class="btn sm" type="submit">${ic('plus')} Add a post</button></form></div>`;
+  let grid = '';
+  if (ui.view === 'week') {
+    grid = `<div class="wk">${[0, 1, 2, 3, 4, 5, 6].map((i) => {
+      const day = addDays(first, i);
+      const list = byDay.get(day) ?? [];
+      return `<div class="wk-d${day === d.today ? ' today' : ''}${day < d.today ? ' past' : ''}"><div class="wk-h"><span>${WD[i]}</span><b>${dateOf(day).getDate()}</b></div>
+        ${list.length ? list.map(slotCard).join('') : '<span class="wk-none">No post</span>'}</div>`;
+    }).join('')}</div>`;
+  } else {
+    const m0 = monthStart();
+    const start = monday(ymd(m0));
+    const month = m0.getMonth();
+    const cells: string[] = [];
+    for (let i = 0; i < 42; i++) {
+      const day = addDays(start, i);
+      if (i % 7 === 0 && i >= 28 && dateOf(day).getMonth() !== month) break;
+      if (dateOf(day).getMonth() !== month) { cells.push('<div class="mt out" aria-hidden="true"></div>'); continue; }
+      const list = (byDay.get(day) ?? []) as any[];
+      const n = dateOf(day).getDate();
+      const cls = `${day === d.today ? ' today' : ''}${day < d.today ? ' past' : ''}`;
+      if (!list.length) { cells.push(`<div class="mt${cls}"><span class="mt-n">${n}</span></div>`); continue; }
+      const firstOpen = list.findIndex((x) => x.state !== 'skipped');
+      let pick = ui.dayPick[day] ?? (firstOpen >= 0 ? firstOpen : 0);
+      pick = ((pick % list.length) + list.length) % list.length;
+      const s = list[pick];
+      const [st, col] = slotStatus(s);
+      const img = s.item?.images?.[0];
+      const tip = `${dayLabel(day)}, ${s.at} · ${pname(s.purpose)}${s.ending ? ` → ${pname(s.ending)}` : ''}: ${st}${s.item?.title ? ` · ${s.item.title}` : s.idea?.title ? ` · ${s.idea.title}` : ''}`;
+      cells.push(`<div class="mt has p-${PC[s.purpose] ?? 'gray'}${img ? ' img' : ''}${s.state === 'skipped' ? ' off' : ''}${list.some((x) => x.id === ui.open) ? ' on' : ''}${list.length > 1 ? ' multi' : ''}${cls}">
+        ${img ? `<img src="${e(img)}" alt="" loading="lazy">` : `<span class="mt-p">${e(pname(s.purpose))}</span>`}
+        <span class="mt-n">${n}</span>
+        ${list.length > 1 ? `<div class="mt-nav" role="group" aria-label="${list.length} posts this day"><button class="mt-nav-b" data-act="socDayPick" data-arg="${day}:-1" aria-label="Previous post">${ic('chevron', 10, 'flip')}</button><span class="mt-nav-n">${pick + 1}/${list.length}</span><button class="mt-nav-b" data-act="socDayPick" data-arg="${day}:1" aria-label="Next post">${ic('chevron', 10)}</button></div>` : ''}
+        ${s.item?.status !== 'posted' ? `<i class="mt-dot c-${col}" aria-hidden="true"></i>` : ''}
+        <button class="mt-hit" data-act="socOpen" data-arg="${s.id}" title="${e(tip)}" aria-label="${e(tip)}"></button></div>`);
+    }
+    const inMonth = (x: any) => dateOf(x.day).getMonth() === month && dateOf(x.day).getFullYear() === m0.getFullYear();
+    const mine = (d.slots as any[]).filter(inMonth);
+    const postedN = mine.filter((x) => x.item?.status === 'posted').length;
+    const planN = mine.filter((x) => x.day >= d.today && x.state !== 'skipped' && x.item?.status !== 'posted').length;
+    grid = `<div class="mt-h"><h3>${e(m0.toLocaleDateString('en-GB', { month: 'long' }))}</h3><span>${postedN} post${postedN === 1 ? '' : 's'} published${planN ? ` · ${planN} coming up` : ''}</span></div>
+      <div class="mtg">${WD.map((w) => `<div class="mt-w">${w}</div>`).join('')}${cells.join('')}</div>`;
+  }
+  return `${runsCard(['write_post', 'ideas'])}<section class="card">${head}<div class="cal-wrap"><div class="cal-main">${grid}</div></div>${open ? slotDetail(open) : ''}
+    <p class="muted sm-t">${ic('clock', 12)} Flash makes each post the day before it goes up, and it waits in <a href="#/ready">Ready for you</a>. The plan fills 4 weeks ahead from <a href="#/tool/social/plan">Plan</a>.</p></section>`;
+}
+let escOn = false;
+/** Escape closes the day drawer. Added the first time the Calendar draws (never at import: the build has no document). */
+function escOnce() {
+  if (escOn || typeof document === 'undefined') return;
+  escOn = true;
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && ui.open) { ui.open = 0; renderNow(); } });
+}
+function monthStart() { const m = dateOf(C.data.today); m.setDate(1); m.setMonth(m.getMonth() + ui.month); return m; }
+function monthTitle() { return monthStart().toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }); }
+
+// ---------------------------------------------------------------- Plan
+// What the posts are for and when they go up. The week comes first, drawn from the draft, so every change shows at
+// once; the controls sit under it. How posts look (the brand) is on the Styles tab.
+const DAYS_LONG = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+/** The goals, in what the owner gets (plan.ts keeps the mix). */
+const GOAL_SAYS: Record<string, string> = {
+  followers: 'Posts people share and comment on, so new people find you.',
+  signups: 'Show the product working and proof that it works, with the link in bio.',
+  sales: 'Proof, offers and prices, so followers buy.',
+};
+/** How posts end, as three presets over `endings` (sell / show a week); anything else is "Custom". */
+const END_PRESETS: { id: string; name: string; d: string; f: (n: number) => { sell: number; show: number } }[] = [
+  { id: 'talk', name: 'Mostly questions', d: 'Build a community: most posts ask something for the comments.', f: () => ({ sell: 0, show: 0 }) },
+  { id: 'balanced', name: 'Balanced', d: 'Some point to the link in bio, the rest ask a question.', f: (n) => ({ sell: Math.round(n * 0.2), show: Math.round(n * 0.2) }) },
+  { id: 'link', name: 'Push to the link', d: 'Many end with the offer and the link in bio.', f: (n) => ({ sell: Math.round(n * 0.4), show: Math.round(n * 0.2) }) },
+];
+const presetOf = (p: PlanSettings) => END_PRESETS.find((x) => { const v = x.f(p.perWeek); return v.sell === p.endings.sell && v.show === p.endings.show; })?.id ?? 'custom';
+const ENDS: Record<string, string> = { sell: 'Ends with the offer and the link in bio', show: 'Ends pointing to the link in bio', connect: 'Ends with a question' };
+const endText = (x: { purpose: string; ending: string }) => ENDS[x.ending] ?? (x.purpose === 'connect' ? 'Is a question itself' : x.purpose === 'sell' ? 'Is the offer itself' : '');
+
+function draft(): PlanSettings {
+  if (!ui.draft) ui.draft = JSON.parse(JSON.stringify(C.data.plan));
+  if (!ui.draft.days) ui.draft.days = [0, 1, 2, 3, 4, 5, 6];
+  return ui.draft;
+}
+/** The plan without the brand (the brand is saved from Styles). */
+const planPart = (p: any) => { const { brand: _b, ...rest } = p ?? {}; return JSON.stringify({ ...rest, days: rest.days ?? [0, 1, 2, 3, 4, 5, 6] }); };
+function counts(p: any) {
+  const d = C.data;
+  const keys = Object.keys(d.purposes);
+  if (p.by === 'me' && p.counts) {
+    const c = { ...p.counts };
+    let total = keys.reduce((a, k) => a + (c[k] ?? 0), 0);
+    while (total > p.perWeek) { const k = keys.reduce((a, b) => ((c[b] ?? 0) > (c[a] ?? 0) ? b : a)); c[k]--; total--; }
+    return { c, filled: p.perWeek - total };
+  }
+  const mix: any = { ...d.goals[p.goal].mix };
+  for (const k of keys) mix[k] = Math.max(0, (mix[k] ?? 0) + (p.nudges?.[k] ?? 0));
+  const sum = keys.reduce((a, k) => a + mix[k], 0) || 1;
+  const raw = keys.map((k) => [k, (mix[k] / sum) * p.perWeek] as [string, number]);
+  const c: any = Object.fromEntries(raw.map(([k, v]) => [k, Math.floor(v)]));
+  let left = p.perWeek - raw.reduce((a, [k]) => a + c[k], 0);
+  for (const [k] of [...raw].sort((a, b) => (b[1] % 1) - (a[1] % 1))) { if (left <= 0) break; c[k]++; left--; }
+  return { c, filled: 0 };
+}
+const dayList = (days: number[]) => days.length === 7 ? 'every day' : days.length === 5 && days.every((x) => x < 5) ? 'weekdays' : days.length === 2 && days[0] === 5 ? 'weekends' : days.map((x) => WD[x]).join(', ');
+function planSummary(p: PlanSettings, week: any[]) {
+  const d = C.data;
+  const sell = week.filter((x) => x.ending === 'sell').length;
+  const show = week.filter((x) => x.ending === 'show').length;
+  const asks = week.filter((x) => x.ending === 'connect' || x.purpose === 'connect').length;
+  const ends = [sell && `${sell} end${sell === 1 ? 's' : ''} with the offer`, show && `${show} point${show === 1 ? 's' : ''} to the link in bio`, asks && `${asks} ask${asks === 1 ? 's' : ''} a question`].filter(Boolean).join(', ');
+  return `<p class="pw-sum"><b>${p.perWeek} post${p.perWeek === 1 ? '' : 's'} a week, ${e(dayList(p.days))}</b>, ${p.by === 'flash' ? `aimed at ${e(String(d.goals[p.goal]?.name ?? '').toLowerCase())}` : 'in the mix you set'}.
+    ${ends ? `${e(ends)}.` : ''} You’ll approve about ${p.perWeek} a week.</p>`;
+}
+function weekView(p: PlanSettings, week: any[], changed: boolean) {
+  const d = C.data;
+  return `<div class="pw">${WD.map((name, i) => {
+    const on = p.days.includes(i);
+    const posts = week.filter((x) => x.weekday === i);
+    return `<div class="pw-d${on ? '' : ' off'}">
+      <button class="pw-h" data-act="socDay" data-arg="${i}" aria-pressed="${on}" title="${on ? `Stop posting on ${DAYS_LONG[i]}s` : `Post on ${DAYS_LONG[i]}s`}"><b>${name}</b><span>${on ? ic('check', 11) : 'Off'}</span></button>
+      <div class="pw-ps">${posts.length ? posts.map((x) => `<div class="pw-p p-${PC[x.purpose] ?? 'gray'}">
+          <span class="pw-at">${e(x.at)}</span><b>${e(pname(x.purpose))}</b>
+          <span class="pw-earn">${e(d.purposes[x.purpose]?.does ?? '')}</span>
+          <span class="pw-gets">${ic('star', 10)} ${e(d.purposes[x.purpose]?.earns ?? '')}</span>
+          ${endText(x) ? `<span class="pw-end">${e(endText(x))}</span>` : ''}</div>`).join('')
+        : `<div class="pw-none">${on ? 'No post' : 'Day off'}</div>`}</div></div>`;
+  }).join('')}</div>
+  <p class="muted sm-t">${changed ? 'A preview: save to plan the next 4 weeks this way. ' : ''}Tap a day to turn it on or off. Days that already have an idea or a post keep it. Which purpose lands on which day turns each week.</p>`;
+}
+function plan() {
+  const d = C.data;
+  const p = draft();
+  const keys = Object.keys(d.purposes) as Purpose[];
+  const { c, filled } = counts(p);
+  const changed = planPart(p) !== planPart(d.plan);
+  const week = weekPattern(p, weekNo(mondayOf(addDateDays(new Date(), 7))));
+  const maxWeek = Math.min(14, p.days.length * 2);
+  const nudges = Object.entries(d.plan.nudges ?? {}).filter(([, v]) => v);
+  const measured = (d.posts ?? []).filter((r: any) => r.metrics?.['48h'] || r.metrics?.['7d']).length;
+  const preset = presetOf(p);
+  const saveBtns = changed ? `<div class="row"><button class="btn sm ghost" data-act="socPlanReset" ${ui.savingPlan ? 'disabled' : ''}>Discard</button>
+    <button class="btn sm primary" data-act="socPlanSave" ${ui.savingPlan ? 'disabled' : ''}>${ui.savingPlan ? '<i class="rn-spin"></i> Saving…' : `${ic('check')} Save the plan`}</button></div>` : '';
+  const bar = `<div class="mixbar">${keys.filter((k) => c[k]).map((k) => `<span class="p-${PC[k]}" style="flex:${c[k]}" title="${e(`${pname(k)}: ${d.purposes[k].does}. Earns ${d.purposes[k].earns.toLowerCase()}.`)}">${c[k]} ${e(pname(k))}</span>`).join('')}</div>
+    <div class="pl-earns">${keys.filter((k) => c[k]).map((k) => `<span><i class="dot p-${PC[k]}"></i>${e(pname(k))} earns <b>${e(d.purposes[k].earns.toLowerCase())}</b></span>`).join('')}</div>`;
+  const tune = p.by === 'me'
+    ? `<div class="pl-tune">${ic('sliders', 14)}<div class="grow">You set the mix, so Flash keeps it as it is. How posts did still shows in <a href="#/tool/social/results">Results</a>.</div></div>`
+    : nudges.length
+      ? `<div class="pl-tune on">${ic('loop', 14)}<div class="grow"><b>Flash tuned this from your results:</b> ${nudges.map(([k, v]: any) => `${e(pname(k))} ${v > 0 ? '+' : ''}${v}`).join(', ')}<span class="muted sm-t">${e(d.plan.nudgeWhy)}</span></div><button class="btn sm ghost" data-act="socPlan" data-arg="nudges:clear">Undo</button></div>`
+      : `<div class="pl-tune">${ic('loop', 14)}<div class="grow">Every Sunday Flash checks how posts did and shifts this mix toward what works. ${measured >= 2 ? 'No change needed so far.' : `First change once 2 posts have results (${measured} so far).`}</div></div>`;
+  return `${changed ? `<div class="pl-dirty">${ic('alert', 15)}<div class="grow"><b>Unsaved changes to your plan.</b> <span class="muted sm-t">Save to update the next 4 weeks on your calendar.</span></div>${saveBtns}</div>` : ''}
+    <section class="card"><div class="sec-h"><h3>Your week ${changed ? '<span class="chip c-orange">Preview</span>' : ''}</h3>${saveBtns}</div>
+      ${planSummary(p, week)}
+      ${weekView(p, week, changed)}</section>
+    <section class="card"><h3>What the posts are for</h3>
+      <div class="seg big"><button class="${p.by === 'flash' ? 'on' : ''}" data-act="socPlan" data-arg="by:flash"><b>Let Flash balance it <span class="chip c-green">Recommended</span></b><span>Pick a goal. Flash mixes the posts for it, and tunes the mix from your results.</span></button>
+        <button class="${p.by === 'me' ? 'on' : ''}" data-act="socPlan" data-arg="by:me"><b>I’ll set the mix</b><span>Choose how many posts of each kind a week.</span></button></div>
+      ${p.by === 'flash' ? `<div class="goals">${Object.entries(d.goals).map(([id, g]: any) => `<button class="goal${p.goal === id ? ' on' : ''}" data-act="socPlan" data-arg="goal:${id}"><b>${e(g.name)}</b><span>${e(GOAL_SAYS[id] ?? g.d)}</span></button>`).join('')}</div>` : ''}
+      <div class="pl-row"><label for="pw">Posts a week</label><input id="pw" type="range" min="1" max="${maxWeek}" value="${p.perWeek}" data-input="socPlanN" data-change="socPlanNSet" data-arg="perWeek"><output id="pw-o">${p.perWeek}</output></div>
+      ${p.by === 'me' ? `<div class="sliders">${keys.map((k) => `<div class="pl-row"><label for="c-${k}"><span class="dot p-${PC[k]}"></span>${e(pname(k))} <span class="muted sm-t">${e(d.purposes[k].does)}</span></label>
+          <input id="c-${k}" type="range" min="0" max="${p.perWeek}" value="${p.counts?.[k] ?? 0}" data-input="socPlanN" data-change="socPlanNSet" data-arg="${k}"><output id="${k}-o">${p.counts?.[k] ?? 0} of ${p.perWeek}</output></div>`).join('')}</div>
+        ${filled ? `<p class="muted sm-t">${filled} more a week to fill: Flash fills ${filled === 1 ? 'it' : 'them'} from the goal’s mix.</p>` : ''}` : ''}
+      <h4>The mix</h4>${bar}
+      ${tune}
+    </section>
+    <div class="two">
+      <section class="card"><h3>Days and times</h3>
+        <div class="pl-days">${WD.map((n, i) => `<button class="pl-day${p.days.includes(i) ? ' on' : ''}" data-act="socDay" data-arg="${i}" aria-pressed="${p.days.includes(i)}" title="${DAYS_LONG[i]}">${n}</button>`).join('')}</div>
+        <div class="pl-row"><label for="t0">Posts go up at</label><input id="t0" class="in" type="time" value="${e(p.times[0])}" data-change="socPlanTime" data-arg="0"></div>
+        ${p.perWeek > p.days.length ? `<div class="pl-row"><label for="t1">Second post, on days with two</label><input id="t1" class="in" type="time" value="${e(p.times[1])}" data-change="socPlanTime" data-arg="1"></div>
+          <p class="muted sm-t">${p.perWeek - p.days.length} day${p.perWeek - p.days.length === 1 ? ' has' : 's have'} two posts: ${p.perWeek} posts on ${p.days.length} day${p.days.length === 1 ? '' : 's'}.</p>`
+          : `<p class="muted sm-t">One post a day at most. With more posts than days, some days get a second one.</p>`}</section>
+      <section class="card"><h3>How posts end</h3><p class="muted sm-t">The last slide and the caption’s last line: a question for the comments, or a nudge to the link in bio.</p>
+        <div class="pl-ends">${END_PRESETS.map((x) => `<button class="goal${preset === x.id ? ' on' : ''}" data-act="socEnds" data-arg="${x.id}"><b>${e(x.name)}</b><span>${e(x.d)}</span></button>`).join('')}</div>
+        <details class="pl-fine"${preset === 'custom' ? ' open' : ''}><summary>Fine-tune${preset === 'custom' ? ' (custom)' : ''}</summary>
+          <div class="pl-row"><label for="es">End with the offer</label><input id="es" type="range" min="0" max="${p.perWeek}" value="${Math.min(p.endings.sell, p.perWeek)}" data-input="socPlanN" data-change="socPlanNSet" data-arg="endings.sell"><output id="endings.sell-o">${Math.min(p.endings.sell, p.perWeek)}</output></div>
+          <div class="pl-row"><label for="eh">Point to the link in bio</label><input id="eh" type="range" min="0" max="${p.perWeek}" value="${Math.min(p.endings.show, p.perWeek)}" data-input="socPlanN" data-change="socPlanNSet" data-arg="endings.show"><output id="endings.show-o">${Math.min(p.endings.show, p.perWeek)}</output></div>
+          <p class="sm-t">Posts that may end with the offer:</p>
+          <div class="row wrap">${keys.filter((k) => k !== 'sell' && k !== 'connect').map((k) => `<label class="tick"><input type="checkbox" ${p.sellOn.includes(k as any) ? 'checked' : ''} data-change="socSellOn" data-arg="${k}"> ${e(pname(k))}</label>`).join('')}</div>
+        </details></section>
+    </div>`;
+}
+// ---------------------------------------------------------------- Your brand (on the Styles tab)
+const PALETTES: { name: string; bg: string; ink: string; accent: string }[] = [
+  { name: 'Midnight', bg: '#0E1630', ink: '#FFF6EA', accent: '#FF8A3D' },
+  { name: 'Paper', bg: '#F6F1E7', ink: '#1C1B19', accent: '#D9480F' },
+  { name: 'Forest', bg: '#14342B', ink: '#F1F7EE', accent: '#F2C14E' },
+  { name: 'Blush', bg: '#FBE7E4', ink: '#3A1F2B', accent: '#C2185B' },
+  { name: 'Ocean', bg: '#0B3C5D', ink: '#F4F9FC', accent: '#3FD0C9' },
+  { name: 'Mono', bg: '#111111', ink: '#FAFAFA', accent: '#FFE14D' },
+];
+function brandDraft() {
+  if (!ui.brand) ui.brand = { ...C.data.plan.brand };
+  return ui.brand;
+}
+function brand() {
+  const b = brandDraft();
+  const changed = JSON.stringify(b) !== JSON.stringify(C.data.plan.brand);
+  const pal = paletteOf(b.bg, b.ink, b.accent);
+  const ratio = contrast(b.ink, b.bg);
+  const low = ratio < 4.5;
+  const head = b.font === 'serif' ? "'Instrument Serif', serif" : 'inherit';
+  const handle = b.handle || C.h.conn('instagram')?.account || '@yourbrand';
+  const sw = (k: 'bg' | 'ink' | 'accent', label: string) => `<label class="bd-c"><span class="bd-sw"><input type="color" value="${e(b[k])}" data-change="socBrand" data-arg="${k}" aria-label="${label} colour"></span><span class="bd-cl"><b>${label}</b><code>${e(b[k].toUpperCase())}</code></span></label>`;
+  const same = (x: typeof PALETTES[number]) => x.bg.toLowerCase() === b.bg.toLowerCase() && x.ink.toLowerCase() === b.ink.toLowerCase() && x.accent.toLowerCase() === b.accent.toLowerCase();
+  return `<section class="card bd"><div class="sec-h"><div><h3>Your brand on the slides</h3><p class="muted sm-t">Every picture post Flash draws uses these colours, this headline font and your handle.</p></div>
+      ${changed ? `<div class="row"><button class="btn sm ghost" data-act="socBrandReset" ${ui.savingPlan ? 'disabled' : ''}>Discard</button><button class="btn sm primary" data-act="socBrandSave" ${ui.savingPlan ? 'disabled' : ''}>${ui.savingPlan ? '<i class="rn-spin"></i> Saving…' : `${ic('check')} Save and redraw previews`}</button></div>` : ''}</div>
+    <div class="bd-wrap">
+      <div class="bd-form">
+        <div class="bd-f"><span class="bd-lab">Start from a palette</span>
+          <div class="bd-pals">${PALETTES.map((x, i) => `<button class="bd-pal${same(x) ? ' on' : ''}" data-act="socPalette" data-arg="${i}" title="${e(x.name)}"><span style="background:${x.bg}"><i style="background:${x.ink}"></i><i style="background:${x.accent}"></i></span>${e(x.name)}</button>`).join('')}</div></div>
+        <div class="bd-f"><span class="bd-lab">Colours</span><div class="bd-cs">${sw('bg', 'Background')}${sw('ink', 'Text')}${sw('accent', 'Accent')}</div>
+          <p class="bd-ctr ${low ? 'is-bad' : 'is-ok'}">${ic(low ? 'alert' : 'check', 13)} <span>${low
+            ? `Text on background is hard to read (${ratio.toFixed(1)}:1). Slides switch the text to ${pal.ink === '#FFFFFF' ? 'white' : 'near-black'} so it stays readable.`
+            : `Easy to read: ${ratio.toFixed(1)}:1 contrast.`}</span></p></div>
+        <div class="bd-f"><span class="bd-lab">Headline font</span>
+          <div class="bd-fonts">${(['sans', 'serif'] as const).map((f) => `<button class="bd-font${b.font === f ? ' on' : ''}" data-act="socBrandFont" data-arg="${f}"><span style="font-family:${f === 'serif' ? "'Instrument Serif', serif" : 'inherit'}">Aa</span>${f === 'serif' ? 'Serif · Instrument Serif' : 'Sans · Inter'}</button>`).join('')}</div></div>
+        <div class="bd-f"><label class="bd-lab" for="bd-h">Handle on the slides</label><input id="bd-h" class="in" value="${e(b.handle)}" placeholder="${e(C.h.conn('instagram')?.account || '@yourhandle')}" data-change="socBrand" data-arg="handle"></div>
+      </div>
+      <div class="bd-pv">
+        <div class="bd-s" style="background:${e(backdropCss(pal, 'mesh'))};color:${e(pal.ink)}">
+          <small>${e(handle)}</small><b style="font-family:${head}">5 things nobody tells you</b><span class="bd-pill" style="background:${e(pal.accent)};color:${e(pal.onAccent)}">Swipe ›</span><em>Cover</em></div>
+        <div class="bd-s" style="background:${e(backdropCss(pal, 'plain'))};color:${e(pal.ink)}">
+          <span class="bd-n" style="color:${e(pal.accent)};font-family:${head}">2</span><b style="font-family:${head}">Start small.</b><span class="bd-t">One clear line on each slide, in your colours.</span>
+          <span class="bd-pill" style="background:${e(pal.accent)};color:${e(pal.onAccent)}">Link in bio</span><em>Inside</em></div>
+      </div>
+    </div></section>`;
+}
+
+// ---------------------------------------------------------------- Ideas & Research
+function parseLessons(md: string) {
+  const sections: { title: string; items: string[] }[] = [];
+  let cur: { title: string; items: string[] } | null = null;
+  for (const line of String(md ?? '').split('\n')) {
+    const h = /^##\s+(.+)$/.exec(line);
+    if (h) { cur = { title: h[1].trim(), items: [] }; sections.push(cur); continue; }
+    if (cur && line.startsWith('- ') && !line.includes('(none yet)')) cur.items.push(line.slice(2).trim());
+  }
+  return sections;
+}
+function ideas() {
+  const d = C.data;
+  const S = C.S;
+  const notes = d.notes ?? [];
+  const soon = d.slots.filter((s: any) => s.day > d.today && s.day <= addDays(d.today, 14) && s.state !== 'skipped');
+  const list = (S.ideas ?? []).filter((i: any) => (i.status === 'new' || i.status === 'liked') && !d.slots.some((s: any) => s.idea?.id === i.id));
+  const dropped = (S.ideas ?? []).filter((i: any) => i.status === 'dropped');
+  const host = (u: string) => u.replace(/^https?:\/\/(www\.)?/, '').split(/[/?#]/)[0];
+  const source = (ev: string) => !ev ? '' : /^https?:/.test(ev) ? `<a href="${e(ev)}" target="_blank" rel="noopener">${e(host(ev))}</a>` : e(ev.slice(0, 60));
+  const idea = (i: any) => `<div class="li-row idea ${i.status}">
+      <button class="star ${i.status === 'liked' ? 'on' : ''}" data-act="likeIdea" data-arg="${i.id}" aria-label="${i.status === 'liked' ? 'Unstar' : 'Star: use this one first'}" ${i.status === 'dropped' ? 'disabled' : ''}>${ic('star', 15)}</button>
+      <div class="grow"><b>${e(i.title)}</b>${i.angle ? `<span class="ir-clamp">${e(i.angle)}</span>` : ''}</div>
+      ${pchip(i.purpose)}${i.source === 'you' ? '<span class="chip c-gray">yours</span>' : ''}
+      ${i.status === 'dropped' ? `<button class="btn sm ghost" data-act="ideaBack" data-arg="${i.id}">Bring back</button>`
+        : `${busy('write_post') ? `<button class="btn sm" disabled><i class="rn-spin"></i> Making…</button>` : `<button class="btn sm" data-act="socMakeIdea" data-arg="${i.id}">Make it</button>`}<button class="btn sm ghost" data-act="dropIdea" data-arg="${i.id}" aria-label="Drop this idea">${ic('x')}</button>`}</div>`;
+
+  // One day in the next two weeks: the idea in a line, what it's based on (folded), and the one action that fits.
+  const day = (s: any) => {
+    const [st, col] = slotStatus(s);
+    const based = (s.idea?.notes ?? []).map((id: number) => notes.find((n: any) => n.id === id)).filter(Boolean);
+    const open = ui.openIdea === s.id;
+    const action = s.item?.status === 'ready' ? `<a class="btn sm primary" href="#/ready/${e(s.item.id)}">Review</a>`
+      : !s.idea && !s.item && !s.making ? runBtn('ideas', 'Write ideas', 'sparkle', { off: noProfile() ? 'Create the business profile first' : '' })
+      : `<button class="btn sm ghost" data-act="socGoSlot" data-arg="${s.id}">Open</button>`;
+    return `<div class="ir-day${s.idea || s.item ? '' : ' empty'}">
+      <div class="up-d"><b>${e(dayLabel(s.day, { weekday: 'short' }))}</b><span>${dateOf(s.day).getDate()}</span></div>
+      <div class="grow ir-m"><b>${e(s.item?.title ?? s.idea?.title ?? 'No idea yet')}</b>
+        ${s.idea?.angle && !s.item ? `<span class="ir-clamp">${e(s.idea.angle)}</span>` : ''}
+        ${based.length ? `<button class="ir-based${open ? ' on' : ''}" data-act="socIdeaOpen" data-arg="${s.id}" aria-expanded="${open}">${ic('search', 11)} Based on ${based.length} finding${based.length === 1 ? '' : 's'} ${ic('chevronDown', 11)}</button>`
+          : s.idea?.why ? `<span class="muted sm-t ir-clamp">${ic('sparkle', 11)} ${e(s.idea.why)}</span>` : ''}
+        ${open ? `<ul class="ir-notes">${based.map((n: any) => `<li><span class="lp-k">${e(KIND[n.kind] ?? n.kind)}</span>${e(n.text)}${n.evidence ? ` <span class="ir-src">${source(n.evidence)}</span>` : ''}</li>`).join('')}</ul>` : ''}</div>
+      <div class="ir-tags">${s.making || s.item ? `<span class="chip c-${col}"${heldTip(s)}>${spin(s)}${e(st)}</span>` : ''}${pchip(s.purpose, s.ending)}</div>
+      <div class="ir-act">${action}</div></div>`;
+  };
+
+  // What Flash found: one kind at a time, five at first. Competitors also lists the posts Flash read.
+  const rp = S.rivalPosts ?? [];
+  const kinds = Object.keys(KIND).filter((k) => k !== 'result' && (notes.some((n: any) => n.kind === k) || (k === 'competitor' && rp.length)));
+  const kind = kinds.includes(ui.noteKind) ? ui.noteKind : kinds[0];
+  const ofKind = notes.filter((n: any) => n.kind === kind);
+  const shown = ui.notesAll ? ofKind : ofKind.slice(0, 5);
+  const last = d.pipeline?.research?.last;
+  // A moment's text often starts with its own date ("16 Dec: …"); the day is shown in front already.
+  const noDate = (t: string) => t.replace(/^\d{1,2}(\s*[–-]\s*\d{1,2})?\s+[A-Z][a-z]+(\s+\d{4})?\s*:\s*/, '');
+  const finding = (n: any) => `<div class="ir-f${n.status === 'used' ? ' used' : ''}"><div class="grow"><span>${n.day ? `<b>${e(dayLabel(n.day))}</b> · ${e(noDate(n.text))}` : e(n.text)}</span>${n.evidence ? `<span class="ir-src">${source(n.evidence)}</span>` : ''}</div>
+      ${n.status === 'used' ? `<span class="ir-used" title="An idea is built on this">${ic('check', 12)} Used</span>` : ''}${pchip(n.purpose)}
+      <button class="btn sm ghost" data-act="socDropNote" data-arg="${n.id}" aria-label="Drop this finding" title="Wrong or not useful: drop it">${ic('x')}</button></div>`;
+  const rivalPosts = kind === 'competitor' ? `<div class="ir-rp"><div class="sec-h"><h4>Posts Flash read <span class="count soft">${rp.length}</span></h4>${runBtn('study', 'Study competitors', 'eye', { off: C.h.conn('instagram')?.on ? '' : 'Connect Instagram in Chrome first' })}</div>
+      ${rp.length ? `<div class="rp">${rp.map((p: any) => `<a class="rp-row" href="${e(p.url)}" target="_blank" rel="noopener"><b>${e(p.competitor)}</b><span>${e(p.shows)}</span><span class="rp-n">${p.likes != null ? `${p.likes.toLocaleString()} likes` : ''}${p.comments != null ? ` · ${p.comments.toLocaleString()} comments` : ''}${p.posted ? ` · ${e(p.posted)}` : ''}</span></a>`).join('')}</div>`
+        : `<p class="oc-empty">${C.h.conn('instagram')?.on ? 'Flash reads their recent posts once a week.' : 'Connect Instagram in Chrome (Setup) and Flash reads your competitors’ recent posts every week.'}</p>`}</div>` : '';
+
+  const docs = (S.docs ?? []).filter((x: any) => ['social', 'competitors', 'business'].includes(x.module));
+  const MOD: Record<string, string> = { social: 'Social posts', competitors: 'Competitors', business: 'Your business' };
+  const routeDoc = S.params[1] === 'research' && S.params[2] ? Number(S.params[2]) : 0;
+  const openId = ui.docId || routeDoc;
+  const openDoc = openId ? C.h.doc(openId) : null;
+
+  return `${runsCard(['research', 'ideas', 'study'])}
+    <section class="card"><div class="sec-h"><div><h3>The next two weeks</h3><p class="muted sm-t">The idea for each planned day. Flash makes each post the day before.</p></div>${runBtn('ideas', 'Write ideas', 'sparkle', { off: noProfile() ? 'Create the business profile first' : '' })}</div>
+      ${soon.length ? `<div class="ir-days">${soon.map(day).join('')}</div>` : '<p class="oc-empty">Nothing planned yet. Set up the Plan and the calendar fills.</p>'}</section>
+    <section class="card"><h3>Ideas on the list <span class="count soft">${list.length}</span></h3>
+      <p class="muted sm-t">Your own ideas and starred ones go to the next day they fit.</p>
+      <form class="rv-add" data-form="socIdea"><input class="in" name="title" placeholder="Add your own: “Behind the scenes at the studio”" autocomplete="off" aria-label="Your idea">
+        <select class="in" name="purpose" aria-label="What it’s for"><option value="">Any purpose</option>${Object.keys(d.purposes).map((p) => `<option value="${p}">${e(pname(p))}</option>`).join('')}</select><button class="btn sm" type="submit">${ic('plus')} Add</button></form>
+      ${list.length ? list.map(idea).join('') : '<p class="oc-empty">No spare ideas. Flash writes an idea for each day on the calendar; add your own here.</p>'}
+      ${dropped.length ? `<details class="dropped"><summary>Dropped (${dropped.length})</summary>${dropped.map(idea).join('')}</details>` : ''}</section>
+    <section class="card"><div class="sec-h"><div><h3>What Flash found</h3><p class="muted sm-t">Each week Flash looks for moments coming up, what buyers say, trends and what competitors do. Ideas are built on these. Drop the ones that are wrong.${last ? ` Last research: ${e(stamp(last))}.` : ''}</p></div>${runBtn('research', 'Research now', 'search', { off: noProfile() ? 'Create the business profile first' : '' })}</div>
+      ${kinds.length ? `<div class="seg ir-tabs">${kinds.map((k) => `<button class="${k === kind ? 'on' : ''}" data-act="socNoteKind" data-arg="${k}">${e(KIND[k])} <span class="count soft">${notes.filter((n: any) => n.kind === k).length}</span></button>`).join('')}</div>
+        ${shown.length ? `<div class="ir-fs">${shown.map(finding).join('')}</div>` : ''}
+        ${ofKind.length > 5 ? `<button class="btn sm ghost" data-act="socNotesAll">${ui.notesAll ? 'Show fewer' : `Show all ${ofKind.length}`}</button>` : ''}
+        ${rivalPosts}`
+        : '<p class="oc-empty">Nothing yet. Flash researches once a week, from Thursday, before next week’s ideas.</p>'}</section>
+    <section class="card"><details${openId ? ' open' : ''}><summary style="cursor:pointer;font-weight:620">Flash’s research logs & drafts (${docs.length})</summary>
+      ${openId ? `<div class="doc-v" style="margin-top:12px;padding-bottom:12px;border-bottom:1px solid var(--border)"><div class="sec-h"><h3>${e(openDoc?.title ?? 'Opening…')}</h3><button class="btn sm ghost" data-act="socDoc" data-arg="0">${ic('x')} Close</button></div>
+        ${openDoc ? `<div class="md">${C.h.md(openDoc.body)}</div>` : '<p class="muted">Loading…</p>'}</div>` : ''}
+      <div style="margin-top:10px">${docs.length ? docs.map((x: any) => `<button class="li-row doc ${x.id === openId ? 'on' : ''}" style="width:100%;text-align:left;background:none;border-left:0;border-right:0;border-bottom:0;cursor:pointer" data-act="socDoc" data-arg="${x.id}">${ic(x.kind === 'lessons' ? 'bookmark' : x.kind === 'post' ? 'image' : 'file', 15)}<div class="grow"><b>${e(x.title)}</b><span>${e(MOD[x.module] ?? x.module)} · ${e(stamp(x.updated_at))}${x.summary ? ` · ${e(x.summary)}` : ''}</span></div>${ic('chevron', 14, 'muted')}</button>`).join('')
+        : '<p class="oc-empty">Nothing yet. Each time Flash researches, makes a post or learns, it writes what it did here.</p>'}</div>
+    </details></section>`;
+}
+/** What Flash learned and your rules (on Results): rules you can add and remove, lessons, and the log of your choices folded away. */
+function lessonsCard() {
+  const d = C.data;
+  const secs = parseLessons(d.lessons ?? '');
+  const sec = (t: string) => secs.find((x) => x.title === t)?.items ?? [];
+  const rules = sec('Your rules');
+  const fromResults = sec('From results');
+  const fromRivals = sec('From competitors’ posts');
+  // The log: newest first, each line once.
+  const log = [...new Set(sec('From your choices'))].reverse();
+  const nudges = Object.entries(d.plan?.nudges ?? {}).filter(([, v]) => v);
+  const measured = (d.posts ?? []).filter((p: any) => p.status === 'posted' && (p.metrics?.['7d'] || p.metrics?.['48h'])).length;
+  const lessonsTxt = ui.lessonsEdit !== null ? ui.lessonsEdit : (d.lessons ?? '');
+  const list = (items: string[]) => `<ul class="lp-list">${items.map((x) => `<li>${e(x)}</li>`).join('')}</ul>`;
+  return `<section class="card"><div class="sec-h"><div><h3>What Flash learned & your rules</h3><p class="muted sm-t">Flash reads all of this before it writes every idea and post. Your rules count more than its lessons.</p></div>${runBtn('learn', 'Learn from results', 'book', { off: measured < 2 ? 'Flash learns once 2 posts have results' : '' })}</div>
+    <div class="lr">
+      <div class="lr-c"><h4>Your rules <span class="count soft">${rules.length}</span></h4>
+        ${rules.length ? `<div class="lr-rules">${rules.map((r) => `<div class="lr-rule"><span class="grow">${e(r)}</span><button class="btn sm ghost" data-act="socRuleRemove" data-arg="${e(r)}" aria-label="Remove this rule">${ic('x')}</button></div>`).join('')}</div>` : '<p class="muted sm-t">No rules yet.</p>'}
+        <form class="rv-add" data-form="socLessonAdd"><input class="in" name="rule" placeholder="“Never mention discounts on Monday”" autocomplete="off" aria-label="A new rule"><button class="btn sm" type="submit">${ic('plus')} Add rule</button></form></div>
+      <div class="lr-c"><h4>From your results</h4>
+        ${nudges.length ? `<p class="lp-changed">${ic('loop', 12)} Changed your plan: ${e(d.plan.nudgeWhy)}</p>` : ''}
+        ${fromResults.length ? list(fromResults) : `<p class="muted sm-t">${measured >= 2 ? 'Nothing yet: Flash learns on Sunday.' : `Once 2 posts have results (${measured} so far), Flash learns what worked every Sunday.`}</p>`}
+        ${fromRivals.length ? `<h4>From competitors’ posts</h4>${list(fromRivals)}` : ''}</div>
+    </div>
+    ${log.length ? `<details class="dropped"><summary>History of your choices (${log.length})</summary><ul class="lr-log">${log.map((x) => `<li>${e(x)}</li>`).join('')}</ul></details>` : ''}
+    <details class="dropped"><summary>Edit everything directly</summary>
+      <textarea class="ta" rows="8" data-input="socLessonsInput" style="margin-top:8px">${e(lessonsTxt)}</textarea>
+      <div class="row" style="margin-top:8px"><button class="btn sm primary" data-act="socLessonsSave" ${ui.savingLessons ? 'disabled' : ''}>${ui.savingLessons ? '<i class="rn-spin"></i> Saving…' : `${ic('check')} Save lessons`}</button></div>
+    </details></section>`;
+}
+
+// ---------------------------------------------------------------- Styles
+function styles() {
+  const d = C.data;
+  const all: any[] = d.styles;
+  const groups: Record<string, { kind: string; name: string; d: string }> = d.groups ?? {};
+  const f = ui.lib;
+  const pass = (s: any) => (f.kind === 'all' || s.kind === f.kind) && (f.state === 'all' || (f.state === 'ready') === !!s.usable) && (f.purpose === 'all' || s.purposes.includes(f.purpose)) && (!f.group || f.group === 'all' || s.group === f.group);
+  // How each style has done: posts made with it, and the best reach among them.
+  const use = new Map<string, { n: number; best: number | null }>();
+  for (const p of d.posts ?? []) {
+    if (!p.style) continue;
+    const u = use.get(p.style) ?? { n: 0, best: null };
+    const r = (p.metrics?.['7d'] ?? p.metrics?.['48h'])?.reach;
+    use.set(p.style, { n: u.n + 1, best: r != null ? Math.max(u.best ?? 0, r) : u.best });
+  }
+  const used = (id: string) => { const u = use.get(id); return u ? `Used ${u.n}×${u.best != null ? ` · best ${num(u.best)} reached` : ''}` : 'Not used yet'; };
+  const ready = all.filter((s) => s.usable).length;
+  const fmt = (s: any) => ({ reel: 'Reel', single: 'Single', carousel: 'Carousel' } as Record<string, string>)[s.format] ?? 'Single or carousel';
+  const seg = (key: 'kind' | 'state', opts: [string, string][]) => `<div class="seg">${opts.map(([k, t]) => `<button class="${f[key] === k ? 'on' : ''}" data-act="socLib" data-arg="${key}:${k}">${t}</button>`).join('')}</div>`;
+
+  // Warn if any scheduled purpose in the weekly plan has 0 active non-fallback styles.
+  const activeCounts = d.counts ?? {};
+  const uncovered = Object.keys(d.purposes).filter((p) => (activeCounts[p] ?? 0) > 0 && !all.some((s) => s.usable && s.on && s.id !== 'designed' && s.purposes.includes(p)));
+
+  const card = (s: any) => s.usable ? `<div class="sty-c${s.on ? '' : ' off'}">
+        <button class="sty-pv-btn" data-act="socStyleModal" data-arg="${e(s.id)}" title="Preview all slides">
+          <div class="sty-pv${s.kind === 'reel' ? ' is-reel' : ''}">${s.preview ? `<img src="${e(s.preview)}" alt="${e(s.name)} preview" loading="lazy">` : `<div class="sp-ph p-gray"><b>${e(s.name)}</b><span>${s.maker === 'html' ? 'Flash designs it each time' : 'Preview coming'}</span></div>`}${s.id !== 'designed' ? '<span class="sty-zoom">Preview slides</span>' : ''}</div>
+        </button>
+        <div class="sty-b"><div class="row"><b class="grow">${e(s.name)}</b><label class="sty-on"><span>${s.on ? 'In use' : 'Off'}</span><span class="sw"><input type="checkbox" ${s.on ? 'checked' : ''} data-change="socStyle" data-arg="${e(s.id)}" aria-label="Flash can use ${e(s.name)}"><span></span></span></label></div>
+          <span class="muted sm-t">${e(s.desc)}</span>
+          <div class="row wrap">${s.purposes.map((p: string) => pchip(p)).join('')}</div>
+          <span class="sty-st is-ready">${ic('check', 11)} Ready · ${e(fmt(s))}</span>
+          <span class="sty-use${use.has(s.id) ? ' on' : ''}">${ic('chart', 11)} ${e(used(s.id))}</span>
+          ${s.honest ? `<span class="muted sm-t">${ic('alert', 11)} ${e(s.honest)}</span>` : ''}</div></div>`
+    : `<div class="sty-c soon">
+        <div class="sty-pv${s.kind === 'reel' ? ' is-reel' : ''}">${s.example?.video ? `<video class="sty-vid" data-pv data-src="${e(s.example.video)}" poster="${e(s.example.poster)}" muted loop playsinline preload="none" aria-label="${e(s.name)} example"></video>`
+          : s.example ? `<img src="${e(s.example.poster)}" alt="${e(s.name)} example" loading="lazy" referrerpolicy="no-referrer">`
+          : `<div class="sty-cm">${ic(s.kind === 'reel' ? 'play' : 'image', 30)}<b>${e(s.name)}</b><span>${s.kind === 'reel' ? 'Reel' : 'Picture post'}</span></div>`}${s.example ? '<span class="sty-ex">Example</span>' : ''}</div>
+        <div class="sty-b"><b>${e(s.name)}</b>
+          <span class="muted sm-t">${e(s.desc)}</span>
+          <div class="row wrap">${s.purposes.map((p: string) => pchip(p)).join('')}</div>
+          <span class="sty-st${s.next ? ' next' : ''}">${s.next ? `${ic('clock', 11)} Next up` : s.status === 'ready' ? 'Needs setup' : 'Coming'} · ${e(s.makerName)}${s.need ? ` · ${e(s.need)}` : ''}</span>
+          ${s.honest ? `<span class="muted sm-t">${ic('alert', 11)} ${e(s.honest)}</span>` : ''}</div></div>`;
+  const kinds: [string, string, string][] = [['post', 'Picture posts', 'Single pictures and carousels. Flash draws the ready ones today.'], ['reel', 'Reels', 'Video styles. They arrive in stages, starting with Reels made from slides.']];
+  // One grid per format (the group is a filter now); styles still to come follow the ready ones: as cards with their
+  // example previews in debug (FF_DEBUG=1), otherwise as a short folded list.
+  const soonRow = (s: any) => `<div class="sty-soon"><div class="grow"><b>${e(s.name)}</b><span class="muted sm-t">${e(s.desc)}</span></div>
+      <div class="row wrap">${s.purposes.slice(0, 3).map((p: string) => pchip(p)).join('')}</div>
+      <span class="sty-st${s.next ? ' next' : ''}">${s.next ? `${ic('clock', 11)} Next up` : s.status === 'ready' ? 'Needs setup' : 'Coming'}${s.need ? ` · ${e(s.need)}` : ''}</span></div>`;
+  const body = kinds.filter(([k]) => f.kind === 'all' || f.kind === k).map(([k, title, sub]) => {
+    const l = all.filter((s) => s.kind === k && pass(s));
+    if (!l.length) return '';
+    const readyL = l.filter((s) => s.usable);
+    const soonL = l.filter((s) => !s.usable).sort((a, b) => Number(!!b.next) - Number(!!a.next));
+    const cards = f.state === 'coming' ? soonL : readyL;
+    return `<div class="sty-k"><h3>${title}</h3><span class="muted sm-t">${sub}</span></div>
+      ${cards.length ? `<div class="sty">${cards.map(card).join('')}</div>` : ''}
+      ${f.state === 'all' && soonL.length ? (soonL.some((s) => s.example)
+        // Debug builds have example previews (videos): show them as cards, open.
+        ? `<div class="sty-k sty-k2"><h4>Coming later <span class="count soft">${soonL.length}</span></h4></div><div class="sty">${soonL.map(card).join('')}</div>`
+        : `<details class="sty-later"><summary>Coming later (${soonL.length})</summary><div class="sty-soons">${soonL.map(soonRow).join('')}</div></details>`) : ''}`;
+  }).join('');
+  const groupOpts = Object.entries(groups).filter(([, g]) => f.kind === 'all' || g.kind === f.kind);
+
+  const modalStyle = ui.styleModal ? all.find((s) => s.id === ui.styleModal!.id) : null;
+  const modal = ui.styleModal && modalStyle ? `<div class="soc-modal-wrap">
+    <div class="soc-modal-bg" data-act="socCloseModal"></div>
+    <div class="soc-modal" role="dialog" aria-modal="true">
+      <div class="soc-modal-h"><div class="grow"><h3>${e(modalStyle.name)}</h3><span class="muted sm-t">${e(modalStyle.desc)} · ${e(fmt(modalStyle))}</span></div>
+        <label class="sw"><input type="checkbox" ${modalStyle.on ? 'checked' : ''} data-change="socStyle" data-arg="${e(modalStyle.id)}" aria-label="Use ${e(modalStyle.name)}"><span></span></label>
+        <button class="icon-btn" data-act="socCloseModal" aria-label="Close">${ic('x', 14)}</button></div>
+      <div class="soc-modal-b">
+        <div class="row wrap">${modalStyle.purposes.map((p: string) => pchip(p)).join('')}</div>
+        ${ui.styleModal.loading ? `<p class="muted sm-t"><i class="rn-spin"></i> Drawing all sample slides in your brand…</p>` : ''}
+        ${ui.styleModal.error ? `<p class="err-t">${ic('alert', 13)} ${e(ui.styleModal.error)}</p>` : ''}
+        <div class="stym-slides${modalStyle.kind === 'reel' ? ' is-reel' : ''}">${(ui.styleModal.images.length ? ui.styleModal.images : modalStyle.preview ? [modalStyle.preview] : []).map((u: string, i: number) => `<img src="${e(u)}" alt="Sample slide ${i + 1}">`).join('')}</div>
+      </div>
+    </div></div>` : '';
+
+  return `${brand()}<section class="card"><div class="sec-h"><h3>Styles</h3>${runBtn('previews', 'Redraw previews', 'refresh')}</div>
+      <p class="muted sm-t">A style carries the idea: how the post looks. Flash picks a ready one that fits each post’s purpose, and varies them. Click any ready style to inspect all slides in your brand.</p>
+      <div class="sty-f">${seg('state', [['ready', `Ready ${ready}`], ['coming', `Coming ${all.length - ready}`], ['all', `All ${all.length}`]])}${seg('kind', [['all', 'All formats'], ['post', 'Picture posts'], ['reel', 'Reels']])}
+        <select class="in" data-change="socLibGroup" aria-label="Look"><option value="all">Any look</option>${groupOpts.map(([id, g]) => `<option value="${e(id)}" ${f.group === id ? 'selected' : ''}>${e(g.name)}</option>`).join('')}</select>
+        <select class="in" data-change="socLibPurpose" aria-label="Good for"><option value="all">Good for any purpose</option>${Object.keys(d.purposes).map((p) => `<option value="${p}" ${f.purpose === p ? 'selected' : ''}>Good for ${e(pname(p))}</option>`).join('')}</select></div>
+      ${uncovered.length ? `<p class="err-t" style="margin-top:10px">${ic('alert', 13)} No active styles fit <b>${uncovered.map((p) => e(pname(p))).join(', ')}</b> in your weekly plan — Flash will fall back to free-form design until you switch one on.</p>` : ''}</section>
+    ${body || '<section class="card"><p class="oc-empty">No styles match these filters.</p></section>'}${modal}`;
+}
+
+// ---------------------------------------------------------------- Results
+function results() {
+  const d = C.data;
+  const done = d.posts.filter((p: any) => p.status === 'posted');
+  const m = (p: any) => p.metrics['7d'] ?? p.metrics['48h'];
+  const measured = done.filter(m);
+  const apiOn = !!C.h.conn('instagram_api')?.on;
+  // The summary: plain numbers (no chart: a handful of posts doesn't make a trend).
+  const reach = measured.reduce((a: number, p: any) => a + (m(p).reach ?? 0), 0);
+  const best = [...measured].sort((a: any, b: any) => (m(b).reach ?? 0) - (m(a).reach ?? 0))[0];
+  const week = done.filter((p: any) => p.done_at && String(p.done_at).slice(0, 10) >= monday(d.today)).length;
+  const tile = (label: string, value: string, sub: string, img = '') => `<div class="rs-t">${img}<div><span class="rs-l">${label}</span><b class="rs-v">${value}</b><span class="rs-s">${sub}</span></div></div>`;
+  const summary = done.length ? `<div class="rs">
+      ${tile('Posts up', String(done.length), week ? `${week} this week` : 'None yet this week')}
+      ${tile('People reached', num(reach), measured.length ? `across ${measured.length} post${measured.length === 1 ? '' : 's'} with results` : 'Results come 48 hours after a post')}
+      ${best ? tile('Best post', `${num(m(best).reach)} reached`, e(best.title), best.images?.[0] ? `<img src="${e(best.images[0])}" alt="" loading="lazy">` : '') : tile('Best post', '–', 'Once a post has results')}
+      ${tile('Results read', `${measured.length} of ${done.length}`, 'At 48 hours and 7 days')}</div>` : '';
+  const COMPARE = 6;
+
+  const by = (key: 'purpose' | 'styleName') => {
+    const g = new Map<string, any[]>();
+    const none = key === 'purpose' ? 'before' : 'free';
+    for (const p of measured) (g.get(p[key] || none) ?? g.set(p[key] || none, []).get(p[key] || none)!).push(p);
+    return [...g.entries()].map(([k, l]) => {
+      const avg = (f: string) => { const v = l.map((p) => m(p)[f]).filter((x: any) => x != null); return v.length ? Math.round(v.reduce((a: number, b: number) => a + b, 0) / v.length) : null; };
+      return `<tr><td>${k === 'before' ? '<span class="chip c-gray" title="Posted before the Plan gave posts a purpose">Before the plan</span>' : k === 'free' ? '<span class="muted">Free design</span>' : key === 'purpose' ? pchip(k) : e(k)}</td><td>${l.length}</td><td>${num(avg('reach'))}</td><td>${num(avg('views'))}</td><td>${num(avg('likes'))}</td><td>${num(avg('saves'))}</td><td>${num(avg('shares'))}</td><td>${num(avg('comments'))}</td></tr>`;
+    }).join('');
+  };
+  const head = '<tr><th></th><th>Posts</th><th>Reach</th><th>Views</th><th>Likes</th><th>Saves</th><th>Shares</th><th>Comments</th></tr>';
+  return `${runsCard(['learn', 'measure'])}
+    ${summary}
+    <section class="card"><div class="sec-h"><h3>Posted <span class="count soft">${done.length}</span></h3></div>
+      <p class="muted sm-t">${apiOn ? 'Numbers come from Instagram 48 hours and 7 days after a post goes up. For a post you put up yourself, log its numbers.' : 'Instagram posting isn’t connected, so log each post’s numbers after you post it.'} The highlighted number is what that post is for: saves for Teach, shares for Entertain, comments for Connect.</p>
+      ${done.length ? `<div class="res">${done.map((p: any) => {
+        const x = m(p);
+        const pri = PRIMARY_METRIC[p.purpose]?.key ?? 'reach';
+        const cell = (k: string, lbl: string, val: any) => `<span class="${pri === k ? 'pri' : ''}"><b>${num(val)}</b>${lbl}</span>`;
+        const canManual = !apiOn || !p.igMedia;
+        return `<div class="res-r">${p.images?.[0] ? `<img src="${e(p.images[0])}" alt="" loading="lazy">` : '<span></span>'}
+        <div class="grow"><b>${e(p.title)}</b><span class="muted sm-t">${pchip(p.purpose, p.ending)} ${e(p.styleName)}${p.format ? ` · ${e(fmtLabel(p.format))}` : ''} · ${e(stamp(p.done_at))}</span></div>
+        ${x ? `<div class="res-n">${cell('reach', 'reach', x.reach)}${p.format === 'reel' || x.views != null ? cell('views', 'views', x.views) : ''}${cell('likes', 'likes', x.likes)}${cell('saves', 'saves', x.saves)}${cell('shares', 'shares', x.shares)}${cell('comments', 'comments', x.comments)}</div><em class="res-when">${p.metrics['7d'] ? '7 days' : '48 hours'}</em>`
+          : `<span class="muted sm-t">${!canManual ? 'Waiting for 48h insights' : 'No numbers yet'}</span>`}
+        ${canManual ? `<button class="btn sm${x ? ' ghost' : ''}" data-act="socMetricOpen" data-arg="${e(p.id)}">${x ? 'Update numbers' : `${ic('plus', 12)} Log numbers`}</button>` : ''}
+        ${p.permalink ? `<a class="btn sm ghost" href="${e(p.permalink)}" target="_blank" rel="noopener" aria-label="Open on Instagram">${ic('link')}</a>` : ''}
+        ${ui.metricOpen === p.id ? `<form class="res-mform" data-form="socMetric"><input type="hidden" name="item" value="${e(p.id)}">
+          <input class="in" type="number" min="0" name="reach" placeholder="Reach" value="${x?.reach ?? ''}">
+          <input class="in" type="number" min="0" name="views" placeholder="Views" value="${x?.views ?? ''}">
+          <input class="in" type="number" min="0" name="likes" placeholder="Likes" value="${x?.likes ?? ''}">
+          <input class="in" type="number" min="0" name="saves" placeholder="Saves" value="${x?.saves ?? ''}">
+          <input class="in" type="number" min="0" name="shares" placeholder="Shares" value="${x?.shares ?? ''}">
+          <input class="in" type="number" min="0" name="comments" placeholder="Comments" value="${x?.comments ?? ''}">
+          <button class="btn sm primary" type="submit">Save</button><button class="btn sm ghost" type="button" data-act="socMetricOpen" data-arg="">Cancel</button></form>` : ''}
+      </div>`; }).join('')}</div>`
+        : '<p class="oc-empty">Posts that go up show here, with how they did.</p>'}
+      ${done.length && measured.length < COMPARE ? `<p class="muted sm-t">${ic('chart', 12)} Comparisons by purpose and by style appear once ${COMPARE} posts have results (${measured.length} so far).</p>` : ''}</section>
+    ${lessonsCard()}
+    ${measured.length >= COMPARE ? `<div class="two"><section class="card"><h3>By purpose</h3><div class="u-scroll"><table class="tbl">${head}${by('purpose')}</table></div></section><section class="card"><h3>By style</h3><div class="u-scroll"><table class="tbl">${head}${by('styleName')}</table></div></section></div>` : ''}`;
+}
+
+// ---------------------------------------------------------------- Setup & Product Photos
+function setup() {
+  const d = C.data;
+  const photos: any[] = d.pictures?.list ?? [];
+  const tracks: string[] = d.musicList ?? [];
+  const on = (id: string) => !!C.h.conn(id)?.on;
+  // One line on top: what Flash can do on its own with what's connected, and the next thing to connect.
+  const maker = !!d.pictures?.maker;
+  const auto = on('instagram_api') && on('imgbb');
+  const can = [maker ? 'makes the pictures' : '', auto ? 'posts on Instagram on its own' : on('instagram_api') ? 'posts Reels on Instagram on its own' : '', on('instagram') ? 'studies competitors’ Instagram' : ''].filter(Boolean);
+  const next = !maker ? 'Connect an image maker so Flash can draw pictures.' : !on('instagram_api') ? 'Connect Instagram posting and approved posts go up by themselves.' : !on('imgbb') ? 'Connect ImgBB so picture posts go up by themselves too.' : !on('instagram') ? 'Connect Instagram in Chrome so Flash can study competitors.' : '';
+  const status = `<div class="su-st ${next ? 'part' : 'all'}">${ic(next ? 'alert' : 'check', 15)}<div><b>${can.length ? `Flash ${can.length > 1 ? `${can.slice(0, -1).join(', ')} and ${can[can.length - 1]}` : can[0]}.` : 'Flash can’t make posts yet.'}</b>${next ? ` <span>${next}</span>` : ' <span>Everything is connected.</span>'}</div></div>`;
+  const sel = ui.phSel;
+  return `${runsCard(['photos', 'previews'])}
+    <section class="card"><h3>Connections</h3>${status}${C.needs}</section>
+    <section class="card"><div class="sec-h"><div><h3>Product photos <span class="count soft">${photos.length}</span></h3><p class="muted sm-t">Flash uses your real photos in posts${d.pictures?.maker ? ', and as references for AI scenes' : ''}. Remove logos, banners and anything off-brand.</p></div>
+        <div class="row">${sel ? `<button class="btn sm ghost" data-act="socPhSel" data-arg="">Cancel</button><button class="btn sm danger" data-act="socPhDel" ${sel.length ? '' : 'disabled'}>${ic('x', 12)} Remove ${sel.length || ''}</button>`
+          : `${photos.length ? `<button class="btn sm ghost" data-act="socPhSel" data-arg="on">Select</button>` : ''}<label class="btn sm ph-up">${ic('upload', 13)} Upload photo<input type="file" accept="image/png,image/jpeg,image/webp" data-change="socUploadPhoto"></label>
+          ${runBtn('photos', 'Collect from website', 'image', { off: C.S.business?.site ? '' : 'Add your website first' })}`}</div></div>
+      ${photos.length ? `<div class="ph-grid${sel ? ' selecting' : ''}">${photos.map((ph) => {
+        const picked = !!sel?.includes(ph.file);
+        return `<div class="ph-c${picked ? ' picked' : ''}" title="${e(ph.title)}">${sel ? `<button class="ph-pick" data-act="socPhPick" data-arg="${e(ph.file)}" aria-pressed="${picked}" aria-label="${picked ? 'Unselect' : 'Select'} ${e(ph.title)}"></button>` : ''}
+          <img src="${e(ph.url)}" alt="${e(ph.title)}" loading="lazy">${sel ? `<span class="ph-tick">${picked ? ic('check', 12) : ''}</span>` : `<button class="ph-del" data-act="socDelPhoto" data-arg="${e(ph.file)}" title="Remove photo" aria-label="Remove ${e(ph.title)}">${ic('x', 12)}</button>`}</div>`;
+      }).join('')}</div>`
+        : '<p class="oc-empty">No product photos yet. Collect them from your website or upload your own.</p>'}</section>
+    <section class="card"><div class="sec-h"><h3>Video & audio (Reels)</h3>
+        <label class="btn sm ph-up">${ic('upload', 13)} Upload track<input type="file" accept=".mp3,.m4a,.aac,.wav,audio/*" data-change="socUploadMusic"></label></div>
+      <div class="li-row"><span class="${d.ffmpeg ? 'ok' : 'todo'}">${d.ffmpeg ? ic('check', 13) : ''}</span><div class="grow"><b>Video engine (ffmpeg)</b><span>${d.ffmpeg ? 'Installed: Reel styles can make MP4s' : 'Not found on this computer. Install ffmpeg to make Reels.'}</span></div></div>
+      <div class="li-row"><span class="${tracks.length ? 'ok' : 'todo'}">${tracks.length ? ic('check', 13) : ''}</span><div class="grow"><b>Background music</b><span>${tracks.length ? `${tracks.length} royalty-free track${tracks.length === 1 ? '' : 's'} for slideshow Reels` : 'No tracks yet: slideshow Reels are silent'}</span></div></div>
+      ${tracks.length ? `<div class="mus-list">${tracks.map((tr) => `<div class="mus-row"><span class="grow">${e(tr)}</span><button class="btn sm ghost" data-act="socDelMusic" data-arg="${e(tr)}" aria-label="Remove ${e(tr)}">${ic('x', 12)}</button></div>`).join('')}</div>` : ''}
+    </section>`;
+}
+
+// ---------------------------------------------------------------- Ready for you: preview + review
+function slideIdxFor(path: string, content: any): number {
+  const m = /^(slides|pages|tweets|points|messages)\.(\d+)/.exec(path);
+  if (!m) return 0;
+  const idx = Number(m[2]);
+  if (m[1] === 'points' && (content?.hook || content?.title)) return idx + 1;
+  return idx;
+}
+function postPreview(r: any, c: FlowCtx) {
+  C = { ...C, S: c.S, data: c.data, h: c.h };
+  syncBiz(c.S.business?.id);
+  const imgs: string[] = r.images ?? [];
+  const i = Math.min(c.S.slide, Math.max(0, imgs.length - 1));
+  if (!c.S.editing) { ui.captionItem = ''; ui.captionDraft = ''; }
+  else if (ui.captionItem !== r.id) { ui.captionItem = r.id; ui.captionDraft = String(r.text ?? ''); }
+  const capVal = c.S.editing ? ui.captionDraft : String(r.text ?? '');
+  const capCount = capVal.length;
+  const text = c.S.editing
+    ? `<div class="rv-fh"><b>Caption</b><span class="char-c${capCount > 2100 ? ' warn' : ''}">${capCount} / 2200</span></div><textarea class="ta" id="edit-text" data-input="socEditCaption" rows="10">${e(capVal)}</textarea>`
+    : `<div class="caption">${e(r.text ?? '').replace(/\n/g, '<br>')}</div>`;
+  const posting = postOn(r);
+  const thumbs = imgs.length > 1 ? `<div class="pv-thumbs">${imgs.map((u: string, idx: number) => `<button class="pv-th${idx === i ? ' on' : ''}" data-act="socSlide" data-arg="${idx}" aria-label="Show slide ${idx + 1}"><img src="${e(u)}" alt=""></button>`).join('')}</div>` : '';
+  const audioNote = r.video ? `<div class="reel-badge">${ic('play', 12)} ${r.seconds ? `${r.seconds}s Reel` : 'Reel'} · ${c.data?.music || r.style === 'green-screen-meme-reel' || r.style === 'tweet-reaction-reel' ? 'Audio included (unmute player to listen)' : 'Silent track (upload audio in Setup for sound)'}</div>` : '';
+  const redrawBanner = ui.rewriteBusy === r.id ? `<div class="pl-dirty" style="margin-bottom:10px"><i class="rn-spin"></i><div class="grow"><b>Redrawing slides with your words…</b> <span class="muted sm-t">Takes a few seconds.</span></div></div>` : '';
+
+  return `${redrawBanner}<div class="post-ig">
+    <div>
+      <div class="slide img">${r.video ? `<video src="${e(r.video)}" poster="${e(imgs[0] ?? '')}" controls muted playsinline loop preload="metadata" aria-label="The Reel${r.seconds ? `, ${e(r.seconds)} seconds` : ''}"></video>` : `<img src="${e(imgs[i] ?? '')}" alt="Slide ${i + 1} of ${imgs.length}">`}
+        ${!r.video && imgs.length > 1 ? `<div class="slide-n"><button data-act="slide" data-arg="-1" aria-label="Previous slide">${ic('chevron', 14, 'flip')}</button><span>${i + 1} / ${imgs.length}</span><button data-act="slide" data-arg="1" aria-label="Next slide">${ic('chevron', 14)}</button></div>` : ''}</div>
+      ${thumbs}${audioNote}
+    </div>
+    <div>${text}<p class="muted sm-t">${posting ? `${ic('send', 12)} When you approve it, FlashForward posts it on Instagram${c.h.conn('instagram_api')?.account ? ` (${e(c.h.conn('instagram_api').account)})` : ''} ${r.slot && r.when ? `at its time (${e(r.when.replace(/^Goes up /, ''))}), or at once if that’s passed` : 'within a minute'}.`
+      : `${ic('download', 12)} After you approve it, download the ${r.video ? 'Reel' : 'slides'} and copy the caption from <a href="#/tool/social/overview">Social posts → Overview</a>.${c.h.conn('instagram_api')?.on && !posting ? ` Posting also needs <a href="#" data-act="connect" data-arg="imgbb">ImgBB</a>.` : ''}`}</p></div></div>`;
+}
+
+/** The words on the slides, as fields: every text in the content except picture names. */
+function fields(content: any, path: string[] = [], out: { path: string; label: string; value: string; long: boolean; softMax: number }[] = []) {
+  if (typeof content === 'string') {
+    const key = path.at(-1) ?? '';
+    if (!IMG.test(content) && !['picture', 'from', 'clip'].includes(key) && !/^pictures?\.\d+$/.test(path.slice(-2).join('.'))) {
+      const label = path.map((p) => (/^\d+$/.test(p) ? String(Number(p) + 1) : PART[p] ?? p)).join(' ').replace(/ (\d+) /g, ' $1 · ');
+      const softMax = key === 'title' || key === 'hook' || key === 'top' || key === 'bottom' ? 85 : 180;
+      out.push({ path: path.join('.'), label, value: content, long: content.length > 60, softMax });
+    }
+  } else if (Array.isArray(content)) content.forEach((x, i) => fields(x, [...path, String(i)], out));
+  else if (content && typeof content === 'object') for (const [k, v] of Object.entries(content)) fields(v, [...path, k], out);
+  return out;
+}
+function setPath(obj: any, path: string, value: string) {
+  const ks = path.split('.');
+  let o = obj;
+  for (const k of ks.slice(0, -1)) o = o[/^\d+$/.test(k) ? Number(k) : k];
+  o[ks.at(-1)!] = value;
+}
+function review(r: any, c: ViewCtx) {
+  C = c;
+  syncBiz(c.S.business?.id);
+  if (r.tool !== T || r.kind !== 'post' || !r.style) return null;
+  const d = c.data;
+  if (!c.S.editing) { ui.editItem = ''; ui.edits = {}; }
+  else if (ui.editItem !== r.id) { ui.editItem = r.id; ui.edits = {}; }
+  if (c.S.editing) {
+    const f = r.style === 'designed' ? [] : fields(r.content ?? {});
+    return {
+      html: `<section class="rv-ed"><h4>Words on the slides</h4>${f.length ? f.map((x) => {
+        const val = ui.edits[x.path] ?? x.value;
+        const sIdx = slideIdxFor(x.path, r.content);
+        const fid = `ed-${x.path.replace(/[^a-z0-9_-]/gi, '_')}`;
+        return `<label class="rv-f"><span class="rv-fh"><span>${e(x.label)}</span><span class="char-c${val.length > x.softMax ? ' warn' : ''}" id="cc-${fid}">${val.length} / ~${x.softMax}</span></span>
+          ${x.long ? `<textarea class="ta" id="${fid}" rows="3" data-cpath="${e(x.path)}" data-slide-idx="${sIdx}" data-soft-max="${x.softMax}" data-input="socEditField">${e(val)}</textarea>`
+            : `<input class="in" id="${fid}" data-cpath="${e(x.path)}" data-slide-idx="${sIdx}" data-soft-max="${x.softMax}" data-input="socEditField" value="${e(val)}">`}</label>`;
+      }).join('')
+        : '<p class="muted sm-t">Slides designed freely by Flash can’t be edited word by word. Edit the caption above, or try another style.</p>'}
+        <p class="muted sm-t">${ic('refresh', 12)} Save redraws the slides with your words at once. Flash learns from what you changed.</p></section>`,
+      save: () => {
+        if (ui.rewriteBusy) return;
+        const content = JSON.parse(JSON.stringify(r.content ?? {}));
+        document.querySelectorAll<HTMLInputElement>('[data-cpath]').forEach((el) => setPath(content, el.dataset.cpath!, el.value));
+        const caption = (document.getElementById('edit-text') as HTMLTextAreaElement | null)?.value ?? ui.captionDraft ?? r.text;
+        c.S.editing = false; ui.edits = {}; ui.editItem = ''; ui.captionItem = ''; ui.captionDraft = '';
+        ui.rewriteBusy = r.id;
+        c.h.toast('Redrawing the slides…', 'refresh');
+        c.h.render();
+        void c.h.call(T, 'rewrite', { item: r.id, content, caption }).then(async () => {
+          ui.rewriteBusy = '';
+          await c.h.refresh();
+          c.h.toast('Saved and redrawn. Flash writes closer to this next time.', 'sparkle');
+          c.h.render();
+        }).catch((er: any) => {
+          ui.rewriteBusy = '';
+          c.h.toast(`Couldn’t save: ${e(er.message)}`, 'alert');
+          c.h.render();
+        });
+      },
+    };
+  }
+  const making = (d?.live ?? []).some((x: any) => x.step === 'write_post' && String(x.input?.replace ?? '') === r.id);
+  const fit = (d?.styles ?? []).filter((s: any) => s.usable && s.id !== r.style && s.purposes.includes(r.purpose));
+  const others = (d?.styles ?? []).filter((s: any) => s.usable && s.id !== r.style && !s.purposes.includes(r.purpose));
+  const check = r.check;
+  const pickOpen = ui.stylePickItem === r.id;
+  const pickedStyle = pickOpen && ui.stylePickSel ? (d?.styles ?? []).find((s: any) => s.id === ui.stylePickSel) : null;
+  const picker = pickOpen ? `<div class="soc-modal-wrap">
+    <div class="soc-modal-bg" data-act="socCloseModal"></div>
+    <div class="soc-modal" role="dialog" aria-modal="true">
+      <div class="soc-modal-h"><div class="grow"><h3>Try another style</h3><span class="muted sm-t">Pick a style to remake “${e(r.title)}”. Flash will keep the idea and redraw it.</span></div>
+        <button class="icon-btn" data-act="socCloseModal" aria-label="Close">${ic('x', 14)}</button></div>
+      <div class="soc-modal-b">
+        ${pickedStyle ? `<div class="pl-dirty" style="margin-bottom:0"><div class="grow"><b>Remake in “${e(pickedStyle.name)}”?</b> <span class="muted sm-t">Replaces the current version in Ready for you.</span></div>
+          <button class="btn sm ghost" data-act="socPickSel" data-arg="">Back</button>
+          <button class="btn sm primary" data-act="socRedoConfirm" data-arg="${e(`${r.id}|${pickedStyle.id}`)}" ${ui.redoBusy ? 'disabled' : ''}>${ui.redoBusy ? '<i class="rn-spin"></i> Starting…' : `${ic('layers', 13)} Remake now`}</button></div>` : ''}
+        ${fit.length ? `<h4>Fits ${e(pname(r.purpose))}</h4><div class="spick-grid">${fit.map((s: any) => `<button class="spick${s.kind === 'reel' ? ' is-reel' : ''}" data-act="socPickSel" data-arg="${e(s.id)}">${s.preview ? `<img src="${e(s.preview)}" alt="">` : `<div class="sp-ph p-gray"><b>${e(s.name)}</b></div>`}<div class="spick-b"><b>${e(s.name)}</b><span>${e(s.format)}</span></div></button>`).join('')}</div>` : ''}
+        ${others.length ? `<h4>Other styles</h4><div class="spick-grid">${others.map((s: any) => `<button class="spick${s.kind === 'reel' ? ' is-reel' : ''}" data-act="socPickSel" data-arg="${e(s.id)}">${s.preview ? `<img src="${e(s.preview)}" alt="">` : `<div class="sp-ph p-gray"><b>${e(s.name)}</b></div>`}<div class="spick-b"><b>${e(s.name)}</b><span>${e(s.format)}</span></div></button>`).join('')}</div>` : ''}
+      </div>
+    </div></div>` : '';
+
+  return {
+    html: `<section class="rv-chain">
+      <div class="chain"><span><em>For</em>${pchip(r.purpose, r.ending)}</span><span><em>Idea</em><b>${e(r.hook ?? r.title)}</b></span><span><em>Style</em><b>${e(r.styleName)}</b></span></div>
+      ${check ? `<p class="sm-t ${check.ok === false && !check.fixed ? 'err-t' : 'muted'}">${ic(check.ok ? 'check' : 'eye', 12)} ${check.ok === null ? e(check.problems?.[0] ?? 'Not checked.') : check.ok ? 'Flash looked over the slides: they read right.' : check.fixed ? `Flash fixed: ${e(check.problems.join(' '))}` : `Flash spotted: ${e(check.problems.join(' '))}`}</p>` : ''}
+      ${making ? `<p class="sm-t"><i class="rn-spin"></i> Making it again. The new version replaces this one here.</p>` : `<div class="row wrap">
+        <button class="btn sm" data-act="socOpenPicker" data-arg="${e(r.id)}" ${ui.redoBusy === r.id ? 'disabled' : ''}>${ui.redoBusy === r.id ? '<i class="rn-spin"></i> Remaking…' : `${ic('layers', 13)} Try another style…`}</button>
+        ${r.purpose === 'connect' || r.purpose === 'sell' ? '' : `<label class="pick">${ic('target', 13)}<select class="in" data-change="socRedoEnding" data-arg="${e(r.id)}" aria-label="Ending" ${ui.redoBusy === r.id ? 'disabled' : ''}><option value="-" selected>Ends with: ${r.ending ? e(pname(r.ending)) : 'nothing extra'}</option>${['', 'sell', 'connect', 'show'].filter((x) => x !== r.ending && x !== r.purpose).map((x) => `<option value="${x}">${x ? `End with ${e(pname(x))}` : 'No ending'}</option>`).join('')}</select></label>`}
+      </div>`}
+      ${picker}
+    </section>`,
+  };
+}
+
+// ---------------------------------------------------------------- the page
+function view(c: ViewCtx) {
+  C = c;
+  syncBiz(c.S.business?.id);
+  if (!c.data) return '<section class="card"><p class="muted">Loading…</p></section>';
+  const page = c.tab === 'calendar' ? calendar() : c.tab === 'plan' ? plan() : c.tab === 'ideas' || c.tab === 'research' ? ideas()
+    : c.tab === 'styles' ? styles() : c.tab === 'results' ? results() : c.tab === 'setup' ? setup() : overview();
+  // Room at the end so the floating "Ask Flash" button never covers the last row.
+  return `${page}<div class="soc-end" aria-hidden="true"></div>`;
+}
+
+/** Posts a week changed: endings follow the preset they were on (or are capped), and your own mix is trimmed to fit. */
+function setPerWeek(p: any, v: number, preset: string) {
+  p.perWeek = v;
+  const x = END_PRESETS.find((y) => y.id === preset);
+  p.endings = x ? x.f(v) : { sell: Math.min(p.endings.sell, v), show: Math.min(p.endings.show, v) };
+  if (p.counts) { const { c } = counts({ ...p, by: 'me' }); p.counts = c; }
+}
+function slotOf(id: string) { return C.data?.slots?.find((s: any) => s.id === Number(id)); }
+const renderNow = () => C.h.render();
+
+register(T, {
+  view,
+  review,
+  previews: { post: postPreview },
+  actions: {
+    socStart: (a) => { void (a === 'make' ? start('make', {}, (r) => { if (r.status === 'done') C.h.toast(`${e(r.summary)}${r.output?.item ? ` <a href="#/ready/${e(r.output.item)}">Review it</a>` : ''}`, 'edit'); else if (r.status === 'failed') C.h.toast(`Didn’t work: ${e(r.error)}`, 'alert'); }) : start(a, a === 'ideas' ? { now: true } : {})); },
+    socMake: (a) => { void start('make', { slot: Number(a) }, (r) => { if (r.status === 'done') C.h.toast(`${e(r.summary)}${r.output?.item ? ` <a href="#/ready/${e(r.output.item)}">Review it</a>` : ''}`, 'edit'); else C.h.toast(`Didn’t work: ${e(r.error)}`, 'alert'); }); },
+    socMakeIdea: (a) => { void start('make', { idea: Number(a) }, (r) => { if (r.status === 'done') C.h.toast(`${e(r.summary)}${r.output?.item ? ` <a href="#/ready/${e(r.output.item)}">Review it</a>` : ''}`, 'edit'); else C.h.toast(`Didn’t work: ${e(r.error)}`, 'alert'); }); },
+    socView: (a) => { ui.view = a as any; renderNow(); },
+    socLib: (a) => { const [k, v] = String(a).split(':'); (ui.lib as any)[k] = v; if (k === 'kind') ui.lib.group = 'all'; renderNow(); },
+    socLibPurpose: (a) => { ui.lib.purpose = String(a); renderNow(); },
+    socLibGroup: (a) => { ui.lib.group = String(a); renderNow(); },
+    socPhSel: (a) => { ui.phSel = a ? [] : null; renderNow(); },
+    socPhPick: (a) => { if (!ui.phSel) return; ui.phSel = ui.phSel.includes(a) ? ui.phSel.filter((x) => x !== a) : [...ui.phSel, a]; renderNow(); },
+    socPhDel: () => {
+      const files = ui.phSel ?? [];
+      if (!files.length) return;
+      void (async () => {
+        let n = 0;
+        for (const f of files) { try { await C.h.call(T, 'deletePhoto', { file: f }); n++; } catch { /* keep going */ } }
+        ui.phSel = null; await C.h.refresh(); C.h.toast(`${n} photo${n === 1 ? '' : 's'} removed.`, 'check'); C.h.render();
+      })();
+    },
+    socNav: (a) => {
+      const n = Number(a);
+      if (ui.view === 'week') ui.week = n === 0 ? 0 : Math.max(-3, Math.min(5, ui.week + n));
+      else ui.month = n === 0 ? 0 : Math.max(-1, Math.min(2, ui.month + n));
+      renderNow();
+    },
+    socIdeaOpen: (a) => { const id = Number(a); ui.openIdea = ui.openIdea === id ? 0 : id; renderNow(); },
+    socNoteKind: (a) => { ui.noteKind = String(a); ui.notesAll = false; renderNow(); },
+    socNotesAll: () => { ui.notesAll = !ui.notesAll; renderNow(); },
+    socRuleRemove: (a) => { void call('lessons', { remove: String(a) }, 'Rule removed.').then(() => { ui.lessonsEdit = null; }); },
+    socLoop: (a) => { ui.loop = String(a); renderNow(); },
+    socOpen: (a) => { const id = Number(a); ui.open = ui.open === id ? 0 : id; ui.sdSlide = 0; renderNow(); },
+    socOpenNav: (a) => { const id = Number(a); if (id) { ui.open = id; ui.sdSlide = 0; renderNow(); } },
+    socDayPick: (a) => {
+      const [day, d] = String(a).split(':');
+      const list = (C.data?.slots ?? []).filter((s: any) => s.day === day);
+      if (!list.length) return;
+      const firstOpen = list.findIndex((s: any) => s.state !== 'skipped');
+      const cur = ui.dayPick[day] ?? (firstOpen >= 0 ? firstOpen : 0);
+      ui.dayPick[day] = cur + Number(d);
+      renderNow();
+    },
+    socSdSlide: (a) => {
+      const s = C.data?.slots?.find((x: any) => x.id === ui.open);
+      const n = s?.item?.images?.length ?? 0;
+      if (n > 1) { ui.sdSlide = (ui.sdSlide + Number(a) + n) % n; renderNow(); }
+    },
+    socGoSlot: (a) => {
+      const s = slotOf(a);
+      if (s) { ui.view = 'week'; ui.week = Math.round((new Date(`${monday(s.day)}T12:00:00`).getTime() - new Date(`${monday(C.data.today)}T12:00:00`).getTime()) / (7 * 864e5)); ui.open = s.id; ui.sdSlide = 0; }
+      location.hash = '#/tool/social/calendar';
+    },
+    socSlotDay: (a, el) => { if ((el as HTMLInputElement).value) void call('slot', { id: Number(a), day: (el as HTMLInputElement).value }, 'Moved to the new day.'); },
+    socSlotPurpose: (a, el) => { void call('slot', { id: Number(a), purpose: (el as HTMLSelectElement).value }, 'Changed. The day gets a new idea for it.'); },
+    socSlotEnding: (a, el) => { void call('slot', { id: Number(a), ending: (el as HTMLSelectElement).value }, 'Changed.'); },
+    socSlotAt: (a, el) => { if ((el as HTMLInputElement).value) void call('slot', { id: Number(a), at: (el as HTMLInputElement).value }, 'Time changed.'); },
+    socSkip: (a) => { const [id, on] = a.split(':'); void call('slot', { id: Number(id), skip: on === '1' }, on === '1' ? 'Skipped. No post that day.' : 'Back on the calendar.'); },
+    socDropNote: (a) => { void call('note', { id: Number(a), status: 'dropped' }, 'Dropped. Ideas won’t use it.'); },
+    socStyle: (a, el) => { void call('style', { id: a, on: (el as HTMLInputElement).checked }, (el as HTMLInputElement).checked ? 'Flash can use it again.' : 'Flash won’t use it.'); },
+
+    // Plan
+    socPlan: (a) => {
+      const p = draft() as any;
+      const [k, v] = a.split(':');
+      if (k === 'by') { p.by = v; if (v === 'me' && !p.counts) p.counts = counts({ ...p, by: 'flash' }).c; }
+      if (k === 'goal') p.goal = v;
+      if (k === 'nudges') { void call('plan', { nudges: {}, nudgeWhy: '' }, 'Back to your goal’s own mix.').then(() => { ui.draft = null; renderNow(); }); return; }
+      renderNow();
+    },
+    socPlanN: (a, el) => {
+      const v = Number((el as HTMLInputElement).value);
+      const o = document.getElementById(`${a === 'perWeek' ? 'pw' : a}-o`);
+      if (o) o.textContent = a === 'perWeek' || a.startsWith('endings') ? String(v) : `${v} of ${draft().perWeek}`;
+    },
+    socPlanNSet: (a, el) => {
+      const p = draft() as any;
+      const v = Number((el as HTMLInputElement).value);
+      const keys = Object.keys(C.data.purposes);
+      if (a === 'perWeek') {
+        setPerWeek(p, v, presetOf(p));
+      } else if (a.startsWith('endings.')) {
+        p.endings[a.split('.')[1]] = v;
+      } else {
+        p.counts = { ...(p.counts ?? {}), [a]: v };
+        let over = keys.reduce((s, k) => s + (p.counts[k] ?? 0), 0) - p.perWeek;
+        while (over > 0) { const k = keys.filter((x) => x !== a).reduce((x, y) => ((p.counts[y] ?? 0) > (p.counts[x] ?? 0) ? y : x)); if (!p.counts[k]) break; p.counts[k]--; over--; }
+      }
+      renderNow();
+    },
+    socSellOn: (a, el) => { const p = draft(); const on = (el as HTMLInputElement).checked; p.sellOn = (on ? [...new Set([...p.sellOn, a])] : p.sellOn.filter((x: string) => x !== a)) as any; renderNow(); },
+    socPlanTime: (a, el) => { const v = (el as HTMLInputElement).value; if (/^\d\d:\d\d$/.test(v)) { draft().times[Number(a)] = v; renderNow(); } },
+    socBrand: (a, el) => { brandDraft()[a] = (el as HTMLInputElement).value; renderNow(); },
+    socBrandFont: (a) => { brandDraft().font = a; renderNow(); },
+    socPalette: (a) => { const x = PALETTES[Number(a)]; if (x) Object.assign(brandDraft(), { bg: x.bg, ink: x.ink, accent: x.accent }); renderNow(); },
+    socBrandReset: () => { ui.brand = null; renderNow(); },
+    socBrandSave: () => {
+      if (ui.savingPlan) return;
+      ui.savingPlan = true; renderNow();
+      void call('plan', { brand: brandDraft() }).then((r) => {
+        ui.savingPlan = false;
+        if (r) { ui.brand = null; C.h.toast('Saved. Redrawing style previews in your brand…', 'check'); void start('previews'); }
+        renderNow();
+      });
+    },
+    socDay: (a) => {
+      const p = draft();
+      const i = Number(a);
+      const on = p.days.includes(i);
+      if (on && p.days.length === 1) { C.h.toast('Keep at least one day.', 'alert'); return; }
+      const was = presetOf(p);
+      p.days = on ? p.days.filter((x) => x !== i) : [...p.days, i].sort();
+      if (p.perWeek > p.days.length * 2) setPerWeek(p, p.days.length * 2, was);
+      renderNow();
+    },
+    socEnds: (a) => { const p = draft(); const x = END_PRESETS.find((y) => y.id === a); if (x) p.endings = x.f(p.perWeek); renderNow(); },
+    socPlanReset: () => { ui.draft = null; renderNow(); },
+    socPlanSave: () => {
+      if (ui.savingPlan) return;
+      const p = draft();
+      const body = { goal: p.goal, perWeek: p.perWeek, by: p.by, counts: p.by === 'me' ? p.counts : C.data.plan.counts, endings: p.endings, sellOn: p.sellOn, times: p.times, days: p.days };
+      ui.savingPlan = true; renderNow();
+      void call('plan', body).then((r) => {
+        ui.savingPlan = false;
+        if (!r) { renderNow(); return; }
+        ui.draft = null;
+        C.h.toast(r.added ? `Saved. ${r.added} day${r.added === 1 ? '' : 's'} planned again; days with an idea or a post kept theirs.` : 'Saved.', 'check');
+        renderNow();
+      });
+    },
+    socUnapprove: (a) => { C.h.act('unapprove', a); },
+    socReschedule: (a) => {
+      void call('reschedule', { item: a }).then((r) => {
+        if (r?.slot) {
+          C.h.toast(`Moved to ${e(dayLabel(r.slot.day))}, ${e(r.slot.at)}.`, 'clock');
+          if (ui.open) ui.open = r.slot.id;
+          renderNow();
+        }
+      });
+    },
+    socSchedule: (a) => {
+      void call('schedule', { item: a }, 'Scheduled for its planned time.');
+    },
+
+    // Review & Editing
+    socSlide: (a) => { C.S.slide = Number(a); renderNow(); },
+    socEditCaption: (_a, el) => { ui.captionDraft = (el as HTMLTextAreaElement).value; const cc = el.previousElementSibling?.querySelector('.char-c'); if (cc) { cc.textContent = `${ui.captionDraft.length} / 2200`; cc.classList.toggle('warn', ui.captionDraft.length > 2100); } },
+    socEditField: (_a, el) => {
+      const inp = el as HTMLInputElement | HTMLTextAreaElement;
+      const p = inp.dataset.cpath;
+      if (p) ui.edits[p] = inp.value;
+      const cc = document.getElementById(`cc-${inp.id}`);
+      const sm = Number(inp.dataset.softMax || 0);
+      if (cc && sm) { cc.textContent = `${inp.value.length} / ~${sm}`; cc.classList.toggle('warn', inp.value.length > sm); }
+    },
+    socOpenPicker: (a) => { ui.stylePickItem = a; ui.stylePickSel = ''; renderNow(); },
+    socPickSel: (a) => { ui.stylePickSel = a; renderNow(); },
+    socCloseModal: () => { ui.stylePickItem = ''; ui.stylePickSel = ''; ui.styleModal = null; renderNow(); },
+    socRedoConfirm: (a) => {
+      const [id, styleId] = a.split('|');
+      const name = C.data.styles.find((s: any) => s.id === styleId)?.name ?? styleId;
+      ui.redoBusy = id; ui.stylePickItem = ''; ui.stylePickSel = ''; renderNow();
+      void C.h.call(T, 'redo', { item: id, style: styleId }).then(async (r) => {
+        ui.redoBusy = '';
+        C.h.toast(`Making it again as ${e(name)}. The new one replaces this one.`, 'layers');
+        await C.h.refresh(); C.h.render();
+        C.h.watchRun(r.run, async () => { await C.h.refresh(); C.h.render(); });
+      }).catch((er: any) => { ui.redoBusy = ''; C.h.toast(e(er.message), 'alert'); renderNow(); });
+    },
+    socRedoEnding: (a, el) => {
+      const v = (el as HTMLSelectElement).value; if (v === '-') return;
+      ui.redoBusy = a; renderNow();
+      void C.h.call(T, 'redo', { item: a, ending: v }).then(async (r) => {
+        ui.redoBusy = '';
+        C.h.toast(`Making it again ${v ? `ending with ${e(pname(v))}` : 'with no ending'}.`, 'target');
+        await C.h.refresh(); C.h.render();
+        C.h.watchRun(r.run, async () => { await C.h.refresh(); C.h.render(); });
+      }).catch((er: any) => { ui.redoBusy = ''; C.h.toast(e(er.message), 'alert'); renderNow(); });
+    },
+
+    // Styles multi-slide modal
+    socStyleModal: (a) => {
+      const s = C.data.styles.find((x: any) => x.id === a);
+      if (!s) return;
+      ui.styleModal = { id: a, images: s.preview ? [s.preview] : [], loading: s.id !== 'designed', error: '' };
+      renderNow();
+      if (s.id === 'designed') return;
+      void C.h.call(T, 'stylePreview', { id: a }).then((res) => {
+        if (ui.styleModal?.id !== a) return;
+        ui.styleModal.loading = false;
+        if (Array.isArray(res?.images) && res.images.length) ui.styleModal.images = res.images;
+        renderNow();
+      }).catch((er: any) => {
+        if (ui.styleModal?.id !== a) return;
+        ui.styleModal.loading = false; ui.styleModal.error = er.message; renderNow();
+      });
+    },
+
+    // Ideas, Lessons & Docs
+    socDoc: (a) => { ui.docId = Number(a); renderNow(); },
+    socLessonsInput: (_a, el) => { ui.lessonsEdit = (el as HTMLTextAreaElement).value; },
+    socLessonsSave: () => {
+      if (ui.savingLessons) return;
+      const body = (ui.lessonsEdit !== null ? ui.lessonsEdit : (C.data?.lessons ?? '')).trim();
+      if (!body) { C.h.toast('Lessons can’t be empty.', 'alert'); return; }
+      ui.savingLessons = true; renderNow();
+      void call('lessons', { body }).then((r) => { ui.savingLessons = false; if (r) { ui.lessonsEdit = null; C.h.toast('Lessons saved.', 'check'); } renderNow(); });
+    },
+
+    // Results manual metric entry
+    socMetricOpen: (a) => { ui.metricOpen = ui.metricOpen === a ? '' : a; renderNow(); },
+
+    // Setup product photos
+    socUploadPhoto: (_a, el) => {
+      const inp = el as HTMLInputElement;
+      const file = inp.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        void call('uploadPhoto', { title: file.name.replace(/\.\w+$/, ''), dataUrl: String(reader.result ?? '') }, 'Photo added to your library.');
+        inp.value = '';
+      };
+      reader.readAsDataURL(file);
+    },
+    socDelPhoto: (a) => { void call('deletePhoto', { file: a }, 'Photo removed.'); },
+    socUploadMusic: (_a, el) => {
+      const inp = el as HTMLInputElement;
+      const file = inp.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        void call('uploadMusic', { name: file.name, dataUrl: String(reader.result ?? '') }, 'Audio track added for Reels.');
+        inp.value = '';
+      };
+      reader.readAsDataURL(file);
+    },
+    socDelMusic: (a) => { void call('deleteMusic', { file: a }, 'Audio track removed.'); },
+  },
+  forms: {
+    socIdea: (f) => {
+      const v = (n: string) => ((f.elements.namedItem(n) as HTMLInputElement | null)?.value ?? '').trim();
+      const title = v('title'); if (!title) return;
+      const slot = Number(v('slot')) || undefined;
+      void call('idea', { title, purpose: v('purpose') || undefined, slot }, slot ? 'Your idea is on that day. Flash makes the post from it.' : 'Added. It goes to the next day it fits.');
+      f.reset();
+    },
+    socAdd: (f) => {
+      const v = (n: string) => ((f.elements.namedItem(n) as HTMLInputElement | null)?.value ?? '').trim();
+      if (!v('day')) { C.h.toast('Pick a day.', 'alert'); return; }
+      void call('addSlot', { day: v('day'), purpose: v('purpose') }, 'Added to the calendar.').then((r) => { if (r?.id) { ui.open = r.id; ui.sdSlide = 0; renderNow(); } });
+    },
+    socLessonAdd: (f) => {
+      const inp = f.elements.namedItem('rule') as HTMLInputElement | null;
+      const rule = (inp?.value ?? '').trim();
+      if (!rule) return;
+      void call('lessons', { add: rule }, 'Rule added. Flash reads this before writing.').then(() => { ui.lessonsEdit = null; });
+      f.reset();
+    },
+    socMetric: (f) => {
+      const v = (n: string) => ((f.elements.namedItem(n) as HTMLInputElement | null)?.value ?? '').trim();
+      void call('metric', { item: v('item'), at: '7d', reach: v('reach'), views: v('views'), likes: v('likes'), saves: v('saves'), shares: v('shares'), comments: v('comments') }, 'Numbers saved.')
+        .then(() => { ui.metricOpen = ''; renderNow(); });
+    },
+  },
+});

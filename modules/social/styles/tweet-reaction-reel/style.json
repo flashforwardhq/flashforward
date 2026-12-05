@@ -1,0 +1,29 @@
+{
+  "name": "Tweet reaction",
+  "desc": "A post on X from your account at the top, and a reaction GIF under it that lands it. Then the ending, if there is one.",
+  "kind": "reel",
+  "group": "clip",
+  "maker": "clip",
+  "purposes": [
+    "entertain",
+    "connect"
+  ],
+  "format": "reel",
+  "pictures": "none",
+  "box": {
+    "x": 56,
+    "y": 830,
+    "w": 968,
+    "h": 650
+  },
+  "honest": "The clip is a reaction, never shown as a customer or as endorsing the product. Check the clip's licence before posting.",
+  "status": "ready",
+  "sample": {
+    "tweet": "Me: I'll sleep early tonight\nAlso me at 2 am: one more chapter",
+    "clip": "",
+    "ending": {
+      "line": "Read till late, wake up fine.",
+      "cta": "Try it free"
+    }
+  }
+}

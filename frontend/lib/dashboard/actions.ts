@@ -1,0 +1,467 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { simpleKind, sumOf, qLabel, tidy } from '../ready.ts';
+import * as D from '../data.ts';
+import * as api from '../api.ts';
+import { MODULES } from '../modules/index.ts';
+import { addBusiness, loadBusinesses, removeCurrent, switchTo } from './businesses.ts';
+import { cdef, connectTo, submitIg, submitKey } from './connect.ts';
+import { answerPermit, push, say } from './flash.ts';
+import { ago, answerDeferred, profTask, readFile, runCtl } from './profile.ts';
+import { addRival, rivalTask, rivalsSearch } from './rivals.ts';
+import { go, isDark, parse, resetItem } from './routing.ts';
+import { goesUp, igPost, modCtx, postMissing, postOn } from './social.ts';
+import { bizName, chat, conn, firstSel, fuNew, fuSel, gkey, groupHeads, groupOf, newChat, render, S, toast, tool } from './store.ts';
+import type { Msg } from './store.ts';
+import { refresh, saveTask, watchRun } from './tasks.ts';
+import { clock, esc } from './util.ts';
+// ---------------------------------------------------------------- actions
+export const current = () => S.ready.find((x: any) => x.id === S.sel) ?? S.ready[0];
+// Take an item out of the queue and keep the selection sensible.
+export function takeOut(id: string) {
+  const i = S.ready.findIndex((x: any) => x.id === id);
+  if (i < 0) return null;
+  const r = S.ready.splice(i, 1)[0];
+  if (S.sel === id) { S.sel = S.ready[Math.min(i, S.ready.length - 1)]?.id ?? ''; resetItem(); if (S.route === 'ready' && S.sel) history.replaceState(null, '', `#/ready/${S.sel}`); }
+  r.at = new Date().toISOString();
+  return r;
+}
+// Put an item back at the top of the queue and show it.
+export function putBack(r: any) {
+  delete r.at;
+  S.ready.unshift(r);
+  S.sel = r.id; resetItem();
+  if (S.route === 'ready') history.replaceState(null, '', `#/ready/${r.id}`);
+}
+export const undoBtn = (act: string, id: string, label = 'Undo') => ` <button class="toast-undo" data-act="${act}" data-arg="${id}">${label}</button>`;
+
+export function approveItem(id: string, quiet = false) {
+  const r = takeOut(id);
+  if (!r) return;
+  // A post for a network that isn't connected: approving copies the text to post yourself.
+  if (r.kind === 'post' && r.copy) { try { navigator.clipboard?.writeText(r.text); } catch { /* clipboard unavailable */ } }
+  S.approved.unshift(r);
+  const posting = igPost(r) && postOn(r);
+  void api.approve(id, r).then((res: any) => {
+    if (res?.item) Object.assign(r, res.item);
+    if (posting) { toast(goesUp(r) ? `Scheduled: “${esc(r.title)}” goes up on Instagram ${esc(goesUp(r))}.` : `Posting “${esc(r.title)}” on Instagram. It shows under Social posts → Results.`, 'send'); void refresh(); }
+  }).catch((e: any) => toast(`Couldn’t save: ${esc(e.message)}`, 'alert'));
+  if (!quiet && !posting) toast((igPost(r) && postMissing(r) ? 'Approved. Not posted yet: connect ImgBB, then tap “Post on Instagram” in Social posts → Calendar.' : r.done ?? 'Approved.') + undoBtn('unapprove', id));
+}
+/** Approve the task's pages that are ticked; a page left out is discarded with that reason (Flash leaves it as it is). */
+/** A reply or an answer to an update: the next task for Flash, in the same thread. */
+export function fuContinue(x: any, text: string, kind: 'reply' | 'answer') {
+  x.seen = true;
+  S.fuOpen = 0;
+  if (S.sel === `fu-${x.id}`) { S.sel = firstSel(); if (S.route === 'ready') history.replaceState(null, '', S.sel ? `#/ready/${S.sel}` : '#/ready'); }
+  render();
+  api.followUp(x.id, kind, text).then(async () => { toast('Sent. Flash is on it and will update you.', 'check'); await refresh(); render(); })
+    .catch((e: any) => { toast(`Couldn’t send that: ${esc(e.message)}`, 'alert'); void refresh().then(render); });
+}
+
+export function approveGroup(r: any) {
+  const g = groupOf(r);
+  if (g.length < 2) { approveItem(r.id); return; }
+  const keep = g.filter((x: any) => !S.leaveOut[x.id]), out = g.filter((x: any) => S.leaveOut[x.id]);
+  if (!keep.length) { toast('Tick at least one page to approve, or discard them all.', 'alert'); return; }
+  for (const x of keep) approveItem(x.id, true);
+  for (const x of out) {
+    const it = takeOut(x.id);
+    if (!it) continue;
+    S.discarded.unshift(it);
+    void api.itemFeedback(x.id, { kind: 'discard', text: 'Left out when approving the rest of the task', next: 'skip', auto: true }).catch(() => {});
+  }
+  S.drawer = false;
+  toast(`Approved ${keep.length} page${keep.length > 1 ? 's' : ''}${out.length ? `; left out ${esc(out.map((x: any) => x.page).join(', '))}` : ''}. You can undo any of them in History.`);
+}
+export function discardItem(id: string) {
+  const r = takeOut(id);
+  if (!r) return;
+  S.discarded.unshift(r);
+  api.moveItem(id, 'discard', r);
+  toast('Discarded. Flash learns from what you don’t want.' + undoBtn('restore', id), 'ban');
+}
+export function unapproveItem(id: string) {
+  const i = S.approved.findIndex((x: any) => x.id === id);
+  if (i < 0) return;
+  const r = S.approved.splice(i, 1)[0];
+  putBack(r);
+  api.moveItem(id, 'unapprove');
+  toast('Back in Ready for you. It won’t go out.', 'refresh');
+}
+export function restoreItem(id: string) {
+  const i = S.discarded.findIndex((x: any) => x.id === id);
+  if (i < 0) return;
+  putBack(S.discarded.splice(i, 1)[0]);
+  api.moveItem(id, 'restore');
+  toast('Back in Ready for you.', 'refresh');
+}
+
+export function findFact(key: string) { const [sid, i] = key.split(':'); const sec = S.biz.find((s: any) => s.id === sid); return { sec, i: +i }; }
+export function openDockWith(text: string, card?: any) {
+  S.dock = true;
+  push({ from: 'flash', time: clock(), text, card });
+  render();
+  (document.getElementById('dock-in') as HTMLInputElement | null)?.focus();
+}
+// Your business only lists Channels and Competitors once they have facts; adding one needs the section.
+export function section(id: string) {
+  let sec = S.biz.find((s: any) => s.id === id);
+  if (!sec) { const d = D.PROFILE_SECTIONS.find((x) => x.id === id)!; sec = { ...d, facts: [] }; S.biz.push(sec); }
+  return sec;
+}
+
+export const ACT: Record<string, (arg: string, el: HTMLElement) => void> = {
+  // businesses
+  menu: () => {
+    S.menu = !S.menu; S.adding = false; S.addErr = '';
+    render();
+    // Fresh names and counts (Flash may have renamed a business, or the CLI added one).
+    if (S.menu) loadBusinesses().then(() => { if (S.menu) render(); }).catch(() => {});
+  },
+  addBiz: () => { S.adding = true; S.addErr = ''; render(); (document.getElementById('ab-name') as HTMLInputElement | null)?.focus(); },
+  addCancel: () => { S.adding = false; S.addErr = ''; render(); },
+  switchBiz: (a) => { void switchTo(Number(a)); },
+  removeArm: () => { S.removeArm = true; render(); },
+  removeCancel: () => { S.removeArm = false; render(); },
+  removeBiz: () => { void removeCurrent(); },
+
+  // Ready for you
+  slide: (a) => { const r = current(); const n = (r.images ?? r.slides).length; S.slide = (S.slide + +a + n) % n; render(); },
+  approve: () => { const r = current(); if (simpleKind(r)) approveGroup(r); else approveItem(r.id); render(); },
+  rdShow: () => { S.drawer = true; render(); (document.querySelector('.rdr .icon-btn') as HTMLElement | null)?.focus(); },
+  rdClose: () => { S.drawer = false; S.editing = false; render(); },
+  rdOpen: (a) => { const g = groupOf(current()); const i = g.findIndex((x: any) => x.id === a); S.rdOpen[a] = !(S.rdOpen[a] ?? i === 0); render(); },
+  rdTick: (a, el) => { S.leaveOut[a] = !(el as HTMLInputElement).checked; render(); },
+  rdEdit: (a) => { S.sel = a; S.editing = true; S.rdOpen[a] = true; render(); (document.getElementById('edit-text') as HTMLTextAreaElement | null)?.focus(); },
+  rdDiscard: () => { S.drawer = false; S.editing = false; S.fb = 'discard'; render(); (document.getElementById('fb-text') as HTMLTextAreaElement | null)?.focus(); },
+  approveId: (a) => { approveItem(a); render(); },
+  approveAll: () => { const n = S.ready.length; [...S.ready].forEach((r: any) => approveItem(r.id, true)); toast(`Approved ${n}. You can undo any of them on <a href="#/ready">Ready for you</a>.`); push({ from: 'did', text: `Approved ${n} items` }); render(); },
+  discard: () => { discardItem(current().id); render(); },
+  fbOpen: (a) => { S.fb = a as any; S.editing = false; render(); (document.getElementById('fb-text') as HTMLTextAreaElement | null)?.focus(); },
+  fuOpen: (a) => { S.fuOpen = Number(a) || 0; S.fuReply = 0; S.drawer = false; render(); },
+  fuClose: () => { S.fuOpen = 0; S.fuReply = 0; render(); },
+  // From a chat about an approval: the conversation goes to Flash as "Ask for edits" (a follow-up redrafts it).
+  chatMode: (a) => { const c = chat(); if (!c?.msgs[0] || !['ask', 'auto', 'all'].includes(a)) return; c.msgs[0].mode = a; c.updated_at = new Date().toISOString(); render(); },
+  permitAnswer: (a) => { const [id, y] = a.split(':'); void answerPermit(Number(id), y === '1'); },
+  chatEdits: () => {
+    const first = S.fl.msgs[0];
+    const r = first?.item ? S.ready.find((x: any) => x.id === first.item) : null;
+    if (!r) { toast('That draft is no longer waiting in To approve.', 'alert'); return; }
+    const plain = (t: string) => String(t ?? '').replace(/[*`>#]/g, '').replace(/\s+/g, ' ').trim();
+    const said = S.fl.msgs.slice(1).filter((m: Msg) => (m.from === 'you' || m.from === 'flash') && m.text)
+      .map((m: Msg) => `${m.from === 'you' ? 'Owner' : 'Flash'}: ${plain(m.text!).slice(0, 700)}`).join('\n').slice(-3500);
+    const text = `We talked about this draft in a chat. Make the changes the owner settled on there:\n${said}`;
+    const ids = (first.items ?? [r.id]).filter((id: string) => S.ready.some((x: any) => x.id === id));
+    for (const id of ids) { const it = takeOut(id); if (it) S.discarded.unshift(it); }
+    first.sent = true;
+    push({ from: 'did', text: 'Sent as edits. Flash is making the changes we discussed; the new version comes back to To approve, with an update on what it did.' });
+    render();
+    api.itemFeedback(ids[0], { kind: 'edit', text, next: 'redo', also: ids.slice(1) })
+      .then(async () => { await refresh(); render(); })
+      .catch((e: any) => { toast(`Couldn’t send that: ${esc(e.message)}`, 'alert'); first.sent = false; void refresh().then(render); });
+  },
+  fuReply: (a) => { S.fuReply = Number(a) || 0; render(); if (S.fuReply) (document.getElementById(`fu-text-${S.fuReply}`) as HTMLTextAreaElement | null)?.focus(); },
+  fuSend: (a) => {
+    const x = S.followups.find((f: any) => f.id === Number(a));
+    const text = ((document.getElementById(`fu-text-${a}`) as HTMLTextAreaElement | null)?.value ?? '').trim();
+    if (!x || !text) { toast('Type something first.', 'alert'); return; }
+    S.fuReply = 0; fuContinue(x, text, x.result?.question?.q ? 'answer' : 'reply');
+  },
+  fuChoose: (a) => {
+    const [id, i] = String(a).split(':').map(Number);
+    const x = S.followups.find((f: any) => f.id === id);
+    const c = x?.result?.question?.choices?.[i];
+    if (x && c) fuContinue(x, c, 'answer');
+  },
+  fuUndo: (a) => {
+    api.followUp(Number(a), 'undo').then(async () => { toast('Undone. Everything Flash changed is back as it was.', 'refresh'); await refresh(); render(); }).catch((e: any) => toast(esc(e.message), 'alert'));
+  },
+  fuSeen: (a) => {
+    const x = S.followups.find((f: any) => f.id === Number(a));
+    if (x) x.seen = true;
+    S.fuOpen = 0;
+    if (S.sel === `fu-${a}`) { S.sel = firstSel(); if (S.route === 'ready') history.replaceState(null, '', S.sel ? `#/ready/${S.sel}` : '#/ready'); }
+    render();
+    void api.followUp(Number(a), 'seen').catch(() => {});
+  },
+  fbSend: () => {
+    const r = current();
+    if (!r) return;
+    const text = ((document.getElementById('fb-text') as HTMLTextAreaElement | null)?.value ?? '').trim();
+    const kind = S.fb === 'edit' ? 'edit' : 'discard';
+    if (kind === 'edit' && !text) { toast('Say what Flash should change.', 'alert'); return; }
+    const next = kind === 'edit' ? 'redo' : (document.querySelector('input[name="fb-next"]:checked') as HTMLInputElement | null)?.value ?? 'skip';
+    // A task's pages go together: the same words for each page.
+    const ids = (simpleKind(r) ? groupOf(r) : [r]).map((x: any) => x.id);
+    for (const id of ids) { const item = takeOut(id); if (item) S.discarded.unshift(item); }
+    S.fb = '';
+    render();
+    api.itemFeedback(ids[0], { kind, text, next, also: ids.slice(1) })
+      .then(async (res: any) => { toast(esc(res?.message ?? (kind === 'edit' ? 'Sent to Flash.' : 'Discarded.')), kind === 'edit' ? 'check' : 'ban'); await refresh(); render(); })
+      .catch((e: any) => { toast(`Couldn’t send that: ${esc(e.message)}`, 'alert'); void refresh().then(render); });
+  },
+  unapprove: (a) => { unapproveItem(a); render(); },
+  restore: (a) => { restoreItem(a); render(); },
+  edit: () => { S.editing = true; if (simpleKind(current())) { S.drawer = true; S.fb = ''; } render(); },
+  cancelEdit: () => { S.editing = false; render(); },
+  saveEdit: () => {
+    const r = current();
+    // A module that edits its own way (Social posts redraws the slides with the new words) saves it itself.
+    const t0 = tool(r.tool);
+    const own = t0 && MODULES[r.tool]?.review?.(r, modCtx(t0, 'review'));
+    if (own?.save) { own.save(); return; }
+    const t = document.getElementById('edit-text') as HTMLTextAreaElement | null;
+    let changed = false;
+    if (t) { changed = t.value !== r.text; r.text = t.value; }
+    r.changes?.forEach((c: any, i: number) => { const el = document.getElementById(`edit-c${i}`) as HTMLTextAreaElement | null; if (el && el.value !== c.after) { c.after = el.value; changed = true; } });
+    S.editing = false;
+    if (changed) api.moveItem(r.id, 'edit', r);
+    toast(changed ? 'Saved. It’ll write closer to this next time.' : 'No changes.', changed ? 'sparkle' : 'check');
+    render();
+  },
+  rfilter: (a) => { S.rfilter = a; render(); },
+
+  // Your business
+  // A question saved for later, answered on Your business: the interview's agent turns the answer into facts.
+  answer: (a) => {
+    const el = document.getElementById(`q${a}`) as HTMLInputElement;
+    if (!el.value.trim()) { el.focus(); return; }
+    void answerDeferred(+a, el.value);
+  },
+  editFact: (a) => { S.editFact = a; render(); (document.getElementById('fact-edit') as HTMLTextAreaElement)?.focus(); },
+  cancelFact: () => {
+    const { sec, i } = findFact(S.editFact);
+    if (sec && !sec.facts[i]?.text) sec.facts.splice(i, 1);
+    S.editFact = ''; render();
+  },
+  saveFact: (a) => {
+    const { sec, i } = findFact(a);
+    const v = (document.getElementById('fact-edit') as HTMLTextAreaElement).value.trim();
+    if (!v) sec.facts.splice(i, 1); else { sec.facts[i].text = v; sec.facts[i].src = 'You edited this'; sec.facts[i].guess = false; sec.facts[i].learned = true; }
+    S.editFact = ''; toast('Saved. The next draft uses it.', 'book'); render();
+  },
+  delFact: (a) => { const { sec, i } = findFact(a); sec.facts.splice(i, 1); S.editFact = ''; toast('Removed.'); render(); },
+  confirm: (a) => { const { sec, i } = findFact(a); sec.facts[i].guess = false; sec.facts[i].src = 'You confirmed this'; toast('Confirmed.'); render(); },
+  addFact: (a) => { const sec = section(a); sec.facts.push({ text: '', src: 'You added this', learned: true }); ACT.editFact(`${a}:${sec.facts.length - 1}`, document.body); },
+  rivalSet: (a) => {
+    const [id, status] = a.split(':');
+    const r = S.rivals.find((x: any) => x.id === Number(id));
+    if (!r) return;
+    r.status = status;
+    api.setCompetitor(r.id, status);
+    render();
+  },
+  keepAll: () => {
+    api.keepFound().catch((e: any) => toast(`Couldn’t save: ${esc(e.message)}`, 'alert'));
+    for (const r of S.rivals) if (r.status === 'found') r.status = 'kept';
+    toast('Kept all of them.'); render();
+  },
+  findRivals: () => {
+    const t = rivalTask();
+    if (t) { void rivalsSearch(t); return; }
+    void (async () => { try { await api.startCompetitors(); await refresh(); } catch (e: any) { toast(esc(e.message), 'alert'); } render(); })();
+  },
+  rereadSite: async () => {
+    const site = S.business?.site;
+    if (!site || S.rereading) return;
+    try {
+      const { run } = await api.read(/^https?:\/\//i.test(site) ? site : `https://${site}`);
+      S.rereading = run; render();
+      watchRun(run, async () => { S.rereading = 0; await refresh(); render(); });
+    } catch (e: any) { S.rereading = 0; toast(`Couldn't start reading: ${e.message}`); render(); }
+  },
+  // Cross-questioning an approval: a new chat that opens with what the item is, so Claude has it in front of it.
+  askItem: () => {
+    const r = current();
+    if (!r) return;
+    // A task with several pages: Flash gets every page's changes, not just the first page's.
+    const g = groupOf(r), many = g.length > 1;
+    const changes = g.flatMap((x: any) => (x.changes ?? []).map((c: any) => `- ${many && x.page ? `${x.page} · ` : ''}${c.field}: now “${c.before}” → after “${c.after}”`)).join('\n');
+    const why = (r.why ?? []).map((w: any) => `- ${w.label}: ${w.detail}`).join('\n');
+    const body = r.kind === 'post' || r.kind === 'email' ? String(r.text ?? '').slice(0, 1500) : '';
+    const head = simpleKind(r) ? sumOf(g).headline : r.title;
+    const pages = g.map((x: any) => x.page).filter(Boolean);
+    const text = `This is waiting for your OK in Ready for you: **${head}** (${simpleKind(r) ? qLabel(g) : r.label ?? r.kind}).${r.summary ? `\n\n${tidy(r.summary)}` : ''}${pages.length ? `\n\n${pages.length > 1 ? 'Pages' : 'Page'}: ${pages.join(', ')}` : ''}${changes ? `\n\nThe changes:\n${changes}` : ''}${body ? `\n\n${body}` : ''}${why ? `\n\nWhy:\n${why}` : ''}\n\nAsk me anything about it: why, what I'd change, or what happens if you approve.`;
+    newChat(`About: ${String(head).slice(0, 40)}`, [{ from: 'flash', time: clock(), text, item: r.id, items: g.map((x: any) => x.id) }]);
+    S.drawer = false; S.dock = true; render();
+    (document.getElementById('dock-in') as HTMLInputElement | null)?.focus();
+  },
+  askBrain: () => openDockWith('Ask me anything about what I know of your business, like “what are you unsure about?” To change a fact, click it and edit it.'),
+  stopRun: (a) => {
+    if (/^\d+$/.test(a)) { void api.stopRun(Number(a)); toast('Stopping. Flash keeps what it found so far.', 'pause'); return; }
+    const run = S.fileRuns[a];
+    if (run?.status === 'run') { run.status = 'stopped'; runCtl?.abort(); render(); }
+  },
+
+  // settings
+  level: (a) => { S.level = a; render(); },
+  dailyLimit: (a) => { const n = Math.round(Number(a)); if (Number.isFinite(n) && n >= 0 && n <= 200) S.dailyLimit = n; else toast('Claude runs a day: a whole number from 0 to 200.', 'alert'); render(); },
+  quietOn: () => { S.quiet = { ...S.quiet, on: !S.quiet.on }; render(); },
+  quietFrom: (a) => { if (/^\d\d:\d\d$/.test(a) && a !== S.quiet.to) S.quiet = { ...S.quiet, from: a }; render(); },
+  quietTo: (a) => { if (/^\d\d:\d\d$/.test(a) && a !== S.quiet.from) S.quiet = { ...S.quiet, to: a }; render(); },
+  tz: (a) => { S.tz = a; render(); },
+  ask: (a) => { S.ask = a; render(); },
+  pause: () => { S.paused = !S.paused; toast(S.paused ? `${esc(bizName())} is paused. Nothing runs for it until you resume.` : 'Working again.', S.paused ? 'pause' : 'play'); render(); },
+  toggleTool: (a) => { const t = tool(a); t.on = !t.on; toast(`${t.name} is ${t.on ? 'on' : 'off'} for ${esc(bizName())}.`, t.on ? 'check' : 'pause'); render(); },
+  copyCmd: () => { try { navigator.clipboard?.writeText('npm run ff -- help'); } catch { /* clipboard unavailable */ } toast('Copied.', 'copy'); },
+  theme: () => {
+    const el = document.documentElement;
+    el.dataset.theme = isDark() ? 'light' : 'dark';
+    try { localStorage.setItem('ff-theme', el.dataset.theme); } catch { /* storage unavailable */ }
+    render();
+  },
+
+  // connectors
+  connectSoon: (a) => { const c = conn(a); toast(`Connecting ${esc(c?.name ?? a)} isn’t built yet. Instagram comes first, with Social posts.`, 'link'); },
+  disconnect: (a) => {
+    const c = conn(a); if (!c) return;
+    c.on = false; c.paused = false;
+    if (cdef(a)) void api.disconnect(a).then(refresh).then(render).catch((e) => toast(`Couldn’t disconnect: ${esc(e.message)}`, 'alert'));
+    toast(`${esc(c.name)} disconnected${cdef(a) ? ' and its key deleted' : ''}.`, 'link'); render();
+  },
+  connect: (a) => connectTo(a),
+  connPick: (a) => { const [k, id] = a.split('|'); S.connPick[k] = id; render(); },
+  likeIdea: (a) => { const i = S.ideas.find((x: any) => x.id === Number(a)); if (!i) return; i.status = i.status === 'liked' ? 'new' : 'liked'; api.setIdea(i.id, i.status); render(); },
+  dropIdea: (a) => { const i = S.ideas.find((x: any) => x.id === Number(a)); if (!i) return; i.status = 'dropped'; api.setIdea(i.id, 'dropped'); toast(`Dropped. Flash won’t write it.${undoBtn('ideaBack', a)}`, 'x'); render(); },
+  ideaBack: (a) => { const i = S.ideas.find((x: any) => x.id === Number(a)); if (!i) return; i.status = 'new'; api.setIdea(i.id, 'new'); render(); },
+  copyCaption: (a) => {
+    const slotItems = (S.mods?.social?.slots ?? []).map((s: any) => s.item).filter(Boolean);
+    const r = [...S.approved, ...S.ready, ...(S.mods?.social?.posts ?? []), ...slotItems].find((x: any) => x.id === a);
+    const txt = r?.text ?? '';
+    if (!navigator.clipboard?.writeText) { toast('Couldn’t copy automatically. Select the caption and copy it.', 'alert'); return; }
+    navigator.clipboard.writeText(txt).then(() => toast('Caption copied.', 'copy')).catch(() => toast('Couldn’t copy. Select the caption and copy it.', 'alert'));
+  },
+  publishPost: (a, el) => {
+    const btn = el as HTMLButtonElement; const prev = btn.innerHTML;
+    btn.disabled = true; btn.innerHTML = '<i class="rn-spin"></i> Posting…';
+    const r = S.approved.find((x: any) => x.id === a);
+    void api.publishPost(a).then((res: any) => { if (r && res?.item) Object.assign(r, res.item); toast(`Posting “${esc(r?.title ?? 'it')}” on Instagram. It shows under Social posts → Results.`, 'send'); render(); void refresh(); })
+      .catch((e) => { btn.disabled = false; btn.innerHTML = prev; toast(`Couldn’t: ${esc(e.message)}`, 'alert'); });
+  },
+  retryPost: (a, el) => {
+    const btn = el as HTMLButtonElement; const prev = btn.innerHTML;
+    btn.disabled = true; btn.innerHTML = '<i class="rn-spin"></i> Retrying…';
+    const r = S.approved.find((x: any) => x.id === a);
+    void api.retryPost(a).then(() => { if (r) { r.status = 'scheduled'; r.error = undefined; } toast('Trying again.', 'refresh'); render(); void refresh(); })
+      .catch((e) => { btn.disabled = false; btn.innerHTML = prev; toast(`Couldn’t: ${esc(e.message)}`, 'alert'); });
+  },
+  markPosted: (a, el) => {
+    const btn = el as HTMLButtonElement; const prev = btn.innerHTML;
+    btn.disabled = true; btn.innerHTML = '<i class="rn-spin"></i> Saving…';
+    const r = S.approved.find((x: any) => x.id === a);
+    void api.posted(a).then(() => { if (r) { r.status = 'posted'; r.at = new Date().toISOString(); } toast('Marked as posted. Flash learns from what you post.'); return refresh(); }).then(render)
+      .catch((e) => { btn.disabled = false; btn.innerHTML = prev; toast(`Couldn’t save: ${esc(e.message)}`, 'alert'); });
+  },
+
+  // Flash
+  dock: () => { S.dock = !S.dock; S.fl.stick = true; render(); if (S.dock) (document.getElementById('dock-in') as HTMLInputElement | null)?.focus(); },
+  say: (a) => say(a),
+  chats: () => { S.chatsOpen = !S.chatsOpen; render(); },
+  newChat: () => {
+    const c = newChat();
+    if (S.route === 'flash') { history.replaceState(null, '', `#/flash/${c.id}`); render(); } else go(`#/flash/${c.id}`);
+    (document.getElementById('page-in') as HTMLInputElement | null)?.focus();
+  },
+
+  // Marketplace
+  mcat: (a) => { S.mcat = a; render(); },
+  askSkill: () => { S.dock = true; render(); say('Which of the Marketplace tools would help this business most, and why?'); },
+  buildSkill: () => { toast('Coming soon: a guide to writing your own work skill.', 'code'); },
+};
+
+/** Run an action by name: the dashboard's own (ACT) or a module's (its `actions`), with its argument and element.
+ *  React's buttons call it through `shell.on`; HTML (modules' pages and cards) through `data-act`. */
+export function runAct(name: string, arg: string, el: HTMLElement) {
+  (ACT[name] ?? Object.values(MODULES).find((m) => m.actions?.[name])?.actions?.[name])?.(arg, el);
+}
+document.addEventListener('click', (e) => {
+  const el = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
+  if (!el) return;
+  if (el.tagName !== 'INPUT') e.preventDefault();
+  runAct(el.dataset.act!, el.dataset.arg ?? '', el);
+});
+// Module inputs: data-input="<action>" on every change as you type or drag, data-change="<action>" when it's set.
+// The action gets data-arg (or the value when there's none) and the element.
+export const modAct = (act: string | undefined, el: HTMLElement) => { if (act) (ACT[act] ?? Object.values(MODULES).find((m) => m.actions?.[act])?.actions?.[act])?.(el.dataset.arg ?? (el as HTMLInputElement).value ?? '', el); };
+document.addEventListener('input', (e) => modAct((e.target as HTMLElement).dataset?.input, e.target as HTMLElement));
+document.addEventListener('change', (e) => {
+  const el = e.target as HTMLInputElement;
+  modAct(el.dataset?.change, el);
+  if (el.dataset.pfile && el.files?.[0] && S.prof) void readFile(el.files[0]);
+});
+/** A form was sent: run its handler by name (`data-form`, or what React's `shell.onForm` gives). Returns whether one
+ *  handled it (then the page must not reload). */
+export function submitForm(f: HTMLFormElement, name = f.dataset.form ?? ''): boolean {
+  const mf = Object.values(MODULES).find((m) => m.forms?.[name])?.forms?.[name];
+  if (mf) { mf(f); return true; }
+  const val = (name: string) => (f.elements.namedItem(name) as HTMLInputElement | null)?.value.trim() ?? '';
+  if (name === 'flash') { say((f.querySelector('input') as HTMLInputElement).value); }
+  if (name.startsWith('mod:')) {
+    const act = name.slice(4);
+    Object.values(MODULES).find((m) => m.actions?.[act])?.actions?.[act](f.dataset.arg ?? '', f);
+  }
+  if (name === 'addBiz') { void addBusiness(val('name')); }
+  if (name === 'rival') {
+    const v = val('name');
+    if (!v) return true;
+    const t = rivalTask();
+    void addRival({ name: v }, S.route === 'flash' && t?.chat === S.chatId ? t : undefined);
+    f.reset();
+  }
+  if (name === 'key') {
+    const k = val('key'); f.reset();
+    void submitKey(f.dataset.conn ?? '', k, f.dataset.task ?? '');
+  }
+  if (name === 'ig') { void submitIg(val('handle'), f.dataset.task ?? ''); }
+  if (name === 'idea') {
+    const title = val('title'); if (!title) return true;
+    f.reset();
+    void api.addIdea({ title }).then(() => refresh()).then(() => { toast('Added. Star it to have Flash write it first.', 'plus'); render(); }).catch((er) => toast(`Couldn’t add it: ${esc(er.message)}`, 'alert'));
+  }
+  if (name === 'details') {
+    const biz = val('name'); const site = val('site');
+    if (!biz) { toast('The name can’t be empty.', 'alert'); return true; }
+    Object.assign(S.business, { name: biz, site: site.replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/[/?#].*$/, '').toLowerCase() });
+    const row = S.businesses.find((b: any) => b.id === S.business.id); if (row) Object.assign(row, { name: S.business.name, site: S.business.site });
+    api.saveDetails({ name: biz, site });
+    toast('Saved.'); render();
+  }
+  return name === 'flash' || name.startsWith('mod:') || ['addBiz', 'rival', 'key', 'ig', 'idea', 'details'].includes(name);
+}
+document.addEventListener('submit', (e) => {
+  const f = e.target as HTMLFormElement;
+  if (f.dataset.form && submitForm(f)) e.preventDefault();
+});
+
+document.addEventListener('input', (e) => {
+  const el = e.target as HTMLInputElement;
+  if (el.id === 'page-in' || el.id === 'dock-in') S.fl.draft = el.value;
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && S.menu) { S.menu = false; render(); return; }
+  if (e.key === 'Escape' && S.dock) { S.dock = false; render(); return; }
+  if (e.key === 'Escape' && S.fuOpen) { S.fuOpen = 0; S.fuReply = 0; render(); return; }
+  if (e.key === 'Escape' && S.drawer) { S.drawer = false; S.editing = false; render(); return; }
+  if (S.route !== 'ready' || S.editing || S.drawer || (e.target as HTMLElement).closest('input, textarea')) return;
+  const ids = [...fuNew().map((f: any) => `fu-${f.id}`), ...groupHeads().map((h: any) => h.id)];
+  const fx = fuSel(), i = fx ? ids.indexOf(`fu-${fx.id}`) : ids.findIndex((id) => { const h = S.ready.find((r: any) => r.id === id); return h && gkey(h) === gkey(current()); });
+  if (e.key === 'j' || e.key === 'ArrowDown') { const n = ids[i + 1]; if (n) go(`#/ready/${n}`); }
+  if (e.key === 'k' || e.key === 'ArrowUp') { const p = ids[i - 1]; if (p) go(`#/ready/${p}`); }
+});
+
+// #/home/soon and #/settings/activity scroll to that section after rendering.
+// Moving within the same page (another item in To approve, another sub-tab of a Work page) keeps your place;
+// only a different page starts at the top.
+export const pageOf = () => (S.route === 'tool' ? `tool/${S.params[0]}` : S.route);
+export let lastPage = '';
+export const setLastPage = (p: string) => { lastPage = p; };
+export function scrollTarget() {
+  const id = S.route === 'home' || S.route === 'settings' ? S.params[0] : '';
+  const el = id && document.getElementById(id);
+  const page = pageOf();
+  if (el) el.scrollIntoView({ block: 'start' });
+  else if (page !== lastPage) window.scrollTo(0, 0);
+  lastPage = page;
+}
+window.addEventListener('hashchange', () => { if (!S.business) return; parse(); S.fl.stick = true; S.menu = false; render(); scrollTarget(); });
+setInterval(() => document.querySelectorAll<HTMLElement>('[data-since]').forEach((el) => { el.textContent = ago(Date.now() - Number(el.dataset.since)); }), 1000);

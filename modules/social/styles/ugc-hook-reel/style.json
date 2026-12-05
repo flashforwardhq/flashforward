@@ -1,0 +1,28 @@
+{
+  "name": "UGC hook",
+  "desc": "A creator clip full-screen with your hook overlaid on top, then an optional ending.",
+  "kind": "reel",
+  "group": "clip",
+  "maker": "ugc-clip",
+  "purposes": [
+    "entertain",
+    "connect",
+    "teach",
+    "show",
+    "prove",
+    "sell"
+  ],
+  "format": "reel",
+  "pictures": "none",
+  "honest": "Illustrative creator clip, never shown as a real named customer or endorsement.",
+  "status": "ready",
+  "sample": {
+    "hook": "Stop scrolling if you still do this every Monday morning",
+    "sub": "There’s a 2-minute fix most teams miss.",
+    "clip": "",
+    "ending": {
+      "line": "Save this for your next post.",
+      "cta": "Try it free"
+    }
+  }
+}

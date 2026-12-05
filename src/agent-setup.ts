@@ -1,0 +1,112 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { AGENTS, agentChoices, cleanModel, isAgent, resolvedModel, savedAgent, versionOf, type AgentSetup } from './agents.ts';
+import { think } from './brain.ts';
+import { agentChrome } from './chrome.ts';
+import { config } from './config.ts';
+import { q } from './db.ts';
+
+const browserChecks = new Map<string, string>();
+export const browserChallenge = (id: string) => browserChecks.get(id);
+const downloadChecks = new Set<string>();
+export const isDownloadChallenge = (id: string) => downloadChecks.has(id);
+
+export async function withDownloadChallenge<T>(check: (probe: { url: string; id: string; filename: string }) => Promise<T>) {
+  const id = randomUUID();
+  downloadChecks.add(id);
+  try {
+    return await check({ id, url: `http://127.0.0.1:${config.port}/chrome-download-check/${id}`, filename: `flashforward-check-${id}.txt` });
+  } finally {
+    downloadChecks.delete(id);
+  }
+}
+
+export async function agentSetupState() {
+  return { agent: await savedAgent(), choices: agentChoices(), chromeProfile: agentChrome.profileLabel() };
+}
+
+export async function connectAgent(id: unknown, signal: AbortSignal, rawModel?: unknown) {
+  if (!isAgent(id)) throw new Error('Choose Antigravity, Codex or Claude Code.');
+  const existing = await savedAgent();
+  const parsedModel = cleanModel(rawModel);
+  const model = parsedModel === undefined ? (existing?.id === id ? existing.model : undefined) : (parsedModel || undefined);
+  const version = await versionOf(id);
+  const agent = AGENTS[id];
+  if (!version) throw new Error(`${agent.name} didn’t start. Install it and make sure ${id} is on the PATH FlashForward uses.`);
+  const probe = `FLASH-${randomBytes(4).toString('hex')}`;
+  const result = await think({
+    prompt: `Reply with exactly this text and no other words: ${probe}`,
+    model: model ?? (resolvedModel(id) || undefined),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(90_000)]),
+  }, id);
+  if (signal.aborted) throw new Error('The check was cancelled.');
+  if (!result.ok || !result.text.includes(probe)) {
+    throw new Error(`${agent.name} couldn’t answer. Sign in with ${agent.login} and try again. ${result.error}`.trim());
+  }
+  const next: AgentSetup = { id, version, browser: 'pending', revision: randomUUID(), ...(model ? { model } : {}) };
+  await q(`INSERT INTO settings (key, value) VALUES ('agent_setup', $1)
+    ON CONFLICT (key) DO UPDATE SET value = CASE WHEN settings.value->>'id' = EXCLUDED.value->>'id'
+      AND NOT (EXCLUDED.value->>'id' = 'codex' AND settings.value ? 'codexChromeThread')
+      THEN jsonb_set(EXCLUDED.value, '{browser}', settings.value->'browser') ELSE EXCLUDED.value END, updated_at = now()`,
+  [JSON.stringify(next)]);
+}
+
+export async function setAgentModel(rawModel: unknown, revision?: unknown) {
+  const agent = await savedAgent();
+  if (!agent) throw new Error('Connect an agent CLI first before choosing a model.');
+  if (revision !== undefined && agent.revision !== revision) throw new Error('The selected agent changed. Reload this page and try again.');
+  const model = cleanModel(rawModel) || undefined;
+  const next: AgentSetup = { ...agent, revision: randomUUID() };
+  if (model) next.model = model;
+  else delete next.model;
+  const [row] = await q(
+    `UPDATE settings SET value = $2, updated_at = now() WHERE key = 'agent_setup' AND value->>'revision' = $1 RETURNING value`,
+    [agent.revision, JSON.stringify(next)],
+  );
+  if (row) return row.value as AgentSetup;
+  throw new Error('The selected agent changed. Reload this page and try again.');
+}
+
+export async function configureBrowser(action: string, revision: unknown, signal: AbortSignal) {
+  const agent = await savedAgent();
+  if (!agent || agent.revision !== revision) throw new Error('The selected agent changed. Reload this page and try again.');
+  if (action === 'open') {
+    if (agent.id === 'claude') throw new Error('Open Chrome in the profile where Claude in Chrome is installed.');
+    await agentChrome.launch();
+    await agentChrome.show();
+    return agent;
+  }
+  if (action === 'check') {
+    if (agent.id !== 'claude') await agentChrome.launch();
+    const key = randomUUID();
+    const code = `FLASH-${randomBytes(8).toString('hex')}`;
+    const url = `http://127.0.0.1:${config.port}/chrome-check/${key}`;
+    browserChecks.set(key, code);
+    try {
+      const prompt = agent.id === 'claude'
+        ? `Open a new Chrome tab and navigate to ${url}. Type FlashForward into the field labeled Test input, then click Check input. Read the code that appears, close your tab, and reply with that code only.`
+        : `Call the flash_chrome navigate tool with ${url}. Call type_text on the Test input element with the text FlashForward. Use the element IDs returned by type_text to click Check input. Reply with the code shown in the resulting page text.`;
+      const result = await think({
+        prompt,
+        model: resolvedModel(agent.id, agent),
+        chrome: ['tabs_context_mcp', 'tabs_create_mcp', 'navigate', 'get_page_text', 'read_page', 'find', 'computer', 'form_input', 'tabs_close_mcp'],
+        chromeInteraction: { origins: [new URL(url).origin], type: true, clickLabels: ['Check input'] }, chromeProbe: url,
+        signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
+      }, agent.id);
+      if (signal.aborted) throw new Error('The check was cancelled.');
+      if (!result.ok || !result.text.includes(code)) throw new Error(`Flash couldn’t type and click on the Chrome test page. Check the Chrome setup steps and try again. ${result.error}`.trim());
+    } finally { browserChecks.delete(key); }
+  } else if (action !== 'skip') {
+    throw new Error('Choose Check Chrome or Set up later.');
+  } else if (agent.browser === 'connected') {
+    return agent;
+  }
+  const browser = action === 'check' ? 'connected' : 'skipped';
+  const [row] = await q(`UPDATE settings SET value = jsonb_set(value - 'codexChromeThread', '{browser}', to_jsonb($2::text)), updated_at = now()
+    WHERE key = 'agent_setup' AND value->>'revision' = $1
+      AND ($2::text <> 'skipped' OR value->>'browser' <> 'connected' OR
+        (value->>'id' = 'codex' AND value ? 'codexChromeThread')) RETURNING value`, [agent.revision, browser]);
+  if (row) return row.value as AgentSetup;
+  const latest = await savedAgent();
+  if (latest?.revision === revision && latest.browser === 'connected') return latest;
+  throw new Error('The selected agent changed. Reload this page and try again.');
+}

@@ -1,0 +1,29 @@
+{
+  "name": "Meme reaction",
+  "desc": "A meme caption at the top and a reaction clip under it (a GIF, or a green screen with the green removed). Then the ending, if there is one.",
+  "kind": "reel",
+  "group": "clip",
+  "maker": "clip",
+  "purposes": [
+    "entertain",
+    "connect"
+  ],
+  "format": "reel",
+  "pictures": "optional",
+  "box": {
+    "x": 60,
+    "y": 780,
+    "w": 960,
+    "h": 700
+  },
+  "honest": "The clip is a reaction, never shown as a customer or as endorsing the product. Check the clip's licence before posting.",
+  "status": "ready",
+  "sample": {
+    "top": "Me after saying “just one more chapter” at 2 am",
+    "clip": "",
+    "ending": {
+      "line": "Read till late, wake up fine.",
+      "cta": "Try it free"
+    }
+  }
+}

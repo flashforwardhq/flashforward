@@ -1,0 +1,27 @@
+{
+  "name": "List over photos",
+  "desc": "A promise on the cover, then one point per slide over a photo. Swipe for more.",
+  "kind": "post",
+  "group": "posts",
+  "maker": "page",
+  "purposes": [
+    "teach",
+    "connect",
+    "show"
+  ],
+  "format": "carousel",
+  "pictures": "optional",
+  "status": "ready",
+  "sample": {
+    "hook": "Keep your bread fresh for longer: 3 tips",
+    "points": [
+      "Store it cut side down on the board.",
+      "Use a paper bag, never plastic.",
+      "Freeze slices and toast them straight from frozen."
+    ],
+    "ending": {
+      "line": "Fresh loaves every morning.",
+      "cta": "Link in bio"
+    }
+  }
+}

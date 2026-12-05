@@ -1,0 +1,23 @@
+{
+  "name": "Plain text",
+  "desc": "A strong first line, then a short paragraph. Bold black type on paper.",
+  "kind": "post",
+  "group": "product",
+  "maker": "page",
+  "purposes": [
+    "connect",
+    "teach",
+    "sell",
+    "prove"
+  ],
+  "format": "single",
+  "pictures": "none",
+  "status": "ready",
+  "sample": {
+    "text": "We opened this bakery because the street had no place to get warm bread at 7 am.\n\nFive years later, we still start at 4 every morning.",
+    "ending": {
+      "line": "Come say hello.",
+      "cta": "Link in bio"
+    }
+  }
+}

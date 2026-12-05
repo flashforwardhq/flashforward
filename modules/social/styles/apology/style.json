@@ -1,0 +1,23 @@
+{
+  "name": "Playful apology",
+  "desc": "“We’re sorry”, for a funny side effect of the product being good.",
+  "kind": "post",
+  "group": "product",
+  "maker": "page",
+  "purposes": [
+    "entertain",
+    "sell",
+    "show"
+  ],
+  "format": "single",
+  "pictures": "none",
+  "status": "ready",
+  "sample": {
+    "line": "Our cinnamon rolls sold out by 9 again. Third day in a row.",
+    "small": "Baking a second tray from tomorrow",
+    "ending": {
+      "line": "Come early, or order the night before.",
+      "cta": "Link in bio"
+    }
+  }
+}

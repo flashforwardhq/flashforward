@@ -1,0 +1,220 @@
+// The style library (modules/social/styles/): each folder is a style with style.json, write.md and
+// render.ts. Read fresh on every use, so editing a style needs no restart.
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { ROOT, config } from '../../../src/config.ts';
+import { renderSlides } from '../../../src/media.ts';
+import { SANS, SERIF, REEL_H, W, lookFor, type Kit } from '../styles/kit.ts';
+import { canVideo, renderReel, renderMeme, renderOverlayClip, posterOf, lengthOf, type Scene } from './reel.ts';
+import { memeFiles, memeList, memePath } from './memes.ts';
+import { ugcFiles, ugcList, ugcPath } from './ugc.ts';
+import { PURPOSES, type Purpose, type PlanSettings, type Ending } from './plan.ts';
+
+export const STYLES_DIR = join(ROOT, 'modules', 'social', 'styles');
+
+/** Fast fingerprint of the style layouts and shared kit/look helpers so previews redraw when styles change. */
+export function stylesStamp(): string {
+  const parts: number[] = [];
+  for (const f of ['kit.ts', 'look.ts']) {
+    try { parts.push(Math.round(statSync(join(STYLES_DIR, f)).mtimeMs)); } catch { /* none */ }
+  }
+  for (const s of listStyles().filter((x) => x.usable)) {
+    for (const f of ['render.ts', 'style.json']) {
+      try { parts.push(Math.round(statSync(join(STYLES_DIR, s.id, f)).mtimeMs)); } catch { /* none */ }
+    }
+  }
+  return parts.join(',');
+}
+/** Makers built so far. A style for a maker that isn't built yet stays out of Flash's choices. */
+export const MAKERS: Record<string, string> = { page: 'Drawn from a layout', html: 'Designed by Flash', 'reel-slides': 'Screens made into a Reel', clip: 'Your words with a meme clip', 'ugc-clip': 'Your words over a UGC clip' };
+/** Makers that need something on this machine: ffmpeg for Reels, and clips for clip/ugc-clip makers. */
+const READY: Record<string, () => boolean> = { 'reel-slides': canVideo, clip: () => canVideo() && memeFiles().length > 0, 'ugc-clip': () => canVideo() && ugcFiles().length > 0 };
+/** What a style that can't be made yet is waiting for. */
+export const WAITING: Record<string, string> = {
+  page: 'Layout coming soon', 'ai-scene': 'Needs AI image maker (Gemini or OpenRouter)', 'reel-slides': 'Needs ffmpeg on this computer',
+  clip: 'Needs ffmpeg and reaction clips', 'ugc-clip': 'Needs ffmpeg and UGC clips', 'ai-video': 'Needs AI video', footage: 'Needs your own clips',
+};
+/** Groups in the library, in order. */
+export const GROUPS: Record<string, { kind: 'post' | 'reel'; name: string; d: string }> = {
+  chats: { kind: 'post', name: 'Chats and messages', d: 'Looks like a message on a phone' },
+  posts: { kind: 'post', name: 'Posts, notes and memes', d: 'Looks like something people post or jot down' },
+  product: { kind: 'post', name: 'Product and headline', d: 'The product and one clear line' },
+  features: { kind: 'post', name: 'Features and benefits', d: 'A reason to buy, or an answer to a doubt' },
+  comparison: { kind: 'post', name: 'Comparison', d: 'You against the usual way' },
+  lifestyle: { kind: 'post', name: 'Lifestyle and in use', d: 'Your line in a real-world scene' },
+  news: { kind: 'post', name: 'Breaking news', d: 'A headline or an article page' },
+  clip: { kind: 'reel', name: 'Your words over a clip', d: 'Text over a video' },
+  person: { kind: 'reel', name: 'A person on camera', d: 'Someone talks to camera' },
+  anim: { kind: 'reel', name: 'Animated stories', d: 'Animation with a narrator' },
+  footage: { kind: 'reel', name: 'Built from your footage', d: 'Uses your own clips' },
+};
+
+export type Style = {
+  id: string; name: string; desc: string; maker: string; purposes: Purpose[]; format: 'single' | 'carousel' | 'either' | 'reel';
+  pictures: 'none' | 'optional' | 'required'; status: string; honest: string; sample: any;
+  kind: 'post' | 'reel'; group: string; need: string; next: boolean;
+  /** An example preview for a coming style: debug only (FF_DEBUG=1), from styles/coming-previews.json, not in the repo. */
+  example: { poster: string; video?: string } | null;
+  /** Its maker is built and its status is ready: Flash may use it. */
+  usable: boolean;
+  /** An ad-picture style (it has picture.md): the image model makes one picture, words included, in this shape. */
+  ad: { aspect: string } | null;
+  /** A clip style (maker `clip`): where the clip sits on the 1080×1920 screen. */
+  box: { x: number; y: number; w: number; h: number } | null;
+};
+
+function toStyle(id: string, j: any, built: boolean): Style {
+  const purposes = (Array.isArray(j.purposes) ? j.purposes : []).filter((p: any) => PURPOSES.includes(p));
+  const maker = String(j.maker ?? 'page');
+  const status = built ? String(j.status ?? 'ready') : 'coming';
+  const group = j.group in GROUPS ? String(j.group) : 'product';
+  const kind = j.kind === 'reel' ? 'reel' : 'post';
+  return {
+    id, name: String(j.name ?? id), desc: String(j.desc ?? ''), maker, purposes,
+    format: kind === 'reel' ? 'reel' : ['single', 'carousel'].includes(j.format) ? j.format : 'either',
+    pictures: ['none', 'required'].includes(j.pictures) ? j.pictures : 'optional',
+    status, honest: String(j.honest ?? ''), sample: j.sample ?? null, kind, group, need: String(j.need ?? ''), next: j.next === true, example: null,
+    ad: built && existsSync(join(STYLES_DIR, id, 'picture.md')) ? { aspect: ASPECTS.includes(j.ad?.aspect) ? j.ad.aspect : '4:5' } : null,
+    box: maker === 'clip' ? (['x', 'y', 'w', 'h'].every((k) => Number.isFinite(j.box?.[k])) ? { x: +j.box.x, y: +j.box.y, w: +j.box.w, h: +j.box.h } : { x: 0, y: 760, w: 1080, h: 760 }) : null,
+    usable: built && status === 'ready' && maker in MAKERS && (READY[maker]?.() ?? true) && existsSync(join(STYLES_DIR, id, 'render.ts')),
+  };
+}
+
+/** Every style: the built ones (a folder each), then the ones planned in coming.json (never usable). */
+export function listStyles(): Style[] {
+  if (!existsSync(STYLES_DIR)) return [];
+  const out: Style[] = [];
+  for (const id of readdirSync(STYLES_DIR).sort()) {
+    const f = join(STYLES_DIR, id, 'style.json');
+    if (!/^[a-z0-9-]+$/.test(id) || !existsSync(f)) continue;
+    try { out.push(toStyle(id, JSON.parse(readFileSync(f, 'utf8')), true)); } catch (e: any) { console.error(`[styles] ${id}/style.json: ${e.message}`); }
+  }
+  try {
+    const f = join(STYLES_DIR, 'coming.json');
+    const seen = new Set(out.map((s) => s.id));
+    if (existsSync(f)) for (const j of JSON.parse(readFileSync(f, 'utf8')).styles ?? []) {
+      const id = String(j.id ?? '');
+      if (/^[a-z0-9-]+$/.test(id) && !seen.has(id)) { seen.add(id); out.push(toStyle(id, j, false)); }
+    }
+  } catch (e: any) { console.error(`[styles] coming.json: ${e.message}`); }
+  if (config.debug) try {
+    const f = join(STYLES_DIR, 'coming-previews.json');
+    if (existsSync(f)) {
+      const ex = JSON.parse(readFileSync(f, 'utf8'));
+      const url = (u: any) => (typeof u === 'string' && /^https:\/\//.test(u) ? u : '');
+      for (const s of out) if (!s.usable && ex[s.id] && url(ex[s.id].poster)) s.example = { poster: url(ex[s.id].poster), ...(url(ex[s.id].video) ? { video: url(ex[s.id].video) } : {}) };
+    }
+  } catch (e: any) { console.error(`[styles] coming-previews.json: ${e.message}`); }
+  return out;
+}
+export const getStyle = (id: string) => listStyles().find((s) => s.id === id) ?? null;
+const read = (id: string, f: string) => { try { return readFileSync(join(STYLES_DIR, id, f), 'utf8'); } catch { return ''; } };
+/** Resolve a clip file name for a `clip` or `ugc-clip` style, fetching & caching it on first use. */
+export async function clipPathFor(maker: string, file: string, signal?: AbortSignal): Promise<string> {
+  if (maker === 'ugc-clip') return ugcPath(file, signal);
+  if (maker === 'clip') return memePath(file, signal);
+  return '';
+}
+
+/** The style's skill: how to write for it (and, for an ad-picture style, how to brief its picture; for a clip style, the clips). */
+export async function writeGuide(id: string) {
+  const maker = getStyle(id)?.maker;
+  const clips = maker === 'clip'
+    ? `Meme clips you can use, by mood (pick one by its file name; you can't watch them, so go by the mood and the name. Flash's check sees a still of the one you pick):\n${memeList()}`
+    : maker === 'ugc-clip'
+      ? `UGC creator clips you can use, by vibe (pick one by its file name; you can't watch them, so go by the mood and description. Flash's check sees a still of the one you pick):\n${ugcList()}`
+      : '';
+  return [read(id, 'write.md'), read(id, 'picture.md'), clips].filter(Boolean).join('\n\n');
+}
+
+/** Shapes the image models take. */
+export const ASPECTS = ['1:1', '4:5', '3:4', '2:3', '9:16', '16:9', '3:2', '4:3', '21:9'];
+export type AdPicture = { headline: string; subline: string; scene: string; ref: string };
+/** What Claude wrote for the ad picture, checked. */
+export function adPictureOf(content: any): AdPicture | null {
+  const p = content?.picture;
+  const s = (x: unknown, n: number) => (typeof x === 'string' ? x.replace(/\s+/g, ' ').trim().slice(0, n) : '');
+  const out = { headline: s(p?.headline, 80), subline: s(p?.subline, 90), scene: s(p?.scene, 400), ref: s(p?.ref, 80) };
+  return out.headline ? out : null;
+}
+/**
+ * The prompt for an ad-picture style: the ```prompt block in its picture.md, filled in from what Claude wrote and
+ * the brand. A line with a {value} that's empty is left out. Claude never writes the whole prompt, so every picture
+ * of a style is briefed the same way.
+ */
+export function adPrompt(id: string, pic: AdPicture, brand: { bg: string; ink: string; accent: string; font: string }): string {
+  const t = read(id, 'picture.md').match(/```prompt\n([\s\S]*?)```/)?.[1];
+  if (!t) throw new Error(`styles/${id}/picture.md has no prompt block.`);
+  const v: Record<string, string> = { ...pic, ref: pic.ref ? '(attached)' : '', bg: brand.bg, ink: brand.ink, accent: brand.accent,
+    font: brand.font === 'serif' ? 'serif' : 'sans-serif' };
+  return t.split('\n').filter((l) => !/\{(\w+)\}/.test(l) || [...l.matchAll(/\{(\w+)\}/g)].every((m) => v[m[1]]))
+    .map((l) => l.replace(/\{(\w+)\}/g, (_m, k) => v[k] ?? '')).join('\n').trim();
+}
+
+type Render = (content: any, kit: Kit) => string[];
+/** A Reel style's render.ts may also say how long each screen shows (seconds, one per screen). */
+type Seconds = (content: any) => number[];
+async function renderer(id: string): Promise<{ render: Render; seconds: Seconds | null }> {
+  const f = join(STYLES_DIR, id, 'render.ts');
+  // The file's change time in the URL: an edited layout is loaded fresh.
+  const mod = await import(`${pathToFileURL(f).href}?v=${statSync(f).mtimeMs}`);
+  if (typeof mod.default !== 'function') throw new Error(`styles/${id}/render.ts has no default export.`);
+  return { render: mod.default as Render, seconds: typeof mod.seconds === 'function' ? (mod.seconds as Seconds) : null };
+}
+/** The size a style's slides are drawn at: a Reel's screens are 9:16. */
+export const sizeOf = (style: Style) => (style.kind === 'reel' ? { w: W, h: REEL_H } : undefined);
+
+/** The brand kit a layout draws with. */
+export function kitFor(name: string, p: PlanSettings, handle: string, pictures: string[], ending: Ending): Kit {
+  return {
+    name, handle: (p.brand.handle || handle).replace(/^@/, ''), bg: p.brand.bg, ink: p.brand.ink, accent: p.brand.accent,
+    display: p.brand.font === 'serif' ? SERIF : SANS,
+    date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }),
+    pictures, ending,
+  };
+}
+
+/** Content → slide HTML. Throws a plain message when the content doesn't fit the style. */
+export async function layout(style: Style, content: any, kit: Kit): Promise<string[]> {
+  if (!style.usable) throw new Error(`The style “${style.name}” can’t be made yet.`);
+  if (!content || typeof content !== 'object') throw new Error('The content must be a JSON object.');
+  // Each post gets its own background (the same one every time it's redrawn), so the feed doesn't look the same.
+  const look = kit.look ?? lookFor(JSON.stringify(content));
+  const html = (await renderer(style.id)).render(content, { ...kit, look });
+  if (!Array.isArray(html) || !html.length) throw new Error(`The style “${style.name}” made no slides.`);
+  if (style.kind === 'reel' ? html.length > 12 : html.length > 10) throw new Error(style.kind === 'reel' ? 'More than 12 screens: keep a Reel short.' : 'More than 10 slides: Instagram takes at most 10.');
+  return html.map(String);
+}
+
+/** Draw a post: content → slides (PNG files in the business folder). `assets` are the pictures it may use. */
+export async function draw(bid: number, style: Style, content: any, kit: Kit, assets: string[], outRel: (i: number) => string) {
+  const overlay = style.maker === 'ugc-clip';
+  const html = await layout(style, content, overlay ? { ...kit, overlay: true } : kit);
+  const sz = sizeOf(style);
+  return renderSlides(bid, html, assets, outRel, sz ? { ...sz, transparent: overlay } : undefined);
+}
+
+/**
+ * A Reel from its drawn screens: each shows for as long as the style says (3 s each when it doesn't), with a slow
+ * zoom and a cross-fade, and a track from data/music/. Returns the MP4's path and its length.
+ */
+export async function drawReel(bid: number, style: Style, content: any, kit: Kit, screens: string[], outRel: string): Promise<{ video: string; length: number; frames: string[] }> {
+  // A clip style: the first screen is the caption/overlay for the clip, the second (if any) the ending.
+  if (style.maker === 'clip' || style.maker === 'ugc-clip') {
+    const clip = await clipPathFor(style.maker, String(content?.clip ?? ''));
+    if (!clip) throw new Error(`The content names a clip that isn’t in the list (“${String(content?.clip ?? '').slice(0, 60)}”).`);
+    const length = style.maker === 'ugc-clip'
+      ? await renderOverlayClip(bid, { screen: screens[0], clip, end: screens[1] }, outRel)
+      : await renderMeme(bid, { screen: screens[0], clip, end: screens[1], box: style.box! }, outRel);
+    const poster = await posterOf(bid, outRel, outRel.replace(/\.mp4$/i, '-poster.png'), Math.min(1.5, length / 3));
+    return { video: outRel, length, frames: [poster, ...screens.slice(1)] };
+  }
+  const { seconds } = await renderer(style.id);
+  const want = seconds ? seconds(content) : [];
+  const motions = ['in', 'pan-right', 'out', 'pan-left'] as const;
+  const scenes: Scene[] = screens.map((file, i) => ({ file, seconds: Math.max(1.5, Math.min(8, Number(want[i]) || 3)), motion: motions[i % motions.length] }));
+  if (lengthOf({ scenes }) < 3) scenes[scenes.length - 1].seconds += 3;
+  const length = await renderReel(bid, { scenes, bg: kit.bg }, outRel);
+  return { video: outRel, length, frames: screens };
+}

@@ -1,0 +1,174 @@
+// The brain: the agent CLI that does the thinking, run as a subprocess on your own login.
+//
+// The owner picks the agent CLI (src/agents.ts): Claude Code, Codex or Antigravity. Each runs isolated: no saved
+// session, an empty temp folder, and only the tools a step asks for. Claude Code with --safe-mode (no CLAUDE.md, hooks,
+// skills, plugins or MCP servers of the user's own); Codex and Antigravity read-only (src/other-agents.ts).
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { config } from './config.ts';
+import { recordUse } from './usage.ts';
+import { PERMIT_TOKEN } from './permits.ts';
+import { defaultAgent, resolvedModel, savedAgent, type AgentId } from './agents.ts';
+import { thinkWithCli } from './other-agents.ts';
+import { agentChrome, agentDownloads } from './chrome.ts';
+import type { ChromeInteraction } from './chrome-session.ts';
+
+export type BrainEvent =
+  | { t: 'text'; text: string }
+  | { t: 'tool'; id: string; name: string; input: any }
+  | { t: 'tool_done'; id: string; ok: boolean }
+  | { t: 'done'; ms: number; ok: boolean };
+
+export type ThinkOptions = {
+  prompt: string;
+  /** Claude Code tool names, comma-separated (e.g. "WebFetch" or "Read"). Empty means no tools. */
+  tools?: string;
+  /** Claude in Chrome tools to allow (short names like "navigate"), in your own logged-in Chrome. Empty means no browser. */
+  chrome?: string[];
+  /** Origins and actions allowed for Chrome tasks that request interactive controls. */
+  chromeInteraction?: ChromeInteraction;
+  /** Temporary local page used only to verify the Chrome connection. */
+  chromeProbe?: string;
+  /** Files to place in the run's empty folder before it starts, by name. */
+  files?: Record<string, Buffer | string>;
+  /** Folders Claude may also read (e.g. the website's code), with read-only tools like Read, Grep and Glob. */
+  dirs?: string[];
+  model?: string;
+  /** Tools Claude Code may use without asking (e.g. "Bash(git status:*)"). Defaults to every tool in `tools`. */
+  allow?: string[];
+  /** Ask the owner instead of refusing: anything not in `allow` is routed to FlashForward (src/permits.ts) and shown in
+   *  that scope ('chat:<id>') as an Allow / Deny card. Without it, anything not allowed is simply refused. */
+  ask?: { bid: number; scope: string };
+  /** How much Claude Code may do without asking (the owner picks it per chat, next to the message box):
+   *  ask   every change asks the owner (Claude Code's "manual" mode)
+   *  auto  Claude Code's own safety check lets safe actions run and asks the owner only for risky ones ("auto")
+   *  all   nothing asks ("bypassPermissions"); still confined to `dirs` by the prompt, not by Claude Code */
+  mode?: 'ask' | 'auto' | 'all';
+  /** Codex only (a working chat in "Allow everything"): folders it may write in, sandboxed, with no network. */
+  writeDirs?: string[];
+  signal?: AbortSignal;
+  /** JSON schema for the final answer: `text` is then that JSON (Claude Code --json-schema, Codex --output-schema,
+   *  Antigravity --json-schema). Parse it, and check it anyway. */
+  outputSchema?: Record<string, unknown>;
+  onEvent?: (e: BrainEvent) => void;
+};
+export type ThinkResult = { ok: boolean; text: string; ms: number; error: string; downloadDir?: string;
+  /** What it used, as Claude Code reported it (also recorded for the Usage page). */
+  used?: { input: number; output: number; cacheRead: number; cacheWrite: number; turns: number; usd: number } };
+
+export async function think(o: ThinkOptions, checkAgent?: AgentId): Promise<ThinkResult> {
+  const setup = checkAgent ? null : await savedAgent();
+  const id = checkAgent ?? setup?.id ?? defaultAgent();
+  const fail = (error: string): ThinkResult => ({ ok: false, text: '', ms: 0, error });
+  if (o.signal?.aborted) return fail('Stopped.');
+  if (o.chrome?.length && setup && setup.browser !== 'connected') {
+    return fail('Connect Chrome for your agent in Settings → Agent and Chrome, then try again.');
+  }
+  const model = o.model !== undefined ? (o.model.trim() || undefined) : resolvedModel(id, setup);
+  if (id === 'claude') return thinkWithClaude({ ...o, model });
+  // Working chats (app 1.2.1): Allow / Deny cards need Claude Code. On Codex, "Allow everything" runs without them,
+  // inside Codex's own sandbox: it may write only in the chat's folders, with no network (nothing is pushed or published).
+  if (o.ask && !(id === 'codex' && o.mode === 'all')) return fail(id === 'codex'
+    ? '“Ask me first” and “Auto” need Claude Code, because they show you an Allow / Deny card for each change. On Codex, choose “Allow everything” for this chat: Codex’s own sandbox keeps it inside your site folder with no network, so nothing is pushed or published. Or switch to Claude Code in Settings → Agent and Chrome.'
+    : `Chats that work in your site folder need Claude Code or Codex. You can switch in Settings → Agent and Chrome.`);
+  if (o.ask) o = { ...o, ask: undefined, writeDirs: o.dirs ?? [] };
+  if (o.chrome?.includes('computer') && !o.chromeInteraction?.anyOrigin && !o.chromeInteraction?.origins.length) return fail('This task needs a site configured for Chrome interactions.');
+  if (o.chrome?.length && !checkAgent) {
+    try { await agentChrome.launch(); } catch (e: any) { return fail(e.message); }
+  }
+  const result = await thinkWithCli(id, { ...o, model });
+  return o.chrome?.length && !checkAgent ? { ...result, downloadDir: agentDownloads } : result;
+}
+
+function thinkWithClaude(o: ThinkOptions): Promise<ThinkResult> {
+  const cwd = mkdtempSync(join(tmpdir(), 'flash-'));
+  for (const [name, data] of Object.entries(o.files ?? {})) writeFileSync(join(cwd, name), data);
+  const tools = o.tools ?? '';
+  const browser = (o.chrome ?? []).map((t) => `mcp__claude-in-chrome__${t}`);
+  const allowed = (o.allow ? [...o.allow, ...browser] : [tools, ...browser]).filter(Boolean).join(',');
+  const args = ['-p', o.prompt, '--strict-mcp-config', '--no-session-persistence',
+    '--tools', tools, '--allowedTools', allowed, '--output-format', 'stream-json', '--verbose', '--model', o.model ?? config.model];
+  // Safe mode for every run, Chrome ones too: Claude in Chrome still loads with --safe-mode --chrome (checked
+  // 2026-12-03, Claude Code 2.1.334). Only working chats drop it, because it also turns off --mcp-config servers (our
+  // permission helper); they get the same isolation from --setting-sources project --disable-slash-commands.
+  if (o.ask) args.push('--setting-sources', 'project', '--disable-slash-commands');
+  else args.push('--safe-mode');
+  if (!browser.length) args.push('--no-chrome');
+  // Claude in Chrome receives the explicit tool list for the task.
+  // browser_batch (several actions in one call) is hidden too unless asked for: it isn't in the allowed list, so a
+  // batched navigate + read is refused as "requires permission" and the step fails.
+  for (const d of o.dirs ?? []) args.push('--add-dir', d);
+  if (o.ask) {
+    // The permission prompts go to our MCP helper, which asks the owner in FlashForward (src/permit-mcp.ts).
+    const cfg = { mcpServers: { flash: { command: process.execPath, args: ['--disable-warning=ExperimentalWarning', join(config.root, 'src', 'permit-mcp.ts')],
+      env: { FF_PERMIT_URL: `http://127.0.0.1:${config.port}/api/permit`, FF_PERMIT_TOKEN: PERMIT_TOKEN, FF_PERMIT_BID: String(o.ask.bid), FF_PERMIT_SCOPE: o.ask.scope } } } };
+    writeFileSync(join(cwd, '.flash-mcp.json'), JSON.stringify(cfg));
+    args.push('--mcp-config', join(cwd, '.flash-mcp.json'), '--permission-prompt-tool', 'mcp__flash__approve', '--permission-prompts', 'host');
+    args.push('--permission-mode', o.mode === 'all' ? 'bypassPermissions' : o.mode === 'auto' ? 'auto' : 'manual');
+  }
+  if (o.outputSchema) args.push('--json-schema', JSON.stringify(o.outputSchema));
+  if (browser.length) args.push('--chrome', '--disallowedTools', ['form_input', 'javascript_tool', 'file_upload', 'upload_image', 'browser_batch'].filter((t) => !o.chrome!.includes(t)).map((t) => `mcp__claude-in-chrome__${t}`).join(','));
+  const t0 = Date.now();
+
+  return new Promise((resolve) => {
+    let text = '';
+    let err = '';
+    let ok = false;
+    let settled = false;
+    let used: ThinkResult['used'];
+    let model = o.model ?? config.model;
+    const done = (r: Partial<ThinkResult>) => {
+      if (settled) return;
+      settled = true;
+      rmSync(cwd, { recursive: true, force: true });
+      const ms = Date.now() - t0;
+      // Recorded even when it failed or was stopped: the tokens were still used.
+      if (used) void recordUse({ service: 'claude', model, ok: !!r.ok, input: used.input, output: used.output, cacheRead: used.cacheRead,
+        cacheWrite: used.cacheWrite, turns: used.turns, ms, cost: used.usd, costKind: 'reported' });
+      resolve({ ok, text, ms, error: '', used, ...r });
+    };
+    const child = spawn('claude', args, { cwd, env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let killT: NodeJS.Timeout | null = null;
+    const abort = () => {
+      child.kill('SIGTERM');
+      killT ??= setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, 3000);
+      killT.unref();
+    };
+    o.signal?.addEventListener('abort', abort, { once: true });
+    if (o.signal?.aborted) abort();
+    child.stderr.on('data', (d) => { err += d; });
+    createInterface({ input: child.stdout }).on('line', (line) => {
+      let e: any;
+      try { e = JSON.parse(line); } catch { return; }
+      if (e.type === 'assistant') {
+        for (const c of e.message?.content ?? []) {
+          if (c.type === 'text') { text += c.text; o.onEvent?.({ t: 'text', text: c.text }); }
+          if (c.type === 'tool_use') o.onEvent?.({ t: 'tool', id: c.id, name: c.name, input: c.input });
+        }
+      } else if (e.type === 'user') {
+        for (const c of e.message?.content ?? []) if (c?.type === 'tool_result') o.onEvent?.({ t: 'tool_done', id: c.tool_use_id, ok: !c.is_error });
+      } else if (e.type === 'result') {
+        ok = e.subtype === 'success';
+        // With a schema, the answer is the structured output (the text around its tool call is dropped).
+        if (o.outputSchema && e.structured_output !== undefined) text = JSON.stringify(e.structured_output);
+        const u = e.usage ?? {};
+        used = { input: u.input_tokens ?? 0, output: u.output_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0,
+          cacheWrite: u.cache_creation_input_tokens ?? 0, turns: e.num_turns ?? 0, usd: Number(e.total_cost_usd ?? 0) || 0 };
+        const models = Object.keys(e.modelUsage ?? {});
+        if (models.length) model = models.join(', ');
+        o.onEvent?.({ t: 'done', ms: e.duration_ms, ok });
+      }
+    });
+    child.on('close', (code) => {
+      if (killT) clearTimeout(killT);
+      o.signal?.removeEventListener('abort', abort);
+      const aborted = !!o.signal?.aborted;
+      const error = aborted ? 'Stopped.' : code ? (err.trim().split('\n').pop() || `claude exited with code ${code}`).slice(0, 300) : '';
+      done({ ok: ok && !code && !aborted, error });
+    });
+    child.on('error', (e) => { o.signal?.removeEventListener('abort', abort); done({ ok: false, error: `Couldn't start claude: ${e.message}. Is Claude Code installed?` }); });
+  });
+}

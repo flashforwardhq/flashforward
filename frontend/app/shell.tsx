@@ -1,0 +1,202 @@
+'use client';
+// The dashboard's shell in React: sidebar, top bar, the phone's tab bar, the business switcher, the open screen and
+// the Flash dock; and the welcome page before there's a business. The state and what buttons do are still the old
+// dashboard's (lib/dashboard/): buttons and forms call its actions (`shell.on`, `shell.onForm`).
+import { Fragment, useState } from 'react';
+import { Icon, Mark } from '../components/icons.tsx';
+import type { Shell } from '../lib/use-shell.ts';
+import { Home } from '../screens/home/Home.tsx';
+import { Usage } from '../screens/usage/Usage.tsx';
+import { Ready } from '../screens/ready/Ready.tsx';
+import { Tool } from '../screens/tool/Tool.tsx';
+import { Flash, Dock } from '../screens/flash/Flash.tsx';
+import { Settings } from '../screens/settings/Settings.tsx';
+import { Connectors } from '../screens/connectors/Connectors.tsx';
+import { Marketplace } from '../screens/marketplace/Marketplace.tsx';
+import { Business } from '../screens/business/Business.tsx';
+import { Competitors } from '../screens/competitors/Competitors.tsx';
+import { AgentPage, AgentSetup, needsSetup, useAgent } from '../screens/agent/AgentSetup.tsx';
+
+/** Every screen, by route (`#/<route>/…`). */
+const SCREENS: Record<string, (p: { shell: Shell }) => React.ReactNode> = {
+  home: Home, ready: Ready, tool: Tool, flash: Flash, usage: Usage, settings: Settings, connectors: Connectors, marketplace: Marketplace, business: Business, competitors: Competitors, agent: AgentPage,
+};
+
+const initials = (name: string) => (name.match(/[A-Za-z0-9]+/g) ?? ['?']).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
+
+function Logo() {
+  return <a className="brand" href="#/home" aria-label="FlashForward home"><Mark size={26} /><span className="wordmark">Flash<em>Forward</em></span></a>;
+}
+
+function BizButton({ shell, className = '' }: { shell: Shell; className?: string }) {
+  const { S } = shell;
+  return (
+    <button className={`ws ${className}`} onClick={shell.on('menu')} aria-haspopup="dialog" aria-expanded={!!S.menu}>
+      <span className="av">{initials(shell.bizName())}</span>
+      <div className="grow"><b>{shell.bizName()}</b><span>{S.business?.site ?? ''}</span></div>
+      <Icon name="chevron" size={14} className="ws-chev" />
+    </button>
+  );
+}
+
+function Nav({ href, icon, label, on, extra }: { href: string; icon: React.ReactNode; label: string; on: boolean; extra?: React.ReactNode }) {
+  return <a className={`nav ${on ? 'on' : ''}`} href={href}>{icon}<span>{label}</span>{extra}</a>;
+}
+
+function Sidebar({ shell }: { shell: Shell }) {
+  const { S, D } = shell;
+  const r = S.route;
+  const n = shell.needsYou();
+  const tab = (id: string) => (r === 'tool' && S.params[0] === id);
+  return (
+    <aside className="side" aria-label="Main navigation">
+      <Logo />
+      <BizButton shell={shell} />
+      <nav>
+        <Nav href="#/home" icon={<Icon name="home" />} label="Home" on={r === 'home'} />
+        <Nav href="#/ready" icon={<Icon name="inbox" />} label="Ready for you" on={r === 'ready'} extra={n ? <span className="count">{n}</span> : null} />
+        <div className="nav-h">Chief of staff</div>
+        <Nav href={`#/flash/${S.chatId}`} icon={<Mark size={16} />} label="Flash" on={r === 'flash'} />
+        <div className="nav-h">Hub</div>
+        <Nav href="#/business" icon={<Icon name="book" />} label="Your business" on={r === 'business'} />
+        <Nav href="#/competitors" icon={<Icon name="eye" />} label="Competitors" on={r === 'competitors'} />
+        <Nav href="#/connectors" icon={<Icon name="link" />} label="Connectors" on={r === 'connectors'} />
+        <div className="nav-h">Work</div>
+        {S.tools.map((t: any) => {
+          const s = shell.toolState(t);
+          const tabs: [string, string][] | undefined = (D.TABS as any)[t.id];
+          const cur = tabs?.some(([k]) => k === S.params[1]) ? S.params[1] : 'overview';
+          return (
+            <Fragment key={t.id}>
+              <a className={`nav ${tab(t.id) ? 'on' : ''}`} href={`#/tool/${t.id}`}>
+                <span className={`dot d-${t.color}`} /><span>{t.name}</span>
+                {s === 'step' ? <span className="tag">1 step</span> : s === 'off' ? <span className="tag">Off</span> : s === 'building' ? <span className="tag">Soon</span> : null}
+              </a>
+              {tab(t.id) && tabs ? <div className="nav-subs">{tabs.map(([k, label]) => <a key={k} className={`nav-sub ${k === cur ? 'on' : ''}`} href={`#/tool/${t.id}/${k}`}>{label}</a>)}</div> : null}
+            </Fragment>
+          );
+        })}
+        <Nav href="#/marketplace" icon={<Icon name="layers" />} label="Marketplace" on={r === 'marketplace' || (r === 'tool' && shell.isSoon(S.params[0]))} />
+      </nav>
+      <div className="side-b">
+        <Nav href="#/usage" icon={<Icon name="chart" />} label="Usage" on={r === 'usage'} />
+        <Nav href="#/settings" icon={<Icon name="sliders" />} label="Settings" on={r === 'settings'} />
+      </div>
+    </aside>
+  );
+}
+
+function Topbar({ shell }: { shell: Shell }) {
+  const { S } = shell;
+  const busy = !S.paused && (S.activity.some((x: any) => x.status === 'running') || Object.values(S.runs).some((x: any) => x.status === 'running'));
+  const dark = shell.isDark();
+  return (
+    <header className="top">
+      <span className="m-only"><Logo /></span>
+      <span className="m-only"><BizButton shell={shell} className="ws-top" /></span>
+      <a className={`status ${S.paused ? 'paused' : busy ? '' : 'idle'}`} href="#/settings/activity" title="See what FlashForward did">
+        <i /><b>{S.paused ? 'Paused' : busy ? 'Working' : 'On'}</b><span id="now-text">{shell.nowText()}</span>
+      </a>
+      <button className="icon-btn theme-btn" onClick={shell.on('theme')} aria-label={`Switch to ${dark ? 'light' : 'dark'} mode`} title={`${dark ? 'Light' : 'Dark'} mode`}><Icon name={dark ? 'sun' : 'moon'} size={15} /></button>
+    </header>
+  );
+}
+
+function Tabbar({ shell }: { shell: Shell }) {
+  const { S } = shell;
+  const r = S.route;
+  const n = shell.needsYou();
+  const tab = (href: string, icon: React.ReactNode, label: string, on: boolean, extra?: React.ReactNode) =>
+    <a className={on ? 'on' : ''} href={href}>{icon}<span>{label}</span>{extra}</a>;
+  return (
+    <nav className="tabbar" aria-label="Main navigation">
+      {tab('#/home', <Icon name="home" size={19} />, 'Home', r === 'home' || r === 'tool')}
+      {tab('#/flash', <Mark size={19} />, 'Flash', r === 'flash')}
+      {tab('#/ready', <Icon name="inbox" size={19} />, 'Ready', r === 'ready', n ? <i>{n}</i> : null)}
+      {tab('#/business', <Icon name="book" size={19} />, 'Business', r === 'business' || r === 'competitors')}
+      {tab('#/usage', <Icon name="chart" size={19} />, 'Usage', r === 'usage')}
+      {tab('#/settings', <Icon name="sliders" size={19} />, 'Settings', r === 'settings')}
+    </nav>
+  );
+}
+
+function AddForm({ shell, first = false }: { shell: Shell; first?: boolean }) {
+  const { S } = shell;
+  return (
+    <form className="add-biz" onSubmit={shell.onForm('addBiz')}>
+      <label htmlFor="ab-name">Business name</label>
+      <input className="in" id="ab-name" name="name" placeholder="Your business" autoComplete="off" maxLength={80} required disabled={S.addBusy} autoFocus={!first} />
+      {S.addErr ? <p className="add-err">{S.addErr}</p> : null}
+      <div className="row">
+        {first ? null : <button className="btn sm ghost" type="button" onClick={shell.on('addCancel')}>Cancel</button>}<span className="grow" />
+        <button className={`btn ${first ? '' : 'sm'} primary`} type="submit" disabled={S.addBusy}>{S.addBusy ? 'Adding…' : <><Icon name="plus" size={14} /> Add business</>}</button>
+      </div>
+      <p className="muted sm-t">Next, Flash asks for your website, reads it and builds Your business with you.</p>
+    </form>
+  );
+}
+
+function BizMenu({ shell }: { shell: Shell }) {
+  const { S } = shell;
+  if (!S.menu) return null;
+  return (
+    <>
+      <div className="pop-bg" onClick={shell.on('menu')} />
+      <div className="biz-pop" role="dialog" aria-label="Businesses">
+        <div className="bm-h">Businesses</div>
+        <div className="bm-list">
+          {S.businesses.map((b: any) => (
+            <button key={b.id} className={`bm-row ${b.id === S.business?.id ? 'on' : ''}`} onClick={shell.on('switchBiz', b.id)}>
+              <span className="av">{initials(b.name)}</span><div className="grow"><b>{b.name}</b><span>{b.site}</span></div>
+              {b.waiting ? <span className="count soft">{b.waiting}</span> : null}{b.id === S.business?.id ? <Icon name="check" size={15} className="bm-check" /> : null}
+            </button>
+          ))}
+        </div>
+        {S.adding ? <AddForm shell={shell} /> : <button className="bm-add" onClick={shell.on('addBiz')}><Icon name="plus" size={15} /> Add a business</button>}
+      </div>
+    </>
+  );
+}
+
+/** The whole page for an open business: the shell, the open screen, the Flash dock and the switcher. */
+export function Shell({ shell }: { shell: Shell }) {
+  const { S } = shell;
+  // A link to a tool that doesn't exist opens Home, as any unknown link does (lib/dashboard/routing.ts → parse).
+  const route = S.route === 'tool' && !shell.tool(S.params[0]) ? 'home' : S.route;
+  const Screen = SCREENS[route];
+  return (
+    <>
+      <div className={`shell ${S.route === 'flash' ? 'on-flash' : ''}`}>
+        <Sidebar shell={shell} />
+        <div className="main"><Topbar shell={shell} />{Screen ? <Screen key={S.business.id} shell={shell} /> : null}</div>
+        <Tabbar shell={shell} />
+      </div>
+      <Dock shell={shell} />
+      <BizMenu shell={shell} />
+    </>
+  );
+}
+
+/** Before there's a business: choose the agent and connect Chrome (or put it off), then add the first business. */
+export function Welcome({ shell }: { shell: Shell }) {
+  const dark = shell.isDark();
+  const agent = useAgent();
+  const [editing, setEditing] = useState(false);
+  const theme = <button className="icon-btn theme-btn" onClick={shell.on('theme')} aria-label={`Switch to ${dark ? 'light' : 'dark'} mode`} title={`${dark ? 'Light' : 'Dark'} mode`}><Icon name={dark ? 'sun' : 'moon'} size={15} /></button>;
+  if (!agent.state) return <div className="welcome"><Mark size={44} /><p className="muted">{agent.error ? `Couldn’t load: ${agent.error}` : 'Loading…'}</p></div>;
+  if (needsSetup(agent.state) || editing) {
+    return <div className="welcome welcome-agent"><Mark size={44} /><AgentSetup agent={agent} editing={editing} onDone={() => setEditing(false)} /><div className="welcome-t">{theme}</div></div>;
+  }
+  return (
+    <div className="welcome"><Mark size={44} /><h1>Welcome to Flash<em>Forward</em></h1>
+      <p>Add your business. Flash learns it from your website, then writes posts and page fixes for you to approve.</p>
+      <div className="card"><AddForm shell={shell} first /></div>
+      <div className="welcome-t"><button className="btn sm ghost" onClick={() => setEditing(true)}>Change or reconnect agent</button>{theme}</div>
+    </div>
+  );
+}
+
+/** The server didn't answer at start. */
+export function Down({ why }: { why: string }) {
+  return <div className="page"><h1>FlashForward isn’t answering</h1><p>{why}</p><p>Start it with <code>npm start</code> in the flashforward-platform folder, then reload.</p></div>;
+}

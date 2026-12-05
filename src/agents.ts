@@ -1,0 +1,85 @@
+import { execFile } from 'node:child_process';
+import { accessSync, constants, statSync } from 'node:fs';
+import { delimiter, join } from 'node:path';
+import { promisify } from 'node:util';
+import { config } from './config.ts';
+import { q } from './db.ts';
+
+export const AGENTS = {
+  agy: { name: 'Antigravity', login: 'agy', install: 'https://antigravity.google/docs/cli/install/' },
+  codex: { name: 'Codex', login: 'codex login', install: 'https://developers.openai.com/codex/cli/' },
+  claude: { name: 'Claude Code', login: 'claude', install: 'https://code.claude.com/docs/en/quickstart' },
+};
+export type AgentId = keyof typeof AGENTS;
+export type ModelOption = { id: string; name: string; desc: string };
+export const AGENT_MODELS: Record<AgentId, ModelOption[]> = {
+  claude: [
+    { id: 'claude-opus-5-5', name: 'Claude Opus 5.5', desc: 'Default · deepest reasoning, writing & research' },
+    { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', desc: 'Fast everyday balance of quality & speed' },
+    { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', desc: 'Lightest & fastest for quick tasks' },
+    { id: 'opus', name: 'Opus (latest alias)', desc: 'Tracks Anthropic’s latest Opus release' },
+    { id: 'sonnet', name: 'Sonnet (latest alias)', desc: 'Tracks Anthropic’s latest Sonnet release' },
+    { id: 'fable', name: 'Fable', desc: 'Extended long-horizon agentic tasks' },
+    { id: 'opusplan', name: 'Opus Plan', desc: 'Opus for planning, Sonnet for execution' },
+  ],
+  codex: [
+    { id: '', name: 'Codex CLI default', desc: 'Uses the model configured in your Codex CLI' },
+    { id: 'gpt-6.2-astra', name: 'GPT-6.2 Astra', desc: 'Flagship deep reasoning & multi-source research' },
+    { id: 'gpt-6.2-sol', name: 'GPT-6.2 Sol', desc: 'Fast, cost-efficient everyday work' },
+    { id: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', desc: 'Balanced agentic writing & coding' },
+  ],
+  agy: [
+    { id: '', name: 'Antigravity CLI default', desc: 'Uses the model configured in your Antigravity CLI' },
+    { id: 'gemini-4-carbon', name: 'Gemini 4 Carbon', desc: 'Heavy frontier reasoning & complex tasks' },
+    { id: 'gemini-4-argon', name: 'Gemini 4 Argon', desc: 'High-end frontier reasoning' },
+    { id: 'gemini-4-neon', name: 'Gemini 4 Neon', desc: 'Balanced depth, speed & efficiency' },
+    { id: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen', desc: 'Fast, low-latency everyday execution' },
+  ],
+};
+export type AgentSetup = { id: AgentId; version: string; browser: 'pending' | 'connected' | 'skipped'; revision: string; model?: string };
+export const isAgent = (id: unknown): id is AgentId => typeof id === 'string' && Object.hasOwn(AGENTS, id);
+export const defaultAgent = () => isAgent(config.brain) ? config.brain : 'claude';
+export const defaultModelFor = (id: AgentId) =>
+  id === 'claude' ? config.model : (process.env[id === 'codex' ? 'FF_CODEX_MODEL' : 'FF_AGY_MODEL'] ?? '').trim();
+
+export const resolvedModel = (id: AgentId, setup?: Pick<AgentSetup, 'id' | 'model'> | null): string | undefined => {
+  const m = setup?.id === id ? setup.model?.trim() : undefined;
+  return (m || defaultModelFor(id)) || undefined;
+};
+
+export function cleanModel(raw: unknown): string | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== 'string') throw new Error('Model must be text.');
+  const m = raw.trim();
+  if (!m) return '';
+  if (m.length > 120 || /[\s\x00-\x1f\x7f]/.test(m)) throw new Error('Model name can’t contain spaces or control characters.');
+  return m;
+}
+
+export async function savedAgent(): Promise<AgentSetup | null> {
+  const [row] = await q("SELECT value FROM settings WHERE key = 'agent_setup'");
+  if (!row) return null;
+  const { codexChromeThread, ...agent } = row.value as AgentSetup & { codexChromeThread?: string };
+  if (agent.id === 'codex' && agent.browser === 'connected' && codexChromeThread) return { ...agent, browser: 'pending' };
+  return agent;
+}
+
+export const versionOf = async (id: AgentId) => {
+  try {
+    const { stdout } = await promisify(execFile)(id, ['--version'], { timeout: 12_000 });
+    return stdout.trim().split('\n')[0].slice(0, 120);
+  } catch { return ''; }
+};
+
+function agentExecutable(id: AgentId) {
+  const bin = process.platform === 'win32' ? `${id}.exe` : id;
+  return (process.env.PATH ?? '').split(delimiter).filter(Boolean).map((folder) => join(folder, bin)).find((file) => {
+    try { accessSync(file, constants.X_OK); return statSync(file).isFile(); } catch { return false; }
+  });
+}
+
+export function agentChoices() {
+  return (Object.keys(AGENTS) as AgentId[]).map((id) => ({
+    id, ...AGENTS[id], installed: !!agentExecutable(id), defaultModel: defaultModelFor(id), models: AGENT_MODELS[id],
+  }));
+}

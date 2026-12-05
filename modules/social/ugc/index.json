@@ -1,0 +1,350 @@
+{
+  "source": "r2://flashforward-media/ugc-hooks",
+  "publicBase": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks",
+  "built": "2026-12-05T09:33:38.097987Z",
+  "items": [
+    {
+      "file": "eating/19-eating-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/eating/19-eating-hook.mp4",
+      "size": 2461170,
+      "mood": "eating",
+      "desc": "creator eating while filming a casual selfie"
+    },
+    {
+      "file": "gym/17-gym-hook-2.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/gym/17-gym-hook-2.mp4",
+      "size": 2449181,
+      "mood": "gym",
+      "desc": "creator in a gym setting looking at the camera"
+    },
+    {
+      "file": "gym/17-gym-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/gym/17-gym-hook.mp4",
+      "size": 2161842,
+      "mood": "gym",
+      "desc": "creator in a gym setting looking at the camera"
+    },
+    {
+      "file": "normal/01-normal-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/normal/01-normal-hook.mp4",
+      "size": 7503791,
+      "mood": "normal",
+      "desc": "creator looking naturally into the front camera"
+    },
+    {
+      "file": "normal/02-normal-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/normal/02-normal-hook.mp4",
+      "size": 7462875,
+      "mood": "normal",
+      "desc": "creator looking naturally into the front camera"
+    },
+    {
+      "file": "normal/03-normal-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/normal/03-normal-hook.mp4",
+      "size": 10164154,
+      "mood": "normal",
+      "desc": "creator looking naturally into the front camera"
+    },
+    {
+      "file": "normal/04-normal-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/normal/04-normal-hook.mp4",
+      "size": 4234615,
+      "mood": "normal",
+      "desc": "creator looking naturally into the front camera"
+    },
+    {
+      "file": "normal/06-normal-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/normal/06-normal-hook.mp4",
+      "size": 3451799,
+      "mood": "normal",
+      "desc": "creator looking naturally into the front camera"
+    },
+    {
+      "file": "normal/07-normal-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/normal/07-normal-hook.mp4",
+      "size": 3955976,
+      "mood": "normal",
+      "desc": "creator looking naturally into the front camera"
+    },
+    {
+      "file": "normal/08-normal-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/normal/08-normal-hook.mp4",
+      "size": 4995809,
+      "mood": "normal",
+      "desc": "creator looking naturally into the front camera"
+    },
+    {
+      "file": "normal/09-normal-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/normal/09-normal-hook.mp4",
+      "size": 2678377,
+      "mood": "normal",
+      "desc": "creator looking naturally into the front camera"
+    },
+    {
+      "file": "normal/11-normal-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/normal/11-normal-hook.mp4",
+      "size": 3187749,
+      "mood": "normal",
+      "desc": "creator looking naturally into the front camera"
+    },
+    {
+      "file": "normal/12-normal-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/normal/12-normal-hook.mp4",
+      "size": 2331098,
+      "mood": "normal",
+      "desc": "creator looking naturally into the front camera"
+    },
+    {
+      "file": "normal/13-normal-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/normal/13-normal-hook.mp4",
+      "size": 4268263,
+      "mood": "normal",
+      "desc": "creator looking naturally into the front camera"
+    },
+    {
+      "file": "normal/14-normal-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/normal/14-normal-hook.mp4",
+      "size": 6091781,
+      "mood": "normal",
+      "desc": "creator looking naturally into the front camera"
+    },
+    {
+      "file": "normal/15-normal-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/normal/15-normal-hook.mp4",
+      "size": 3898698,
+      "mood": "normal",
+      "desc": "creator looking naturally into the front camera"
+    },
+    {
+      "file": "normal/16-normal-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/normal/16-normal-hook.mp4",
+      "size": 3786457,
+      "mood": "normal",
+      "desc": "creator looking naturally into the front camera"
+    },
+    {
+      "file": "normal/20-normal-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/normal/20-normal-hook.mp4",
+      "size": 3402814,
+      "mood": "normal",
+      "desc": "creator looking naturally into the front camera"
+    },
+    {
+      "file": "normal/21-normal-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/normal/21-normal-hook.mp4",
+      "size": 2640650,
+      "mood": "normal",
+      "desc": "creator looking naturally into the front camera"
+    },
+    {
+      "file": "normal/24-normal-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/normal/24-normal-hook.mp4",
+      "size": 6142642,
+      "mood": "normal",
+      "desc": "creator looking naturally into the front camera"
+    },
+    {
+      "file": "normal/25-normal-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/normal/25-normal-hook.mp4",
+      "size": 5361696,
+      "mood": "normal",
+      "desc": "creator looking naturally into the front camera"
+    },
+    {
+      "file": "normal/27-normal-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/normal/27-normal-hook.mp4",
+      "size": 7120166,
+      "mood": "normal",
+      "desc": "creator looking naturally into the front camera"
+    },
+    {
+      "file": "normal/28-normal-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/normal/28-normal-hook.mp4",
+      "size": 5147238,
+      "mood": "normal",
+      "desc": "creator looking naturally into the front camera"
+    },
+    {
+      "file": "normal/29-normal-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/normal/29-normal-hook.mp4",
+      "size": 9775457,
+      "mood": "normal",
+      "desc": "creator looking naturally into the front camera"
+    },
+    {
+      "file": "pointing/22-pointing-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/pointing/22-pointing-hook.mp4",
+      "size": 4328470,
+      "mood": "pointing",
+      "desc": "creator pointing toward the hook text"
+    },
+    {
+      "file": "surprised/01-surprised-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/surprised/01-surprised-hook.mp4",
+      "size": 6492324,
+      "mood": "surprised",
+      "desc": "creator reacts with a surprised or intrigued expression"
+    },
+    {
+      "file": "surprised/02-surprised-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/surprised/02-surprised-hook.mp4",
+      "size": 6526973,
+      "mood": "surprised",
+      "desc": "creator reacts with a surprised or intrigued expression"
+    },
+    {
+      "file": "surprised/03-surprised-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/surprised/03-surprised-hook.mp4",
+      "size": 8646815,
+      "mood": "surprised",
+      "desc": "creator reacts with a surprised or intrigued expression"
+    },
+    {
+      "file": "surprised/06-surprised-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/surprised/06-surprised-hook.mp4",
+      "size": 3499149,
+      "mood": "surprised",
+      "desc": "creator reacts with a surprised or intrigued expression"
+    },
+    {
+      "file": "surprised/08-surprised-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/surprised/08-surprised-hook.mp4",
+      "size": 4047681,
+      "mood": "surprised",
+      "desc": "creator reacts with a surprised or intrigued expression"
+    },
+    {
+      "file": "surprised/09-surprised-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/surprised/09-surprised-hook.mp4",
+      "size": 2481259,
+      "mood": "surprised",
+      "desc": "creator reacts with a surprised or intrigued expression"
+    },
+    {
+      "file": "surprised/10-surprised-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/surprised/10-surprised-hook.mp4",
+      "size": 5461157,
+      "mood": "surprised",
+      "desc": "creator reacts with a surprised or intrigued expression"
+    },
+    {
+      "file": "surprised/12-surprised-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/surprised/12-surprised-hook.mp4",
+      "size": 3764515,
+      "mood": "surprised",
+      "desc": "creator reacts with a surprised or intrigued expression"
+    },
+    {
+      "file": "surprised/13-surprised-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/surprised/13-surprised-hook.mp4",
+      "size": 4123295,
+      "mood": "surprised",
+      "desc": "creator reacts with a surprised or intrigued expression"
+    },
+    {
+      "file": "surprised/14-surprised-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/surprised/14-surprised-hook.mp4",
+      "size": 5030037,
+      "mood": "surprised",
+      "desc": "creator reacts with a surprised or intrigued expression"
+    },
+    {
+      "file": "surprised/15-surprised-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/surprised/15-surprised-hook.mp4",
+      "size": 5036427,
+      "mood": "surprised",
+      "desc": "creator reacts with a surprised or intrigued expression"
+    },
+    {
+      "file": "surprised/16-surprised-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/surprised/16-surprised-hook.mp4",
+      "size": 3694409,
+      "mood": "surprised",
+      "desc": "creator reacts with a surprised or intrigued expression"
+    },
+    {
+      "file": "surprised/18-surprised-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/surprised/18-surprised-hook.mp4",
+      "size": 2511266,
+      "mood": "surprised",
+      "desc": "creator reacts with a surprised or intrigued expression"
+    },
+    {
+      "file": "surprised/19-surprised-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/surprised/19-surprised-hook.mp4",
+      "size": 1984516,
+      "mood": "surprised",
+      "desc": "creator reacts with a surprised or intrigued expression"
+    },
+    {
+      "file": "surprised/20-surprised-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/surprised/20-surprised-hook.mp4",
+      "size": 3718301,
+      "mood": "surprised",
+      "desc": "creator reacts with a surprised or intrigued expression"
+    },
+    {
+      "file": "surprised/21-surprised-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/surprised/21-surprised-hook.mp4",
+      "size": 3113493,
+      "mood": "surprised",
+      "desc": "creator reacts with a surprised or intrigued expression"
+    },
+    {
+      "file": "surprised/22-surprised-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/surprised/22-surprised-hook.mp4",
+      "size": 3760058,
+      "mood": "surprised",
+      "desc": "creator reacts with a surprised or intrigued expression"
+    },
+    {
+      "file": "surprised/24-surprised-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/surprised/24-surprised-hook.mp4",
+      "size": 7722023,
+      "mood": "surprised",
+      "desc": "creator reacts with a surprised or intrigued expression"
+    },
+    {
+      "file": "surprised/25-surprised-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/surprised/25-surprised-hook.mp4",
+      "size": 4595894,
+      "mood": "surprised",
+      "desc": "creator reacts with a surprised or intrigued expression"
+    },
+    {
+      "file": "surprised/26-surprised-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/surprised/26-surprised-hook.mp4",
+      "size": 2913820,
+      "mood": "surprised",
+      "desc": "creator reacts with a surprised or intrigued expression"
+    },
+    {
+      "file": "surprised/27-surprised-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/surprised/27-surprised-hook.mp4",
+      "size": 4803890,
+      "mood": "surprised",
+      "desc": "creator reacts with a surprised or intrigued expression"
+    },
+    {
+      "file": "surprised/28-surprised-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/surprised/28-surprised-hook.mp4",
+      "size": 3528466,
+      "mood": "surprised",
+      "desc": "creator reacts with a surprised or intrigued expression"
+    },
+    {
+      "file": "surprised/29-surprised-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/surprised/29-surprised-hook.mp4",
+      "size": 5424393,
+      "mood": "surprised",
+      "desc": "creator reacts with a surprised or intrigued expression"
+    },
+    {
+      "file": "walking/23-walking-hook.mp4",
+      "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/ugc-hooks/walking/23-walking-hook.mp4",
+      "size": 10816097,
+      "mood": "walking",
+      "desc": "creator walking in a casual selfie shot"
+    }
+  ]
+}

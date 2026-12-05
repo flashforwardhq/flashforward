@@ -1,0 +1,22 @@
+// Every tool FlashForward knows. Adding a tool = one file in this folder plus one line here.
+// A module that doesn't fit this app's version (src/version.ts) is skipped, with the reason, instead of loaded.
+import { business } from './business.ts';
+import { core } from './core.ts';
+import { seo } from '../../modules/seo/module.ts';
+import { social } from '../../modules/social/module.ts';
+import { MODULES, misfit } from '../version.ts';
+import type { Tool } from './types.ts';
+
+const CORE = new Set(['core', 'business']);
+const ALL: Tool[] = [core, business, social, seo];
+
+for (const t of ALL) {
+  const why = misfit(t);
+  MODULES.push({ id: t.id, name: t.name, version: t.version, requires: t.requires ?? '', core: CORE.has(t.id), loaded: !why, why });
+  if (why) console.error(`[modules] skipped ${t.id}: ${why}`);
+}
+
+export const TOOLS: Tool[] = ALL.filter((t) => MODULES.find((m) => m.id === t.id)?.loaded);
+export const toolById = (id: string) => TOOLS.find((t) => t.id === id);
+/** Steps of every module, loaded or skipped: a skipped module's queued runs wait for it instead of failing. */
+export const KNOWN_STEPS = ALL.flatMap((t) => Object.keys(t.steps).map((s) => `${t.id}.${s}`));

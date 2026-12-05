@@ -1,0 +1,115 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { icon } from '../icons.ts';
+import * as D from '../data.ts';
+import * as api from '../api.ts';
+import { watchIg } from './connect.ts';
+import { profRestore, profTask } from './profile.ts';
+import { rivalsRestore } from './rivals.ts';
+import { flowOf } from './tasks.ts';
+import { clock, clone, esc, rid } from './util.ts';
+// ---------------------------------------------------------------- state
+export type Msg = { mode?: 'ask' | 'auto' | 'all'; from: 'flash' | 'you' | 'did'; text?: string; time?: string; card?: any; chips?: string[]; item?: string; items?: string[]; sent?: boolean; ran?: string[] };
+
+export const S: any = {
+  route: 'home', params: [] as string[],
+  // Businesses: the open one, all of them, and the switcher's state.
+  business: null as any, businesses: [] as any[], menu: false, adding: false, addBusy: false, addErr: '', removeArm: false,
+  ready: [] as any[], approved: [] as any[], discarded: [] as any[], tasks: [] as any[], activity: [] as any[],
+  tools: clone(D.TOOLS), biz: [] as any[], rivals: [] as any[],
+  // Flash's work on the server that this tab is watching (by run id), and files being read right here.
+  runs: {} as Record<number, any>, fileRuns: {} as Record<string, any>,
+  conns: D.CONNECTIONS.map((c) => ({ ...c, on: false, paused: false })),
+  sel: '', editing: false, slide: 0, fb: '' as '' | 'edit' | 'discard',
+  // Ready for you's right drawer (exact changes / the whole post), pages left out of a task, pages opened in it.
+  drawer: false, leaveOut: {} as Record<string, boolean>, rdOpen: {} as Record<string, boolean>,
+  level: 'normal', ask: 'always', paused: false, dailyLimit: 10, quiet: { on: true, from: '22:00', to: '07:00' }, tz: 'Asia/Kolkata',
+  editFact: '' as string, mcat: 'All', rfilter: 'all',
+  dock: false, seq: 10, chats: [] as any[], chatId: '', chatsOpen: false,
+  prof: null as any,
+  rereading: 0, // the run reading the website again from Your business
+  // Social posts and connectors
+  ideas: [] as any[], docs: [] as any[], rivalPosts: [] as any[], followups: [] as any[], fuReply: 0, fuOpen: 0, connDefs: [] as any[], mods: {} as Record<string, any>, version: '', modules: [] as any[],
+  connPick: {} as Record<string, string>, connErr: {} as Record<string, string>, connBusy: '', docCache: {} as Record<number, any>, docLoading: 0,
+  fl: { msgs: [] as Msg[], typing: false, draft: '', stick: true },
+};
+
+export const bizName = () => S.business?.name || 'your business';
+export const chat = () => S.chats.find((c: any) => c.id === S.chatId) ?? S.chats[0];
+export function openChat(id: string) {
+  const c = S.chats.find((x: any) => x.id === id);
+  if (!c) return;
+  S.chatId = id; S.fl.msgs = c.msgs; S.fl.draft = ''; S.fl.stick = true;
+  // A Flash task's chat picks up where the task is (after a reload, or coming back from another page).
+  const t = S.tasks.find((x: any) => x.chat === id);
+  if (t?.flow === 'profile' && !S.prof) profRestore(t);
+  if (t?.flow === 'competitors') rivalsRestore(t);
+  if (t?.flow === 'connect' && t.run && t.status !== 'done') watchIg(t, t.run);
+  const f = t && flowOf(t);
+  if (f && t.status !== 'done') f.flow.restore?.(t, f.ctx);
+}
+export function newChat(title = 'New chat', msgs?: Msg[]) {
+  const c = { id: rid('c'), title, when: 'Now', msgs: msgs ?? [{ from: 'flash', time: clock(), text: `New chat. I know what’s in Your business for ${bizName()}. What should we do?` }] };
+  S.chats.unshift(c);
+  openChat(c.id);
+  return c;
+}
+/** Every business starts with one chat: Flash saying hello. */
+export function ensureChat() {
+  if (S.chats.length) { if (!S.chats.some((c: any) => c.id === S.chatId)) openChat(S.chats[0].id); return; }
+  const prof = profTask();
+  newChat('Hello', [{ from: 'flash', time: clock(),
+    text: prof && prof.status !== 'done'
+      ? `Hi, I’m **Flash**. I run the marketing for **${esc(bizName())}** with you: social posts and SEO & AEO.\n\nFirst I need to learn about the business. Let’s create its profile:`
+      : `Hi, I’m **Flash**. Ask me anything about **${esc(bizName())}** or the work.`,
+    card: prof && prof.status !== 'done' ? { type: 'task', id: prof.id } : undefined }]);
+}
+
+export const openTasks = () => S.tasks.filter((t: any) => t.status !== 'done');
+// One approval per task (decided 2026-11-30): the page fixes of one task share \`group\` and are reviewed together;
+// publishing still goes page by page. An item without a group is its own.
+export const gkey = (r: any) => String(r?.group || r?.id);
+export const groupOf = (r: any): any[] => (r ? S.ready.filter((x: any) => gkey(x) === gkey(r)) : []);
+export const groupHeads = (): any[] => { const seen = new Set<string>(); return S.ready.filter((x: any) => { const k = gkey(x); if (seen.has(k)) return false; seen.add(k); return true; }); };
+// Updates from Flash (src/followup.ts): what Flash is doing with a comment you left, and what it did.
+export const fuNew = () => S.followups.filter((f: any) => (f.status === 'done' || f.status === 'failed') && !f.seen);
+/** To approve: approvals (one per task) plus Flash's updates (Got it / Reply / Undo work like Approve / Ask for edits / Discard). */
+export const toApprove = () => groupHeads().length + fuNew().length;
+export const fuSel = () => (String(S.sel).startsWith('fu-') ? fuNew().find((f: any) => `fu-${f.id}` === S.sel) ?? null : null);
+export const selOk = (id: string) => S.ready.some((r: any) => r.id === id) || fuNew().some((f: any) => `fu-${f.id}` === id);
+export const firstSel = () => (fuNew()[0] ? `fu-${fuNew()[0].id}` : S.ready[0]?.id ?? '');
+export const needsYou = () => toApprove() + openTasks().length;
+export const tool = (id: string): any => S.tools.find((t: any) => t.id === id) ?? D.SOON.find((t) => t.id === id);
+export const isSoon = (id: string) => D.SOON.some((t) => t.id === id);
+export const conn = (id: string) => S.conns.find((c: any) => c.id === id);
+export const needDone = (n: any) => (n.any ?? [n.conn]).some((id: string) => !!conn(id)?.on);
+export function state(t: any): 'working' | 'step' | 'off' | 'building' {
+  if (!t.on) return 'off';
+  if (!t.built) return 'building';
+  return t.needs.some((n: any) => !n.optional && !needDone(n)) ? 'step' : 'working';
+}
+
+// ---------------------------------------------------------------- toasts
+export function toast(msg: string, ic = 'check') {
+  let box = document.getElementById('toasts');
+  if (!box) { box = document.createElement('div'); box.id = 'toasts'; box.className = 'toasts'; box.setAttribute('role', 'status'); document.body.appendChild(box); }
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.innerHTML = `${icon(ic, 15)}<div>${msg}</div>`;
+  box.appendChild(el);
+  setTimeout(() => el.remove(), 4200);
+}
+
+// ---------------------------------------------------------------- render
+// No business yet: one page to add the first.
+/** Who's drawing: React's listeners (shell.subscribe), and how many times it has been told to draw. */
+export const listeners = new Set<() => void>();
+export let drawn = 0;
+export let down = ''; // the server didn't answer at start: the page says so, and nothing else is drawn
+export const setDown = (why: string) => { down = why; };
+/** Something changed: React draws again (frontend/app), and the open business's settings are saved. */
+export function render() {
+  drawn++;
+  for (const fn of listeners) fn();
+  S.fl.stick = false;
+  if (S.business && !down) api.sync(S);
+}

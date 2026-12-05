@@ -1,0 +1,14 @@
+node_modules/
+frontend/.next/
+frontend/out/
+frontend/next-env.d.ts
+frontend/tsconfig.tsbuildinfo
+# Your database, its password, and anything FlashForward stores locally
+data/
+.env
+.DS_Store
+# Example previews for coming styles, linked from another product's CDN: for local testing only, never committed
+modules/social/styles/coming-previews.json
+.playwright-cli/
+# Hosted UGC clips downloaded on first use
+modules/social/ugc/cache/

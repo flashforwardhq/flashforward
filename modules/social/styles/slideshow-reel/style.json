@@ -1,0 +1,25 @@
+{
+  "name": "Slideshow",
+  "desc": "A hook, then one short beat per screen over your photos or brand colours, with a slow zoom between them. A Reel made from screens, no footage needed.",
+  "kind": "reel",
+  "group": "clip",
+  "maker": "reel-slides",
+  "purposes": [
+    "teach",
+    "entertain",
+    "show"
+  ],
+  "format": "reel",
+  "pictures": "optional",
+  "honest": "Pictures of people are illustrative, never presented as customers.",
+  "status": "ready",
+  "sample": {
+    "hook": "3 things your bread is trying to tell you",
+    "beats": [
+      { "text": "Hollow when you tap the bottom? It's baked through." },
+      { "text": "Crust crackles as it cools. That's the good stuff." },
+      { "text": "Dense and gummy inside? It needed another 10 minutes." }
+    ],
+    "ending": { "line": "Baked through, every morning.", "cta": "Order ahead" }
+  }
+}

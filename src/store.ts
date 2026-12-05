@@ -1,0 +1,450 @@
+// Reading and changing FlashForward's data. The API, the CLI and the tools all go through here,
+// so a rule (like "only ready items can be approved") lives in one place.
+//
+// Almost everything belongs to a business (`bid`). The server remembers which business is open
+// (`current`), so the dashboard and the CLI work on the same one.
+import { randomBytes } from 'node:crypto';
+import { q, tx } from './db.ts';
+import { APP_VERSION, moduleVersion } from './version.ts';
+import { removeFolder, listDocs } from './files.ts';
+
+export const SECTIONS = ['about', 'sell', 'buyers', 'voice', 'proof', 'must', 'never', 'channels', 'competitors'] as const;
+const SECTION_NAMES: Record<string, string> = {
+  about: 'What you do', sell: 'What you sell', buyers: 'Who buys', voice: 'How you sound',
+  proof: 'Proof and stories', must: 'Must include', never: 'Never say', channels: 'Where to find you', competitors: 'Competitors',
+};
+const SECTION_HINTS: Record<string, string> = {
+  about: 'Who you are, in a few lines', sell: 'Products, prices and offers', buyers: 'Your customers and what they worry about',
+  voice: 'Flash writes like this everywhere', proof: 'What makes people trust you', must: 'Include these facts when relevant in marketing', never: 'Keep these facts and claims out of marketing',
+  channels: 'Socials, marketplaces and contact', competitors: 'Who buyers compare you with',
+};
+
+export type ItemStatus = 'ready' | 'approved' | 'scheduled' | 'posted' | 'failed' | 'discarded';
+export type Item = { id: string; tool: string; kind: string; title: string; status: ItemStatus; [k: string]: unknown };
+
+const DONE = ['approved', 'scheduled', 'posted', 'failed'];
+/** A short random id for items, tasks and chats, e.g. "k3f9x2ma". */
+export const newId = (prefix = '') => prefix + randomBytes(6).toString('base64url').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
+
+function toItem(r: any): Item {
+  return { ...r.payload, id: r.id, tool: r.tool, kind: r.kind, title: r.title, status: r.status, error: r.error || undefined, at: r.decided_at ?? undefined,
+    run_at: r.run_at ?? undefined, done_at: r.done_at ?? undefined, created_at: r.created_at,
+    made_with: r.app_version ? { app: r.app_version, module: r.module_version } : undefined };
+}
+
+export const sectionName = (id: string) => SECTION_NAMES[id] ?? id;
+
+// ---------------------------------------------------------------- shared settings (quiet hours, open business)
+export async function getSettings(): Promise<Record<string, any>> {
+  const rows = await q('SELECT key, value FROM settings');
+  return Object.fromEntries(rows.map((r) => [r.key, r.value]));
+}
+export async function setSetting(key: string, value: unknown) {
+  await q(`INSERT INTO settings (key, value) VALUES ($1, $2)
+           ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [key, JSON.stringify(value)]);
+}
+
+// ---------------------------------------------------------------- businesses
+export type Business = { id: number; name: string; site: string; line: string; settings: Record<string, any>; waiting?: number };
+
+export const hostOf = (url: string) => url.trim().replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/[/?#].*$/, '').toLowerCase();
+
+/** Every business, with how many things wait for you in each (for the switcher). */
+export async function listBusinesses(): Promise<Business[]> {
+  return q(`SELECT b.id, b.name, b.site, b.line, b.settings,
+              (SELECT count(*)::int FROM items i WHERE i.business_id = b.id AND i.status = 'ready')
+            + (SELECT count(*)::int FROM tasks t WHERE t.business_id = b.id AND t.status <> 'done') AS waiting
+            FROM businesses b ORDER BY b.created_at, b.id`);
+}
+export async function getBusinessRow(bid: number): Promise<Business | null> {
+  const [b] = await q('SELECT id, name, site, line, settings FROM businesses WHERE id = $1', [bid]);
+  return b ?? null;
+}
+
+/** The open business: the one you last picked, else the first. Null when there are none yet. */
+export async function current(): Promise<number | null> {
+  const [r] = await q(`SELECT coalesce(
+      (SELECT b.id FROM businesses b, settings s WHERE s.key = 'current_business' AND b.id = (s.value #>> '{}')::bigint),
+      (SELECT min(id) FROM businesses)) AS id`);
+  return r?.id ?? null;
+}
+export async function setCurrent(bid: number) {
+  if (!(await getBusinessRow(bid))) throw new Error(`No business ${bid}.`);
+  await setSetting('current_business', bid);
+}
+
+/**
+ * Add a business and open it. It starts empty, with one Flash task: "Create your business profile"
+ * (Flash asks for the website, reads it with the connected agent and asks about the gaps). Finding competitors
+ * follows once the profile exists.
+ */
+export async function addBusiness(name: string, site = ''): Promise<Business> {
+  const n = name.trim().slice(0, 80);
+  if (!n) throw new Error('Give the business a name.');
+  const host = hostOf(site);
+  const b = await tx(async (c) => {
+    const { rows: [row] } = await c.query(
+      'INSERT INTO businesses (name, site) VALUES ($1, $2) RETURNING id, name, site, line, settings', [n, host]);
+    await c.query(`INSERT INTO tasks (id, business_id, kind, title, payload) VALUES ($1, $2, 'answer', 'Create your business profile', $3)`, [
+      newId('t'), row.id, JSON.stringify({
+        flow: 'profile', mins: 5,
+        sub: 'Flash reads your website, fills in what it finds, then asks you about the gaps.',
+        unblocks: 'Every post and page fix is written from it',
+      }),
+    ]);
+    await c.query(`INSERT INTO settings (key, value) VALUES ('current_business', $1)
+                   ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [JSON.stringify(row.id)]);
+    return row;
+  });
+  return b;
+}
+export async function updateBusiness(bid: number, f: { name?: string; site?: string; line?: string }) {
+  await q(`UPDATE businesses SET name = coalesce($2, name), site = coalesce($3, site), line = coalesce($4, line), updated_at = now() WHERE id = $1`,
+    [bid, f.name?.trim() || null, f.site ? hostOf(f.site) : null, f.line ?? null]);
+}
+/** Merge into the business's settings (level, paused, ask, tools). */
+export async function setBizSettings(bid: number, patch: Record<string, unknown>) {
+  await q(`UPDATE businesses SET settings = settings || $2::jsonb, updated_at = now() WHERE id = $1`, [bid, JSON.stringify(patch)]);
+}
+/** Delete a business and everything that belongs to it. */
+export async function removeBusiness(bid: number) {
+  const [r] = await q('DELETE FROM businesses WHERE id = $1 RETURNING id', [bid]);
+  if (r) removeFolder(bid);
+  return !!r;
+}
+
+// ---------------------------------------------------------------- Ready for you: approvals
+export async function listItems(bid: number, status?: ItemStatus | 'history'): Promise<Item[]> {
+  const rows = status === 'history'
+    ? await q(`SELECT * FROM items WHERE business_id = $1 AND status <> 'ready' ORDER BY decided_at DESC NULLS LAST`, [bid])
+    : status
+      ? await q(`SELECT * FROM items WHERE business_id = $1 AND status = $2 ORDER BY created_at, id`, [bid, status])
+      : await q(`SELECT * FROM items WHERE business_id = $1 ORDER BY created_at, id`, [bid]);
+  return rows.map(toItem);
+}
+export async function getItem(bid: number, id: string): Promise<Item | null> {
+  const [r] = await q('SELECT * FROM items WHERE business_id = $1 AND id = $2', [bid, id]);
+  return r ? toItem(r) : null;
+}
+
+/** Add a new item to Ready for you, or update the text of one that is still waiting. */
+export async function putItem(bid: number, item: Partial<Item> & { id?: string; tool: string; kind: string }): Promise<string> {
+  const { id = newId('r'), tool, kind, title = '', status: _s, error: _e, at: _a, made_with: _m, ...payload } = item as any;
+  // The versions that made it (src/version.ts), so a wrong post or fix can be traced to the code that wrote it.
+  await q(`INSERT INTO items (id, business_id, tool, kind, title, payload, app_version, module_version) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, payload = EXCLUDED.payload, updated_at = now(),
+             app_version = EXCLUDED.app_version, module_version = EXCLUDED.module_version
+           WHERE items.status = 'ready' AND items.business_id = EXCLUDED.business_id`, [id, bid, tool, kind, title, JSON.stringify(payload), APP_VERSION, moduleVersion(tool)]);
+  return id;
+}
+
+const MOVES: Record<string, { from: ItemStatus[]; to: ItemStatus }> = {
+  approve: { from: ['ready'], to: 'approved' },
+  discard: { from: ['ready'], to: 'discarded' },
+  unapprove: { from: ['approved', 'scheduled', 'failed'], to: 'ready' },
+  restore: { from: ['discarded'], to: 'ready' },
+  // You posted it yourself (Social posts hands you the pictures and the caption).
+  posted: { from: ['approved', 'scheduled', 'failed'], to: 'posted' },
+};
+
+/** approve | discard | unapprove | restore. Returns the item, or an error when the move isn't allowed. */
+export async function moveItem(bid: number, id: string, action: string): Promise<{ item?: Item; error?: string }> {
+  const m = MOVES[action];
+  if (!m) return { error: `Unknown action: ${action}` };
+  const [r] = await q(`UPDATE items SET status = $3, decided_at = CASE WHEN $3 = 'ready' THEN NULL ELSE now() END, updated_at = now()
+                       WHERE business_id = $1 AND id = $2 AND status = ANY($4) RETURNING *`, [bid, id, m.to, m.from]);
+  if (r) return { item: toItem(r) };
+  const cur = await getItem(bid, id);
+  if (!cur) return { error: `No item ${id}.` };
+  return { error: cur.status === m.to ? `It's already ${cur.status}.` : `It's ${cur.status}, so that can't be done now.` };
+}
+
+/** Merge into an item's payload whatever its status (a delivery step keeps its progress here, like Instagram ids). */
+export async function patchItem(bid: number, id: string, patch: Record<string, unknown>) {
+  await q(`UPDATE items SET payload = payload || $3::jsonb, updated_at = now() WHERE business_id = $1 AND id = $2`, [bid, id, JSON.stringify(patch)]);
+}
+/**
+ * Delivery after approval: approved → scheduled (to go out at `at`), scheduled → posted / failed / approved (missed).
+ * Only these moves; returns false when the item isn't where the move starts (you took it back, say).
+ */
+export async function deliver(bid: number, id: string, to: 'approved' | 'scheduled' | 'posted' | 'failed', f: { at?: Date; error?: string } = {}) {
+  const from = to === 'scheduled' ? ['approved', 'failed', 'scheduled'] : ['scheduled'];
+  const [r] = await q(`UPDATE items SET status = $3, run_at = CASE WHEN $3 = 'scheduled' THEN coalesce($5::timestamptz, now()) WHEN $3 = 'approved' THEN NULL ELSE run_at END,
+                         done_at = CASE WHEN $3 = 'posted' THEN now() ELSE done_at END, error = $6, updated_at = now()
+                       WHERE business_id = $1 AND id = $2 AND status = ANY($4) RETURNING id`,
+  [bid, id, to, from, f.at?.toISOString() ?? null, f.error ?? '']);
+  return !!r;
+}
+
+// ---------------------------------------------------------------- Ready for you: Flash tasks
+export async function listTasks(bid: number) {
+  const rows = await q('SELECT * FROM tasks WHERE business_id = $1 ORDER BY position, created_at', [bid]);
+  return rows.map((r) => ({ ...r.payload, id: r.id, kind: r.kind, title: r.title, status: r.status, note: r.note }));
+}
+export async function putTask(bid: number, t: { id?: string; kind: string; title: string; position?: number; [k: string]: unknown }) {
+  const { id = newId('t'), kind, title, position = 0, status: _s, note: _n, ...payload } = t as any;
+  await q(`INSERT INTO tasks (id, business_id, kind, title, position, payload) VALUES ($1, $2, $3, $4, $5, $6)
+           ON CONFLICT (id) DO UPDATE SET kind = EXCLUDED.kind, title = EXCLUDED.title, payload = EXCLUDED.payload
+           WHERE tasks.business_id = EXCLUDED.business_id`,
+  [id, bid, kind, title, position, JSON.stringify(payload)]);
+  return id;
+}
+/** Merge into a task's payload (where a Flash task keeps its place: phase, questions, run). */
+export async function patchTask(bid: number, id: string, patch: Record<string, unknown>) {
+  const [r] = await q(`UPDATE tasks SET payload = payload || $3::jsonb WHERE business_id = $1 AND id = $2 RETURNING id`, [bid, id, JSON.stringify(patch)]);
+  return !!r;
+}
+export async function findTask(bid: number, flow: string) {
+  const [r] = await q(`SELECT id, status, payload FROM tasks WHERE business_id = $1 AND payload->>'flow' = $2 ORDER BY created_at LIMIT 1`, [bid, flow]);
+  return r ?? null;
+}
+export async function setTask(bid: number, id: string, status: 'open' | 'doing' | 'done', note = '') {
+  const [r] = await q(`UPDATE tasks SET status = $3, note = $4, done_at = CASE WHEN $3 = 'done' THEN now() ELSE NULL END
+                       WHERE business_id = $1 AND id = $2 RETURNING id`, [bid, id, status, note]);
+  return !!r;
+}
+
+// ---------------------------------------------------------------- Your business
+export async function getBusiness(bid: number) {
+  const rows = await q('SELECT section, text, src, guess, learned FROM facts WHERE business_id = $1 ORDER BY section, position, id', [bid]);
+  // The last two sections only show once they have facts.
+  return SECTIONS.filter((s) => (s !== 'channels' && s !== 'competitors') || rows.some((r) => r.section === s)).map((id) => ({
+    id, name: SECTION_NAMES[id], hint: SECTION_HINTS[id],
+    facts: rows.filter((r) => r.section === id).map((r) => ({ text: r.text, src: r.src, ...(r.guess && { guess: true }), ...(r.learned && { learned: true }) })),
+  }));
+}
+export type Fact = { section: string; text: string; src?: string; guess?: boolean; learned?: boolean };
+/** Replace every fact of a business (the dashboard sends the whole profile after an edit). */
+export async function setBusiness(bid: number, sections: { id: string; facts: Omit<Fact, 'section'>[] }[]) {
+  await tx(async (c) => {
+    await c.query('DELETE FROM facts WHERE business_id = $1', [bid]);
+    for (const s of sections) {
+      if (!(SECTIONS as readonly string[]).includes(s.id)) continue;
+      let i = 0;
+      for (const f of s.facts) {
+        if (!f.text?.trim()) continue;
+        await c.query('INSERT INTO facts (business_id, section, text, src, guess, learned, position) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+          [bid, s.id, f.text.trim(), f.src ?? '', !!f.guess, !!f.learned, i++]);
+      }
+    }
+  });
+}
+/**
+ * Save what Claude read on the website. A new read replaces the facts of the last one; your answers,
+ * the guesses you confirmed and the facts you added stay.
+ */
+export async function saveSiteFacts(bid: number, facts: Fact[]) {
+  await tx(async (c) => {
+    await c.query(`DELETE FROM facts WHERE business_id = $1 AND NOT learned AND src NOT IN ('Confirmed by you', 'Added by you') AND src NOT LIKE 'You %' AND src NOT LIKE 'Your %'`, [bid]);
+    const { rows } = await c.query('SELECT section, max(position) + 1 AS p FROM facts WHERE business_id = $1 GROUP BY section', [bid]);
+    const pos: Record<string, number> = Object.fromEntries(rows.map((r) => [r.section, r.p]));
+    for (const f of facts) {
+      if (!(SECTIONS as readonly string[]).includes(f.section) || !f.text?.trim()) continue;
+      const p = pos[f.section] ?? 0;
+      pos[f.section] = p + 1;
+      await c.query('INSERT INTO facts (business_id, section, text, src, guess, position) VALUES ($1, $2, $3, $4, $5, $6)',
+        [bid, f.section, f.text.trim(), f.src ?? '', !!f.guess, p]);
+    }
+  });
+}
+/** Your business as plain text, for prompts. */
+export async function factsText(bid: number) {
+  const biz = await getBusiness(bid);
+  return biz.filter((s) => s.facts.length).map((s) => {
+    const heading = s.id === 'must' || s.id === 'never' ? `${s.name} (${s.hint})` : s.name;
+    return `${heading}:\n${s.facts.map((f) => `- ${f.text}${f.guess ? ' (guess)' : ''}`).join('\n')}`;
+  }).join('\n');
+}
+export async function addFacts(bid: number, facts: Fact[]) {
+  for (const f of facts) {
+    await q(`INSERT INTO facts (business_id, section, text, src, guess, learned, position)
+             SELECT $1, $2, $3, $4, $5, $6, coalesce(max(position) + 1, 0) FROM facts WHERE business_id = $1 AND section = $2`,
+    [bid, f.section, f.text, f.src ?? '', !!f.guess, !!f.learned]);
+  }
+}
+
+/** Apply confirmed onboarding changes to the facts the agent actually saw. */
+export async function applyProfileFacts(bid: number, changes: { before?: Fact; after?: Fact }[]) {
+  return tx(async (c) => {
+    await c.query('SELECT id FROM businesses WHERE id = $1 FOR UPDATE', [bid]);
+    let applied = 0;
+    for (const { before, after } of changes) {
+      let position: number | null = null;
+      if (before) {
+        const { rows: [removed] } = await c.query(`DELETE FROM facts WHERE id = (
+          SELECT id FROM facts WHERE business_id = $1 AND section = $2 AND text = $3 AND src = $4 AND guess = $5 AND learned = $6 ORDER BY id LIMIT 1
+        ) RETURNING position`, [bid, before.section, before.text, before.src ?? '', !!before.guess, !!before.learned]);
+        if (!removed) continue;
+        if (before.section === after?.section) position = removed.position;
+        applied++;
+      }
+      if (after) {
+        const { rowCount } = await c.query(`INSERT INTO facts (business_id, section, text, src, learned, position)
+          SELECT $1, $2, $3, $4, true, coalesce($5::int, (SELECT max(position) + 1 FROM facts WHERE business_id = $1 AND section = $2), 0)
+          WHERE NOT EXISTS (SELECT 1 FROM facts WHERE business_id = $1 AND section = $2 AND lower(text) = lower($3))`,
+        [bid, after.section, after.text, after.src ?? '', position]);
+        if (!before) applied += rowCount ?? 0;
+      }
+    }
+    return applied;
+  });
+}
+
+export async function removeFact(bid: number, section: string, text: string) {
+  await q('DELETE FROM facts WHERE business_id = $1 AND section = $2 AND text = $3', [bid, section, text]);
+}
+
+// ---------------------------------------------------------------- Follow-ups (src/followup.ts)
+export type FollowUp = { id: number; tool: string; parent_id: number | null; source: string; comment: string; items: string[]; context: any;
+  title: string; status: string; run_id: number | null; result: any; seen: boolean; undone_at: string | null; created_at: string; done_at: string | null };
+export async function addFollowUp(bid: number, f: { tool: string; parent_id?: number | null; source: string; comment: string; items: string[]; context: unknown; title: string }) {
+  const [r] = await q(`INSERT INTO followups (business_id, tool, parent_id, source, comment, items, context, title) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+    [bid, f.tool, f.parent_id ?? null, f.source, f.comment, JSON.stringify(f.items), JSON.stringify(f.context ?? {}), f.title]);
+  return Number(r.id);
+}
+export async function getFollowUp(bid: number, id: number): Promise<FollowUp | null> {
+  const [r] = await q('SELECT * FROM followups WHERE business_id = $1 AND id = $2', [bid, id]);
+  return r ? { ...r, id: Number(r.id), parent_id: r.parent_id ? Number(r.parent_id) : null, run_id: r.run_id ? Number(r.run_id) : null } : null;
+}
+export async function patchFollowUp(bid: number, id: number, p: Partial<Pick<FollowUp, 'title' | 'status' | 'run_id' | 'result' | 'seen' | 'undone_at' | 'done_at'>>) {
+  const sets: string[] = [], vals: unknown[] = [bid, id];
+  for (const [k, v] of Object.entries(p)) { if (v === undefined) continue; vals.push(k === 'result' ? JSON.stringify(v) : v); sets.push(`${k} = $${vals.length}`); }
+  if (sets.length) await q(`UPDATE followups SET ${sets.join(', ')} WHERE business_id = $1 AND id = $2`, vals);
+}
+/** For Ready for you: what Flash is working on, and its updates the owner hasn't marked read (or from the last 3 days). */
+export async function listFollowUps(bid: number) {
+  const rows = await q(`SELECT id, tool, parent_id, source, comment, items, title, status, run_id, result, seen, undone_at, created_at, done_at FROM followups
+                        WHERE business_id = $1 AND (status IN ('waiting', 'working') OR NOT seen OR created_at > now() - interval '3 days')
+                        ORDER BY created_at DESC LIMIT 40`, [bid]);
+  return rows.map((r) => ({ ...r, id: Number(r.id), parent_id: r.parent_id ? Number(r.parent_id) : null, run_id: r.run_id ? Number(r.run_id) : null }));
+}
+
+// ---------------------------------------------------------------- Connectors (never return `secret`)
+export async function listConnectors(bid: number) {
+  return q('SELECT id, status, account, expires_at, data, updated_at FROM connectors WHERE business_id = $1 ORDER BY id', [bid]);
+}
+export async function setConnector(bid: number, id: string, fields: { status?: string; account?: string; secret?: unknown; expires_at?: string | null; data?: unknown }) {
+  await q(`INSERT INTO connectors (business_id, id, status, account, secret, expires_at, data)
+           VALUES ($1, $2, coalesce($3::text, 'off'), coalesce($4::text, ''), $5::jsonb, $6::timestamptz, coalesce($7::jsonb, '{}'::jsonb))
+           ON CONFLICT (business_id, id) DO UPDATE SET
+             status = coalesce($3::text, connectors.status), account = coalesce($4::text, connectors.account),
+             secret = coalesce($5::jsonb, connectors.secret), expires_at = coalesce($6::timestamptz, connectors.expires_at),
+             data = coalesce($7::jsonb, connectors.data), updated_at = now()`,
+  [bid, id, fields.status ?? null, fields.account ?? null, fields.secret === undefined ? null : JSON.stringify(fields.secret),
+    fields.expires_at ?? null, fields.data === undefined ? null : JSON.stringify(fields.data)]);
+}
+
+// ---------------------------------------------------------------- Competitors
+// found = Flash proposed it · kept = you confirmed it · added = you added it · dropped = not a competitor
+export type Rival = { id: number; name: string; site: string; instagram: string; why: string; status: string };
+export async function listCompetitors(bid: number): Promise<Rival[]> {
+  return q(`SELECT id, name, site, instagram, why, status, created_at FROM competitors WHERE business_id = $1 ORDER BY created_at, id`, [bid]);
+}
+const handle = (s: string) => String(s ?? '').trim().replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/^@/, '').replace(/[/?#].*$/, '').slice(0, 60);
+/** Add one; a competitor that's already there (same site, else same name) is left as it is. Returns its id, or null. */
+export async function addCompetitor(bid: number, r: { name: string; site?: string; instagram?: string; why?: string }, status: 'found' | 'added') {
+  const name = String(r.name ?? '').trim().slice(0, 80);
+  if (!name) throw new Error('Give the competitor a name.');
+  const [row] = await q(`INSERT INTO competitors (business_id, name, site, instagram, why, status) VALUES ($1, $2, $3, $4, $5, $6)
+                         ON CONFLICT DO NOTHING RETURNING id`,
+  [bid, name, hostOf(r.site ?? ''), handle(r.instagram ?? ''), String(r.why ?? '').trim().slice(0, 300), status]);
+  return (row?.id as number | undefined) ?? null;
+}
+export async function setCompetitor(bid: number, id: number, status: 'found' | 'kept' | 'added' | 'dropped') {
+  const [r] = await q(`UPDATE competitors SET status = $3, updated_at = now() WHERE business_id = $1 AND id = $2 RETURNING id`, [bid, id, status]);
+  return !!r;
+}
+/** You reviewed Flash's list: everything you didn't remove is kept. */
+export async function keepFound(bid: number) {
+  const rows = await q(`UPDATE competitors SET status = 'kept', updated_at = now() WHERE business_id = $1 AND status = 'found' RETURNING id`, [bid]);
+  return rows.length;
+}
+
+export async function setCompetitorInstagram(bid: number, id: number, instagram: string) {
+  await q(`UPDATE competitors SET instagram = $3, updated_at = now() WHERE business_id = $1 AND id = $2`, [bid, id, handle(instagram)]);
+}
+
+// ---------------------------------------------------------------- Social posts: ideas and what competitors posted
+export type Idea = { id: number; title: string; angle: string; why: string; format: string; product: string; source: string; status: string; item_id: string | null; created_at: string; purpose: string; ending: string; notes: number[] };
+export async function listIdeas(bid: number, limit = 60): Promise<Idea[]> {
+  return q(`SELECT id, title, angle, why, format, product, source, status, item_id, created_at, purpose, ending, notes::int[] AS notes FROM ideas WHERE business_id = $1
+            ORDER BY CASE status WHEN 'liked' THEN 0 WHEN 'new' THEN 1 WHEN 'used' THEN 2 ELSE 3 END, created_at DESC LIMIT $2`, [bid, limit]);
+}
+export async function addIdea(bid: number, i: { title: string; angle?: string; why?: string; format?: string; product?: string; purpose?: string; ending?: string; notes?: number[] }, source: 'flash' | 'you') {
+  const title = String(i.title ?? '').trim().slice(0, 140);
+  if (!title) throw new Error('Give the idea a title.');
+  // Purpose and ending: what the post is for (Social posts' Plan); unknown values are left empty.
+  const purpose = ['entertain', 'connect', 'show', 'prove', 'teach', 'sell'].includes(String(i.purpose)) ? String(i.purpose) : '';
+  const ending = ['sell', 'connect', 'show'].includes(String(i.ending)) && i.ending !== purpose ? String(i.ending) : '';
+  const notes = Array.isArray(i.notes) ? i.notes.map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 10) : [];
+  const [r] = await q(`INSERT INTO ideas (business_id, title, angle, why, format, product, source, purpose, ending, notes) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+    [bid, title, String(i.angle ?? '').slice(0, 400), String(i.why ?? '').slice(0, 600), i.format === 'single' ? 'single' : 'carousel', String(i.product ?? '').slice(0, 120), source, purpose, ending, notes]);
+  return r.id as number;
+}
+export async function setIdea(bid: number, id: number, f: { status?: string; item_id?: string }) {
+  const [r] = await q(`UPDATE ideas SET status = coalesce($3, status), item_id = coalesce($4, item_id), updated_at = now()
+                       WHERE business_id = $1 AND id = $2 RETURNING id`, [bid, id, f.status ?? null, f.item_id ?? null]);
+  return !!r;
+}
+export async function getIdea(bid: number, id: number): Promise<Idea | null> {
+  const [r] = await q('SELECT * FROM ideas WHERE business_id = $1 AND id = $2', [bid, id]);
+  return r ?? null;
+}
+export async function saveCompetitorPost(bid: number, p: { competitor: number; url: string; kind?: string; shows?: string; likes?: unknown; comments?: unknown; posted?: string }) {
+  // "1,204", "1.2K", "3M" → a number; anything else → unknown.
+  const n = (x: unknown) => {
+    const m = String(x ?? '').replace(/[, ]/g, '').match(/^(\d+(?:\.\d+)?)([KkMm])?$/);
+    return m ? Math.round(Number(m[1]) * (m[2] ? (/k/i.test(m[2]) ? 1e3 : 1e6) : 1)) : null;
+  };
+  await q(`INSERT INTO competitor_posts (business_id, competitor_id, url, kind, shows, likes, comments, posted) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           ON CONFLICT (business_id, url) DO UPDATE SET kind = EXCLUDED.kind, shows = EXCLUDED.shows, likes = coalesce(EXCLUDED.likes, competitor_posts.likes),
+             comments = coalesce(EXCLUDED.comments, competitor_posts.comments), posted = EXCLUDED.posted, seen_at = now()`,
+  [bid, p.competitor, String(p.url).slice(0, 300), String(p.kind ?? '').slice(0, 20), String(p.shows ?? '').slice(0, 400), n(p.likes), n(p.comments), String(p.posted ?? '').slice(0, 40)]);
+}
+export async function listCompetitorPosts(bid: number, limit = 60) {
+  return q(`SELECT p.id, p.competitor_id, c.name AS competitor, c.instagram, p.url, p.kind, p.shows, p.likes, p.comments, p.posted, p.seen_at
+            FROM competitor_posts p JOIN competitors c ON c.id = p.competitor_id WHERE p.business_id = $1
+            ORDER BY p.seen_at DESC, coalesce(p.comments, 0) DESC LIMIT $2`, [bid, limit]);
+}
+
+// ---------------------------------------------------------------- Flash chats
+export async function listChats(bid: number) {
+  return q(`SELECT id, title, msgs, updated_at FROM chats WHERE business_id = $1 ORDER BY updated_at DESC LIMIT 50`, [bid]);
+}
+export async function putChat(bid: number, id: string, title: string, msgs: unknown[]) {
+  await q(`INSERT INTO chats (id, business_id, title, msgs) VALUES ($1, $2, $3, $4)
+           ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, msgs = EXCLUDED.msgs, updated_at = now()
+           WHERE chats.business_id = EXCLUDED.business_id`, [id, bid, title.slice(0, 120), JSON.stringify(msgs)]);
+}
+
+// ---------------------------------------------------------------- Activity (the runs table)
+/** Runs of this business, plus the ones that belong to no business (like the daily agent CLI check). */
+export async function activity(bid: number | null, limit = 40) {
+  return q(`SELECT id, business_id, tool, step, status, why, summary, error, attempts, run_at, started_at, ended_at, ms, created_at
+            FROM runs WHERE business_id IS NULL OR business_id = $1
+            ORDER BY coalesce(ended_at, started_at, run_at) DESC, id DESC LIMIT $2`, [bid, limit]);
+}
+
+/** One run, for watching it live (Flash reading your site, finding competitors). */
+export async function getRun(bid: number, id: number) {
+  const [r] = await q(`SELECT id, tool, step, status, summary, error, output, attempts, run_at, started_at, ended_at, ms
+                       FROM runs WHERE id = $1 AND business_id = $2`, [id, bid]);
+  return r ?? null;
+}
+
+/** Everything the dashboard needs for one business, in one request. */
+export async function state(bid: number) {
+  const business = await getBusinessRow(bid);
+  if (!business) return null;
+  const [ready, history, tasks, biz, conns, runs, chats, rivals, ideas, docs, rivalPosts, followups] = await Promise.all([
+    listItems(bid, 'ready'), listItems(bid, 'history'), listTasks(bid), getBusiness(bid), listConnectors(bid), activity(bid, 30), listChats(bid), listCompetitors(bid),
+    listIdeas(bid), listDocs(bid), listCompetitorPosts(bid, 40), listFollowUps(bid),
+  ]);
+  return {
+    business,
+    ready,
+    approved: history.filter((i) => DONE.includes(i.status)),
+    discarded: history.filter((i) => i.status === 'discarded'),
+    tasks, biz, conns, settings: business.settings, activity: runs, chats, rivals, ideas, docs, rivalPosts, followups,
+  };
+}

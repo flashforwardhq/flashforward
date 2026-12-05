@@ -1,0 +1,31 @@
+{
+  "name": "Page post",
+  "desc": "A post from your own Facebook Page: a few chatty lines, then an ad picture made by the image model, headline and all.",
+  "kind": "post",
+  "group": "posts",
+  "maker": "page",
+  "purposes": [
+    "connect",
+    "show",
+    "sell"
+  ],
+  "format": "either",
+  "pictures": "optional",
+  "ad": {
+    "aspect": "16:9"
+  },
+  "honest": "People in the ad picture are illustrative, never presented as customers.",
+  "status": "ready",
+  "sample": {
+    "text": "Saturday, 7 am. The oven's been on since four, the first trays are out, and the whole street smells like it. Or you could have the same loaf from the supermarket on Tuesday.",
+    "picture": {
+      "headline": "Still warm at 7.",
+      "subline": "Sourdough, baked every morning",
+      "scene": "A round sourdough loaf on a wooden board, steam rising"
+    },
+    "ending": {
+      "line": "Saturday loaves sell out by 10.",
+      "cta": "Order ahead"
+    }
+  }
+}

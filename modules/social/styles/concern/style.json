@@ -1,0 +1,24 @@
+{
+  "name": "Concern and answer",
+  "desc": "The buyer's worry in their words, answered with one fact. Big type, nothing else.",
+  "kind": "post",
+  "group": "features",
+  "maker": "page",
+  "purposes": [
+    "prove",
+    "teach",
+    "sell"
+  ],
+  "format": "either",
+  "pictures": "none",
+  "status": "ready",
+  "sample": {
+    "worry": "Is it really baked fresh every day?",
+    "answer": "Yes. Every loaf, every morning.",
+    "facts": "We start at 4 am. Whatever's left at closing goes to the shelter down the road.",
+    "ending": {
+      "line": "Open from 7 am.",
+      "cta": "Link in bio"
+    }
+  }
+}

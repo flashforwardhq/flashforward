@@ -1,0 +1,10 @@
+# UGC clips (local cache)
+# index.json holds public R2 URLs for the Free AI UGC Hooks pack; downloaded MP4s are cached in cache/ and never committed.
+cache/
+*.mp4
+*.mov
+*.webm
+*.m4v
+!.gitignore
+!README.md
+!index.json

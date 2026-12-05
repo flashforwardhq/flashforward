@@ -1,0 +1,252 @@
+# SEO & AEO changelog
+
+This module's own versions (`version` in [module.ts](module.ts)). The major always matches FlashForward's; bump the
+patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a check, a step, a screen).
+How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
+
+## 1.1.0 (2026-12-05)
+
+For FlashForward `1.1.0`. Harsh's branch merged onto the 1.0.0 baseline: its 1.2.0–1.6.2 are kept below as they were written.
+
+### Was 1.6.2 on Harsh's branch (2026-12-05)
+
+- **Backlinks table, calmer** (`page-backlinks.ts`): one main action per directory, only when it needs you (Review, Open
+  task, Add URL, Include), and the rest under ⋮ (Submit now, I listed it myself, Not a fit, Skip, Back to pending, Fill it in myself, which was
+  "Form"). Under each name only the category, plus why it fits while it's still to decide (parts that repeat the DR,
+  link or category columns dropped). Flash's notes on each try moved to the status chip's tooltip (still searchable).
+  The actions column lines up with the table again (its cell was a flex box).
+- **Directory outreach bar, calmer**: Flash plans, submits and checks listings by itself every day, so the buttons that
+  only start one early (Plan a batch now, Submit queued now, Check listings now, Match directories again) moved under ⋮
+  with Settings & kit, Add a directory and Pause outreach. Only "Review today’s batch" stays a button, when a batch waits
+  for you.
+- **Setup: connections first, then Settings** (`page.ts` `settingsSection`, `page-backlinks.ts` `backlinkSettingsCard`):
+  the connections stay together (Search Console, website, Keyword Planner, this computer, data sources), and below them a
+  Settings section holds how Flash works: Publishing (how changes go live, Pause), New pages a month, Names Flash looks
+  for in AI answers, Who stands behind the site, and Directory outreach (on or paused, the email for listings, how many a
+  day, paid or not, how Flash matches directories with Match again). Backlinks' "Settings & kit" is now just the
+  Submission kit, with "Outreach settings" in its ⋮ and a Change link on the bar, both scrolling to Setup → Settings.
+- Game plan shows only open work: to do, in progress, and waiting for you. A task that is done or dropped leaves the
+  Game plan, instead of staying at the bottom crossed out (the owner's rule). It goes into History with what was done
+  or why it closed: "Done: …", "Dropped: …" (you) or "Flash dropped: …". `planTasks` reads open tasks only;
+  `history` adds closed tasks. Marking a task done or dropping it yourself, and the audit closing one whose check
+  passes, now each leave a note that History shows.
+
+### Was 1.6.1 on Harsh's branch (2026-12-05)
+
+- The weekly indexing check reads individual URLs from Search Console’s indexed and excluded lists in Chrome. It inspects up to five missing priority URLs and shows exact matches and crawl dates inside each page. The site-wide report is available under Indexing details.
+- Google’s “Alternative page with proper canonical tag” is treated as an expected exclusion.
+- Deploy check: a `www.` site address is matched to its own host project again (`siteChecks` in `lib/deploy.ts`). Before,
+  `https://www.pillarapp.site` was matched as "www", so another Vercel project on the same repo (blocked) decided for
+  the site's own (deployed), and a live change stayed "didn’t deploy" with its task open.
+- **A playbook for directory forms** (`skills/directory-submit.md`, in every submission's prompt, any agent): the patterns
+  real forms are built from (embedded forms, rich-text editors, hidden uploads, checkboxes under labels, pop-ups,
+  styled dropdowns, multi-step forms, Submit waiting for a choice, validation errors) and their fixes; never leave a
+  form after typing into it; don't repeat a failure; try three ways before "failed", listed in `tried` (shown in the
+  directory's notes with the blocker first).
+- Directory submissions get the logo as a square 500×500 JPG and PNG on white too (`logoFormats`, drawn by headless
+  Chrome next to the kit's logo, made again when it changes): ToolPilot's form takes only a 500×500 JPG, and the kit's
+  logo was WebP.
+- Live check: a change with no words a visitor reads (a directory badge: a link and an image) is checked by its new
+  link and image addresses (`wantsOf` in `lib/publish.ts`), so it becomes "Live and checked" instead of "couldn’t check".
+
+### Was 1.6.0 on Harsh's branch (2026-12-05)
+
+Backlinks finish what they start: every directory ends submitted and checked, skipped with the reason, or waiting on
+the owner with a task that says exactly what Flash needs. Migration `seo_backlink_attempts` (tries per directory, the
+owner's note for the next try).
+
+- **Details Flash doesn't have**: a new `needs_info` outcome. Flash fills what the kit and the website say, never
+  invents facts, and asks for a required field it can't fill truthfully in a "<directory> asks for …" task (one
+  question at a time). Answers are saved in the kit (`materials.answers`, shown in Backlinks → Settings & kit with
+  Forget) and used on every later directory; the directory is submitted again once nothing is missing.
+- **Logins**: the submission uses the full browser (`fullBrowser`) when Chrome is connected. Flash may use "Continue with
+  Google" with the submission email's Google account and read sign-in codes in Gmail; it never types a password. A wall
+  it can't pass becomes "Sign in to <directory> for Flash"; the owner's words on Retry go to the next try.
+- **Paid**: with paid directories off, a paid-only directory is skipped with its price on the row (no card), and a free
+  queue vs paid fast-track takes the free tier. With them on, the card / choice task as before.
+- **Badges**: the draft pulls the site from GitHub first (`freshenSite` in `lib/publish.ts`), adds the badge next to
+  the site's other badges, can read the directory's badge page for the real image, and must match the file exactly
+  once. No fitting edit, or no site folder: a task with the snippet instead of a silent failure. A badge edit that
+  can't be published (the file changed) is redrafted from the file as it is now, twice, then becomes a task (it used
+  to say "Flash will redraft it" and never did). A redraft gets a new item id (a decided item can't be updated).
+  Once the badge is live the next submission is told so, and doesn't stop at "badge" again.
+- **Anything else**: a try that fails or gets stopped is tried again after 3 hours; after 2 tries, "Help Flash finish
+  <directory>" with what went wrong, and Try again (with the owner's words), I listed it myself, or Skip. Directories
+  left "submitting" by a run that died are recovered by the heartbeat. A directory is claimed before Chrome opens it,
+  so two runs never submit the same one.
+- **Verify**: new `backlink_find` step looks every 3 days for the listing page of submissions with no listing URL
+  (most directories review first); found and linking to the site → live; still not out after 45 days → a help task.
+- **Discards with words**: a discarded paid directory or batch is skipped right away (it used to stay "needs approval"
+  because only discards without words reached `feedback`). A badge edit gets follow-up actions `BADGE_REDO` and
+  `SKIP_DIRECTORY` (asking for edits on a badge used to do nothing); discarding one without words skips the directory.
+
+### Was 1.5.1 on Harsh's branch (2026-12-04)
+
+- Add a live Backlinks task on **SEO & AEO → Game plan** (`backlinks:daily`) and a daily routine in **Schedules** once Backlinks onboarding finishes.
+- Start directory matching (`backlink_qualify`) immediately when Backlinks onboarding completes (instead of waiting for the next heartbeat/quiet-hours window), and automatically generate today's batch approval right after matching finishes.
+- Support **Ask Flash** / edit follow-ups on `backlink_batch` items (`SWAP_BATCH` in `seoFollowUp`) so swapping, removing, or adding custom directories updates the batch and restores it to **Ready for you**.
+
+### Was 1.5.0 on Harsh's branch (2026-12-04)
+
+The owner's rule for a new site: research first, every step of it, none skipped; then the first report; only that
+report makes the Game plan. Every business from before (Pillar) keeps the old flow (`seo_sites.first_pass = 'legacy'`).
+
+- **Every research step is required, in order** (`lib/first-pass.ts → REPORT_PASS`): site audit → Search Console
+  (`gsc_read`) → seed searches and autocomplete (`research_seeds`) → Keyword Planner's related searches and monthly
+  searches (`kw_planner`) → Google's results and "People also ask" (`serp_read`) → targets and buyer questions
+  (`research`) → buyer questions → AI answers check, ranking watch → competitor study, Google indexing → **the first
+  report**. A step that can't do its part fails with the reason (no "goes on without it"), is tried again each morning,
+  becomes a Flash task after 3 failed days, and everything after it waits, for as long as it takes.
+- **Flash tries first.** `gsc_read` looks for the Search Console property in Chrome when it isn't connected;
+  `kw_planner` runs the Keyword Planner connection itself when it isn't connected; `serp_read` starts debug Chrome when
+  no key is connected.
+- **Research split into its own steps** (`lib/research.ts`): each part saves what it read on the site
+  (`seo_sites.research_work`) for the next. A legacy site still does every part in one `research` run, as before.
+- **Tasks are written, not worked, until the first report.** `store.addTasks()` keeps every task a step finds as
+  `noted` (with `found_by`), never scheduled or worked. The owner's own follow-ups are never held.
+- **The first report** (`lib/first-report.ts`, skill `first-report.md`): reads all the data and every noted task, writes
+  the report (Research → "The first report"), keeps, merges or drops each noted task, adds what the data shows that
+  nobody noted, and puts them on the Game plan in its order (`scheduleTasks({ byPosition })`).
+- **The Game plan before the report** shows the first pass: each step, its status (done, running, trying again
+  tomorrow, needs you, waiting for the step before it) and how many improvements are noted.
+- **Monthly research for a new site** runs the same required steps in order (Search Console → seeds → Keyword Planner →
+  Google → choosing), from the first Tuesday of the month; a failed step is tried again the next day.
+- **Every target that isn't moving gets a task, always** (the owner's rule; `lib/trend.ts`, `lib/stuck.ts`). For each
+  target search with a page, plain code compares the last 28 days with the 28 before (Search Console impressions and
+  average place; Flash's Google ranking watch when there are under 50 impressions). Average place in the **top 5: the
+  page is left as it is**, even with flat impressions (a broken page may still be fixed, a bad change undone; it's
+  looked at again if it leaves the top 5 or its impressions fall 30%). **Below the top 5: climbing** (place better by
+  1, or impressions up 10%) is left to climb; **neither moved: a task is required**, in every weekly review and in the
+  first report. Claude decides what to change (intent, the competitor brief, our guides, links into the page,
+  structure, AI answers) and names the lever; Flash writes the task itself if Claude didn't. Levers tried before, and
+  their day-30 results, are passed in so the next month tries another. One change per page per month still holds.
+- Top-5 pages are held like a page in its month (`holds()` in `lib/changes.ts`), so no task changes them; new tasks
+  from the review and the first report lose those pages.
+- The review now gets each target page's own audit findings (links into it, structure, schema, depth) and whether
+  it's moving. Skill `review.md`: top 5 is left as it is; "a quiet week" no longer covers a target that isn't moving.
+- Search Console's 3-month export is kept per search and page (`seo_gsc_top` kinds `query90`, `page90`, migration
+  `seo_gsc_quarter`), so the first check has a month before to compare with.
+- **The site's stage decides the month's mix** (the owner's rule of 2026-12-05, `lib/stage.ts`, every site). Plain
+  code reads it each time research runs: **Starting** (under 15 pages, or under 1,000 Search Console impressions in 28
+  days): new pages are the work, **10 a month**, specific winnable searches, core pages then depth on one topic; up to
+  10 new targets a month, 40 active. **Growing** (in between): **6 new pages**, 8 new targets, 40 active.
+  **Established** (50+ pages and 5,000+ impressions): **6 new pages**, 8 new targets, 50 active; improving what exists
+  comes first (merging pages that compete, refreshing ones losing impressions). New targets a month are never fewer than
+  new pages (each new page is for one search), and never past the active cap (retiring makes room). Research and the
+  first report say the stage and why. (The note in migration `seo_new_pages_auto` gives the first numbers; these replace them.)
+- **A new page only when no existing page fits.** Research sees the site's pages and names the one a search belongs to;
+  otherwise the search is worked into it. Each new target says where it came from (Search Console, Keyword Planner,
+  People also ask, competitors, autocomplete).
+- **New pages a month: Auto** (migration `seo_new_pages_auto`: the column may be empty, empty by default). Auto uses the
+  stage's number; a number the owner picks in Setup → Website wins. Existing sites keep their number (Pillar: 6).
+- **What kind of page to build comes from the search results, not a rule** (the owner's call of 2026-12-05). No quota of
+  landing pages, comparisons or guides: each new page is the kind Google already ranks for its search. A "Write a new
+  page" task now **waits for its competitor brief** (`lib/work.ts → briefWait`): Flash queues the competitor study for
+  that one search (or Ranking watch first, when Google hasn't been read for it) and looks again in a few hours. The
+  wait is checked in `plan()` (`newPageWaits`), plain code, so it never uses one of the day's agent runs. After
+  14 days without a brief it writes the page from research's own read of Google and its own search, and says so.
+  The task shows what it's building ("Building a comparison page: the kind that wins …"); research's report shows the
+  kind Google ranks for each new-page target, or that the competitor study will decide. Skills `new-pages.md`,
+  `research.md`, `first-report.md` and the Starting advice no longer name page types to build first.
+- **A new page is followed once it's live.** When Flash publishes it, its target search points to the page instead of
+  "new" (`recordChanges`), so the stuck check, the competitor study, Ranking watch and internal links follow it.
+- **Ranking watch reads at most 25 searches a week in debug Chrome** (`CHROME_READS`, `readOrder` in `lib/ranks.ts`):
+  never read or unread for 2 weeks first, then new pages, targets not moving, places 4–15, then the longest unread. The
+  rest are read next week. A paid source (DataForSEO, treg) still reads every target every week.
+- **The competitor study does 10 searches a week** (was 5; time limit 45 minutes), targets not moving and new pages
+  first, so with 40–50 targets each brief stays under about a month old.
+- **Internal links are their own track** (the owner's call of 2026-12-05, `lib/links.ts`). The crawl records every link
+  between our pages with its words and whether it sits in the page's own text or only the menu/footer; each audit saves
+  that as the link map (`seo_links`, migration `seo_links`, rebuilt each audit). Only links in other pages' text count:
+  "Pages you want to rank are well linked" now says how many are in text and how many only in the menu. Instead of
+  per-page audit tasks, **one Internal links task a week** works the pages that need links most: new pages and targets
+  not moving first (they want 5), then target pages under 3, then pages nothing links to; up to 6 a run. Flash adds one
+  link inside the text of 2–3 related pages each, in varied words people search. Its own rules: a link added doesn't
+  count as the page's change for the month and isn't blocked by the page linked to or by top-5 protection; only a draft
+  already waiting holds a page; at most 3 new links a page a week; every word stays (`onlyAddsLinks`), never in a menu,
+  footer or shared template. A target not moving whose lever is "links" is worked the same way, on other pages.
+  Test: `test/seo-links.test.ts` (2), no database.
+- **Signed out of Google: Flash says so at once.** When a Chrome step (Search Console, Keyword Planner, the indexing
+  report) fails because Google wants a sign-in, a Flash task "Sign in to Google in FlashForward’s Chrome" appears right
+  away with Try again (not only after 3 failed days), and closes itself once a step works again (`googleSignIn` in plan).
+- **Follow-ups and the new rules.** A comment can't start a task that's still noted for a new site's first report: what
+  the owner said is kept with it for later. When the owner drops or discards a stuck target's task, that target isn't
+  required again for 28 days, so Flash doesn't come back with another lever every week after a no.
+- **New pages get 60 days** before the stuck check judges them (`NEW_PAGE_GRACE_DAYS`, from `seo_page_changes.new_page`):
+  a new page often needs 2–3 months to rank. A top-5 new page is still left as it is; an unindexed one is still fixed.
+- Migration `seo_first_report` (adds columns and the `noted` status; every existing business set to `legacy`, nothing
+  removed). Tests: `test/seo-first-pass.test.ts` (15), `test/seo-trend.test.ts` (11) and `test/seo-stage.test.ts` (5),
+  no database.
+
+### Was 1.4.0 on Harsh's branch (2026-12-04)
+
+The first pass works like Harsh's chain again (research → questions → AI check, ranking watch → competitor study,
+review after both), without `runs.depends_on`: the order is a list in the module, and the loop stays as it is.
+
+- **`lib/first-pass.ts`**: the steps after the first research, each with the steps it comes after. `plan()` walks the
+  list and queues a step through `firstRun()` only once all of them have finished.
+- **Nothing is skipped.** The AI check no longer waits for buyer questions and a connected source before it's even
+  queued, and the review no longer goes ahead without it; the ranking watch no longer waits for targets. A step that
+  can't do its work fails with the reason, is tried again each morning and becomes a Flash task after 3 failed days,
+  and the steps after it wait.
+- **Back in the first pass:** buyer questions (`questions`, only when research wrote none) before the AI check, and
+  the first indexing check (`index_watch`).
+- Test: `test/seo-first-pass.test.ts` (the order, no database).
+
+### Was 1.3.0 on Harsh's branch (2026-12-04)
+
+The owner's order for research: Search Console first, then keyword research with real numbers, then targets and buyer
+questions chosen from both.
+
+- **Search Console first.** When Search Console is connected and its numbers are older than 7 days (or missing), it's
+  read before keyword research starts (`plan()`). A read that fails that day doesn't hold research back.
+- **Keyword Planner inside research.** With no DataForSEO or treg key, research reads monthly searches for up to 80
+  searches in Keyword Planner in Chrome (the seeds, then the Search Console searches, then question-style and other
+  autocomplete wording) before choosing targets. No more "not checked" for every target; the Keywords tab's button
+  stays for reading more. The read is `readPlanner()` in `module.ts`, shared with the `planner_volumes` step.
+- **Buyer questions from the data.** Research lists the real searches phrased as questions or with a buyer's comparing
+  words (Search Console, autocomplete, with monthly searches and impressions), and each buyer question names the search
+  it comes from. Kept in `seo_questions.source` (migration `seo_question_source`) and shown under each question on the
+  Keywords tab ("From “…” · 1,300 searches a month · 40 Search Console impressions").
+- **Keyword Planner's related searches.** Research also runs "Discover new keywords" in Keyword Planner from the 10
+  main seeds (offer, price and comparison first): Google's own related searches, each with its monthly searches. The
+  100 biggest new ones join the candidates; the volumes read then covers only what's still missing. `readPlanner()`
+  has an `ideas` mode for it. Research's time limit is 50 minutes (was 40).
+- **Google's "People also ask".** Reading Google's results (debug Chrome, or DataForSEO / treg) now keeps the
+  "People also ask" questions (`SerpResult.paa`, `lib/engines.ts`). Research lists them next to the question-style
+  searches for the buyer questions; a question built from one shows "Google's “People also ask” under “…”" with that
+  search's numbers. The research report lists them per search.
+- Skill `research.md`: buyer questions are built from the research data; another wording of a search (bengali /
+  bangla) belongs to the page that already covers it, never to a new page.
+
+### Was 1.2.0 on Harsh's branch (2026-12-04)
+
+Needs app 1.2.0 (`src/browser.ts`).
+
+- **Game plan tasks get what they need themselves first.** A task gets the full browser (`fullBrowser`: Search
+  Console, Keyword Planner and whatever else the owner is logged in to in the agent's Chrome) plus web search, writes a
+  plan first (what it needs, where it gets each piece, whether it can finish well itself), and asks the owner only for
+  what it truly can't get. SEO adds how to use Search Console (URL Inspection, the URL list behind each indexing reason,
+  Performance) and Keyword Planner. Time limit 30 minutes (was 20).
+- **A question to the owner says what Flash tried** (`ask.tried`, shown on the "Flash asks you" card), and the prompt
+  no longer lets Flash ask the owner for data it can read itself.
+- **Search Console export may type** in Search Console's own search boxes (property picker, top search) to reach the
+  property's report. Filters, date ranges and settings stay untouched.
+- Keyword Planner's profile helpers moved to `lib/planner.ts` (`plannerProfile`, `rememberedPlanner`).
+
+## 1.0.0 (2026-12-04)
+
+The first open-source release, for FlashForward `1.0.0`.
+
+- **Setup & Google integration:** Connect website (folder or GitHub, sitemap mapping), Google Search Console (service
+  account key, FlashForward Chrome export, or ZIP upload), and Google Ads Keyword Planner (dedicated or extension Chrome
+  with account verification).
+- **The first pass & schedules:** First audit, keyword research, ranking watch, competitor study, AI answer check, and
+  review run in sequence via `firstRun()` without waiting for weekly schedules, then transition to weekly/monthly runs.
+- **SEO & AEO checks and execution:** Weekly 34-check crawl audit, target searches & buyer questions, AI answer scoring
+  (Google AI Overview, AI Mode, ChatGPT), Search Console nightly sync, Google indexing watch, E-E-A-T trust review, and
+  Game plan tasks with page-edit approvals, publishing (live or PR), deploy verification, and undo.
+- **Backlinks (directory listings):** Directory catalog, fit qualification, keyword-optimized submission kit, daily
+  approval batches, Chrome submissions, badge fixes, and live listing checks.
+- **Dashboard:** Overview, Analytics, Pages, Keywords, Game plan, Backlinks, and Setup tabs with empty states before a
+  site is connected.

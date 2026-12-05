@@ -1,0 +1,53 @@
+{
+  "name": "flashforward-platform",
+  "version": "1.1.0",
+  "license": "AGPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/flashforwardhq/flashforward.git"
+  },
+  "homepage": "https://github.com/flashforwardhq/flashforward",
+  "bugs": {
+    "url": "https://github.com/flashforwardhq/flashforward/issues"
+  },
+  "private": true,
+  "description": "FlashForward: marketing tools for your business, run locally by your own Claude Code or Codex.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning scripts/build.ts --if-changed && node --disable-warning=ExperimentalWarning src/server.ts",
+    "dev": "node --disable-warning=ExperimentalWarning --watch-path=src src/server.ts & NEXT_TELEMETRY_DISABLED=1 next dev frontend --port 4391",
+    "build": "node --disable-warning=ExperimentalWarning scripts/build.ts",
+    "ff": "node --disable-warning=ExperimentalWarning src/cli.ts",
+    "migration": "node-pg-migrate create --migrations-dir migrations --migration-file-language sql",
+    "check": "tsc --noEmit && tsc --noEmit -p frontend",
+    "test": "node --disable-warning=ExperimentalWarning --test --test-concurrency=1 'test/**/*.test.ts'",
+    "versions": "node --disable-warning=ExperimentalWarning scripts/versions.ts",
+    "browser-check": "node --disable-warning=ExperimentalWarning scripts/browser-check.ts",
+    "guard": "node --disable-warning=ExperimentalWarning scripts/loop-guard.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "5.3.0",
+    "@fontsource/instrument-serif": "5.3.0",
+    "@fontsource/jetbrains-mono": "5.3.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "embedded-postgres": "18.6.0-beta.19",
+    "next": "16.4.6",
+    "node-pg-migrate": "9.0.0",
+    "pg": "8.23.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "@types/pg": "8.23.1",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "typescript": "6.0.3"
+  },
+  "overrides": {
+    "glob": "14.0.4"
+  }
+}

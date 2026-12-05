@@ -1,0 +1,187 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { icon } from '../icons.ts';
+import * as api from '../api.ts';
+import { MODULES, type Helpers, type Flow, type FlowCtx } from '../modules/index.ts';
+import { ACT } from './actions.ts';
+import { connectOpen, connectStep, connsFrom } from './connect.ts';
+import { ask, push } from './flash.ts';
+import { profOpen, profStep } from './profile.ts';
+import { rivalsOpen, rivalsStep } from './rivals.ts';
+import { go } from './routing.ts';
+import { runCard } from './runs.ts';
+import { loadDoc, md } from './social.ts';
+import { S, chat, conn, newChat, openChat, openTasks, render, toast } from './store.ts';
+import type { Msg } from './store.ts';
+import { clock, esc } from './util.ts';
+// ---------------------------------------------------------------- tasks done together in a Flash chat
+export function startTask(id: string) {
+  const t = S.tasks.find((x: any) => x.id === id);
+  if (!t) return;
+  if (t.chat && S.chats.some((c: any) => c.id === t.chat)) { openChat(t.chat); location.replace(`#/flash/${t.chat}`); return; }
+  const c = newChat(t.title, [{ from: 'flash', time: clock(), card: { type: 'task', id } }]);
+  t.chat = c.id; if (t.status === 'open') t.status = 'doing';
+  location.replace(`#/flash/${c.id}`);
+  taskOpen(t);
+}
+export function taskOpen(t: any) {
+  if (t.flow === 'profile') { profOpen(); return; }
+  if (t.flow === 'competitors') { rivalsOpen(t); return; }
+  if (t.flow === 'connect') { connectOpen(t); return; }
+  if (t.flow === 'retry_step') { retryOpen(t); return; }
+  const f = flowOf(t);
+  if (f) { f.flow.open(t, f.ctx); return; }
+  push({ from: 'flash', time: clock(), text: `**${esc(t.title)}**${t.sub ? `\n\n${esc(t.sub)}` : ''}\n\nTell me when it’s done, or ask me about it.`, chips: ['It’s done'] });
+}
+export function doneTask(t: any, note: string, text: string, card?: any) {
+  t.status = 'done'; t.note = note; t.at = clock();
+  const next = openTasks()[0];
+  push({ from: 'did', text: `Done · ${t.title}` });
+  push({ from: 'flash', time: clock(), text: `${text}${next ? `\n\n${openTasks().length} more to do together. Next: **${next.title}**.` : ''}`, card, chips: next ? ['Next task', 'Back to Ready for you'] : [] });
+}
+export function taskStep(t: any, raw: string) {
+  const x = raw.toLowerCase();
+  if (t.flow === 'profile') { profStep(t, raw); return; }
+  if (t.flow === 'competitors') { rivalsStep(t, raw); return; }
+  if (t.flow === 'connect') { connectStep(t, raw); return; }
+  if (t.flow === 'retry_step') { retryStep(t, raw); return; }
+  const f = flowOf(t);
+  if (f) { if (!f.flow.say?.(t, raw, f.ctx)) void ask(chat()); return; }
+  if (/^it.s done|^done/.test(x)) { doneTask(t, 'Done.', 'Thanks. Marked as done.'); return; }
+  void ask(chat());
+}
+
+// "<step> keeps failing" (src/first-run.ts): a first-time step failed on 3 days, so the loop stopped trying and asks.
+function retryOpen(t: any) {
+  push({ from: 'flash', time: clock(), text: `**${esc(t.title)}**\n\n${esc(t.sub ?? '')}\n\nI’ve stopped trying by myself. Fix what the error points at if you can (or ask me about it), then try again.`, chips: ['Try again now', 'Not now'] });
+}
+function retryStep(t: any, raw: string) {
+  const x = raw.toLowerCase();
+  if (/^try again/.test(x)) {
+    api.runStep(t.tool, t.step, (t.input as Record<string, unknown>) ?? {}).then(({ run }) => {
+      doneTask(t, 'Tried again', 'Started it again; you can follow it in Activity. If it fails again, this task comes back with the new reason.', run ? { type: 'run', run, title: 'Trying again' } : undefined);
+      if (run) watchRun(run);
+      render();
+    }).catch((e) => { push({ from: 'flash', time: clock(), text: `I couldn’t start it: ${esc(e.message)}` }); render(); });
+    return;
+  }
+  if (/^not now/.test(x)) { push({ from: 'flash', time: clock(), text: 'OK. It waits here until you try again.' }); return; }
+  void ask(chat());
+}
+
+// ---------------------------------------------------------------- watching Flash's work on the server
+// Reading your website and finding competitors run on the server (heartbeat runs). The dashboard watches a
+// run with one small request a second while it works; after a reload it simply starts watching again.
+export const LIVE = ['queued', 'running'];
+export const watchers = new Map<number, ((r: any) => void)[]>();
+export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+export const runLive = (id: number) => LIVE.includes(S.runs[id]?.status);
+export function watchRun(id: number, then?: (r: any) => void) {
+  if (!id) return;
+  const list = watchers.get(id);
+  if (list) { if (then) list.push(then); return; }
+  watchers.set(id, then ? [then] : []);
+  const bid = api.businessId();
+  void (async () => {
+    for (let fails = 0; fails < 30;) {
+      if (bid !== api.businessId()) break;
+      try {
+        const r = await api.run(id);
+        fails = 0;
+        if (bid !== api.businessId()) break;
+        S.runs[id] = r;
+        if (!LIVE.includes(r.status)) {
+          const fns = watchers.get(id) ?? [];
+          watchers.delete(id);
+          for (const fn of fns) fn(r);
+          render();
+          return;
+        }
+        soon();
+      } catch { fails++; }
+      await sleep(1000);
+    }
+    watchers.delete(id);
+  })();
+}
+
+// Re-render at most once a frame while a run streams in; follow the chat if you're at the bottom.
+export let soonPending = false;
+export function soon() {
+  if (soonPending) return;
+  soonPending = true;
+  requestAnimationFrame(() => {
+    soonPending = false;
+    const el = document.querySelector('.msgs');
+    if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 160) S.fl.stick = true;
+    render();
+  });
+}
+
+/** Add messages to a task's chat, even when you're looking at another page. */
+export function tpush(t: any, ...msgs: Msg[]) {
+  const c = S.chats.find((x: any) => x.id === t?.chat);
+  if (!c) return;
+  c.msgs.push(...msgs);
+  c.updated_at = new Date().toISOString();
+  if (c.msgs === S.fl.msgs) S.fl.stick = true;
+}
+
+/** Reload what the server changed (Your business, new Flash tasks, competitors), keeping the rest as it is. */
+export async function refresh() {
+  try {
+    const st = await api.loadState();
+    if (st.business.id !== S.business?.id) return;
+    S.business = st.business; S.biz = st.biz; S.rivals = st.rivals; S.activity = st.activity;
+    S.ready = st.ready; S.approved = st.approved; S.discarded = st.discarded;
+    S.ideas = st.ideas ?? []; S.docs = st.docs ?? []; S.rivalPosts = st.rivalPosts ?? []; S.followups = st.followups ?? []; S.connDefs = st.connDefs ?? S.connDefs; S.mods = st.mods ?? {}; S.version = st.version ?? ''; S.modules = st.modules ?? [];
+    S.conns = connsFrom(st);
+    mergeTasks(st.tasks);
+    api.rebase(S);
+  } catch { /* the next poll catches up */ }
+}
+
+/**
+ * Take the server's tasks: new ones are added, ones the server finished (a connector got connected) are done here too,
+ * and ones the server no longer has are dropped (every task comes from the server; a tab left open across a database
+ * change kept tasks whose saves then failed with 404).
+ */
+export function mergeTasks(list: any[]) {
+  const ids = new Set(list.map((t) => t.id));
+  S.tasks = S.tasks.filter((x: any) => ids.has(x.id));
+  for (const t of list) {
+    const mine = S.tasks.find((x: any) => x.id === t.id);
+    if (!mine) S.tasks.push({ chat: '', at: '', ...t });
+    else if (t.status === 'done' && mine.status !== 'done') { mine.status = 'done'; mine.note = t.note; }
+    else if (t.status !== 'done' && mine.status === 'done' && t.flow === 'seo_setup') mine.status = t.status; // something was disconnected: the task is open again
+  }
+}
+
+/** Where a Flash task is (phase, questions…) is saved on the task, so a reload continues from there. */
+export const saveTask = (t: any, patch: Record<string, unknown>) => { Object.assign(t, patch); api.patchTask(t.id, patch); };
+
+// ---------------------------------------------------------------- modules' own Flash tasks and chat cards
+/** What a module's view, task chats and cards can use. */
+export function helpers(): Helpers {
+  return {
+    esc, icon, runCard, toast, render, refresh, watchRun, go, saveTask, md, conn,
+    runStep: api.runStep, call: api.toolCall,
+    act: (name, arg = '') => ACT[name]?.(arg, document.body),
+    doc: (id) => { if (!S.docCache[id]) void loadDoc(id); return S.docCache[id]; },
+    askFlash: (title, text) => { newChat(title, [{ from: 'flash', time: clock(), text }]); S.dock = true; render(); (document.getElementById('dock-in') as HTMLInputElement | null)?.focus(); },
+    tell: (t, text, card, chips) => { tpush(t, { from: 'flash', time: clock(), text, card, chips }); render(); },
+    did: (t, text) => { tpush(t, { from: 'did', text }); render(); },
+    finish: (t, note, text) => {
+      if (t.chat && t.chat === S.chatId) doneTask(t, note, text);
+      else { t.status = 'done'; t.note = note; tpush(t, { from: 'did', text: `Done · ${t.title}` }, { from: 'flash', time: clock(), text }); }
+      render();
+    },
+  };
+}
+/** The module that runs this task's chat, if one does (by the task's flow). */
+export function flowOf(t: any): { flow: Flow; ctx: FlowCtx } | null {
+  for (const [id, m] of Object.entries(MODULES)) {
+    const flow = m.flows?.[t?.flow];
+    if (flow) return { flow, ctx: { S, data: S.mods[id], h: helpers() } };
+  }
+  return null;
+}

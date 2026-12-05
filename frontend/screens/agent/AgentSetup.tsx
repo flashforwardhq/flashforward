@@ -1,0 +1,279 @@
+'use client';
+// The agent CLI and its Chrome (#/agent, Settings → Agent and Chrome, and the first start before any business).
+// One choice for every business: Claude Code, Codex or Antigravity (src/agents.ts). Connecting checks the CLI answers
+// on the owner's own login; then Chrome: Claude Code uses Claude in Chrome, Codex and Antigravity a Chrome window of
+// FlashForward's own (src/chrome.ts). The check proves Flash can open a page, type and click (src/agent-setup.ts).
+// Its own state and API calls, like Settings → The loop.
+import { useCallback, useEffect, useState } from 'react';
+import * as api from '../../lib/api.ts';
+import { Icon } from '../../components/icons.tsx';
+import type { Shell } from '../../lib/use-shell.ts';
+
+type Busy = '' | 'connect' | 'check' | 'skip' | 'open' | 'model';
+const CUSTOM = '__custom__';
+
+/** The saved agent and the choices, loaded once; `set` after each change the server confirms. */
+export function useAgent() {
+  const [state, set] = useState<api.AgentState | null>(null);
+  const [error, setError] = useState('');
+  const load = useCallback(async () => {
+    try { set(await api.agents()); setError(''); } catch (e: any) { setError(e.message); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  return { state, set, error, load };
+}
+export type Agent = ReturnType<typeof useAgent>;
+
+/** Whether the first start still needs the agent step (no agent, or Chrome neither checked nor put off). */
+export const needsSetup = (s: api.AgentState | null) => !s?.agent || s.agent.browser === 'pending';
+
+const activeModelOf = (choice: api.AgentChoice, saved?: api.AgentSetup | null) =>
+  saved && saved.id === choice.id ? (saved.model ?? choice.defaultModel) : choice.defaultModel;
+
+const modelLabelOf = (choice: api.AgentChoice, model: string) =>
+  choice.models.find((m) => m.id === model)?.name || model || 'CLI default';
+
+function ModelField({ choice, value, disabled, onPick, onSave, busy }: {
+  choice: api.AgentChoice; value: string; disabled?: boolean;
+  onPick?: (next: string) => void; onSave?: (next: string) => Promise<void>; busy?: boolean;
+}) {
+  const isPreset = choice.models.some((m) => m.id === value);
+  const [customOpen, setCustomOpen] = useState(!isPreset);
+  const [draft, setDraft] = useState(isPreset ? '' : value);
+  // Only re-sync from `value` when switching agents or after an external/saved update (never mid-typing in `onPick` mode).
+  useEffect(() => {
+    const preset = choice.models.some((m) => m.id === value);
+    setCustomOpen(!preset);
+    if (!preset) setDraft(value);
+  }, [choice.id, onSave ? value : choice.id]);
+
+  const selectVal = customOpen ? CUSTOM : value;
+  const current = choice.models.find((m) => m.id === value);
+  const id = `agent-model-${choice.id}`;
+
+  return (
+    <div className="agent-model">
+      <div className="row agent-model-row">
+        <label htmlFor={id}>Model</label>
+        <select
+          id={id}
+          className="in"
+          value={selectVal}
+          disabled={disabled || busy}
+          onChange={(e) => {
+            const v = e.target.value;
+            if (v === CUSTOM) {
+              const nextDraft = isPreset ? '' : value;
+              setCustomOpen(true);
+              setDraft(nextDraft);
+              onPick?.(nextDraft);
+              return;
+            }
+            setCustomOpen(false);
+            if (onSave) void onSave(v);
+            else onPick?.(v);
+          }}
+        >
+          {choice.models.map((m) => (
+            <option key={m.id || '__default__'} value={m.id}>
+              {m.id ? `${m.name} (${m.id})` : m.name}
+            </option>
+          ))}
+          <option value={CUSTOM}>Custom model…</option>
+        </select>
+      </div>
+      {customOpen ? (
+        <div className="row agent-model-custom">
+          <input
+            className="in"
+            type="text"
+            value={draft}
+            disabled={disabled || busy}
+            placeholder={choice.defaultModel || 'Enter model ID'}
+            aria-label={`Custom ${choice.name} model`}
+            onChange={(e) => {
+              const v = e.target.value;
+              setDraft(v);
+              onPick?.(v);
+            }}
+          />
+          {onSave ? (
+            <button
+              className="btn sm primary"
+              type="button"
+              disabled={disabled || busy || !draft.trim() || draft.trim() === value}
+              onClick={() => void onSave(draft.trim())}
+            >
+              {busy ? 'Saving…' : 'Save'}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      <p className="muted sm-t">
+        {customOpen
+          ? `Enter any model ID supported by ${choice.name}.`
+          : current?.desc || `Active model: ${value || 'CLI default'}.`}
+      </p>
+    </div>
+  );
+}
+
+/** Choose and connect the agent, then Chrome. `onDone` after Chrome is checked or put off. */
+export function AgentSetup({ agent, onDone, editing: startEditing = false }: { agent: Agent; onDone?: () => void; editing?: boolean }) {
+  const s = agent.state;
+  const [editing, setEditing] = useState(startEditing);
+  const [choice, setChoice] = useState<string>('');
+  const [model, setModel] = useState<string>('');
+  const [busy, setBusy] = useState<Busy>('');
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (!s || choice) return;
+    const initId = s.agent?.id ?? 'claude';
+    const initChoice = s.choices.find((c) => c.id === initId);
+    setChoice(initId);
+    if (initChoice) setModel(activeModelOf(initChoice, s.agent));
+  }, [s, choice]);
+
+  if (!s) return <section className="card"><p className="muted sm-t">{agent.error ? `Couldn’t load: ${agent.error}` : 'Loading…'}</p></section>;
+  const saved = s.agent;
+  const choosing = !saved || editing;
+  const picked = s.choices.find((c) => c.id === choice);
+  const selected = s.choices.find((c) => c.id === saved?.id);
+  const reconnecting = !!saved && picked?.id === saved.id;
+  const chromeName = s.chromeProfile?.name || 'FlashForward';
+
+  const pickAgent = (c: api.AgentChoice) => {
+    setChoice(c.id);
+    setModel(activeModelOf(c, saved));
+    setError('');
+  };
+
+  const act = async (what: Busy, nextModel?: string) => {
+    if (busy) return;
+    setBusy(what); setError('');
+    try {
+      const next = what === 'connect'
+        ? await api.connectAgent(picked!.id, model)
+        : what === 'model'
+          ? await api.setAgentModel(nextModel ?? '', saved!.revision)
+          : await api.configureChrome(what as 'check' | 'skip' | 'open', saved!.revision);
+      agent.set(next);
+      if (what === 'connect') setEditing(false);
+      if (what === 'check' || what === 'skip') onDone?.();
+    } catch (e: any) {
+      setError(e.message);
+      await agent.load();
+    } finally { setBusy(''); }
+  };
+  const err = error ? <p className="add-err" role="alert">{error}</p> : null;
+
+  const chooser = (
+    <>
+      <div className="agent-options" role="group" aria-label="Agent CLI">
+        {s.choices.map((c) => (
+          <button key={c.id} className="agent-option" type="button" aria-pressed={c.id === choice} disabled={!!busy} onClick={() => pickAgent(c)}>
+            <b>{c.name}</b><code>{c.id}</code><span>{c.installed ? 'Installed' : 'Install needed'}</span>
+          </button>
+        ))}
+      </div>
+      {picked ? <>
+        <ModelField choice={picked} value={model} disabled={!!busy} onPick={setModel} />
+        <p className="sm-t">{reconnecting ? 'After switching accounts, reconnect to check the CLI’s current sign-in.' : <>To sign in, run <code>{picked.login}</code> in your terminal.</>}</p>
+        <p className="sm-t"><a href={picked.install} target="_blank" rel="noopener noreferrer">{picked.installed ? 'Installation help' : `Install ${picked.name}`}</a></p>
+      </> : null}
+      {err}
+      <div className="row agent-actions">
+        {saved ? <button className="btn ghost" type="button" disabled={!!busy} onClick={() => { setEditing(false); pickAgent(selected!); }}>Back</button> : null}
+        <button className="btn primary" type="button" disabled={!picked || !!busy} onClick={() => void act('connect')}>
+          {busy === 'connect' ? 'Checking the CLI…' : reconnecting ? 'Reconnect agent' : 'Connect agent'}
+        </button>
+      </div>
+    </>
+  );
+
+  const browser = (
+    <div className="agent-browser">
+      {saved && selected ? (
+        <div className="agent-saved-model">
+          <ModelField
+            choice={selected}
+            value={activeModelOf(selected, saved)}
+            disabled={!!busy}
+            busy={busy === 'model'}
+            onSave={(m) => act('model', m)}
+          />
+        </div>
+      ) : null}
+      {saved?.id === 'claude' ? <>
+        <p className="sm-t">Install Claude in Chrome and sign in with the same account you use in Claude Code. Run <code>claude --chrome</code> in your terminal once and follow the connection prompts.</p>
+        <p className="sm-t"><a href="https://claude.com/chrome" target="_blank" rel="noopener noreferrer">Get Claude in Chrome</a></p>
+      </> : <>
+        <p className="sm-t">Chrome profile <b>{chromeName}</b></p>
+        <p className="sm-t">Sign in to the sites you want Flash to use in this window. Flash reopens the same profile each time.</p>
+        <p className="sm-t"><button className="btn sm" type="button" disabled={!!busy} onClick={() => void act('open')}>{busy === 'open' ? 'Opening Chrome…' : `Open ${chromeName} in Chrome`}</button>{' '}
+          <a href="https://www.google.com/chrome/" target="_blank" rel="noopener noreferrer">Get Google Chrome</a></p>
+      </>}
+      {saved?.browser === 'connected' ? <p className="sm-t" role="status"><Icon name="check" size={13} /> Chrome connected.</p> : null}
+      {err}
+      <div className="row agent-actions">
+        {saved?.browser !== 'connected' ? <button className="btn ghost" type="button" disabled={!!busy} onClick={() => void act('skip')}>{busy === 'skip' ? 'Saving…' : 'Set up later'}</button> : null}
+        <button className="btn primary" type="button" disabled={!!busy} onClick={() => void act('check')}>
+          {busy === 'check' ? 'Checking Chrome…' : saved?.browser === 'connected' ? 'Check again' : 'Check Chrome'}
+        </button>
+      </div>
+      <button className="btn sm ghost" type="button" disabled={!!busy} onClick={() => { setEditing(true); if (selected) pickAgent(selected); }}>Change or reconnect agent</button>
+    </div>
+  );
+
+  return (
+    <div className="page agent-setup">
+      <div className="page-h">
+        <h1>{choosing ? 'Connect your agent CLI' : `Connect Chrome for ${selected?.name ?? ''}`}</h1>
+        <p>{choosing ? 'Choose the CLI and model Flash will use, for every business, to research, draft and answer questions. It runs on your own login.' : 'Check that Flash can open a page, type into a field and click a button. Flash uses Chrome for Search Console, Keyword Planner, Instagram and directory listings.'}</p>
+      </div>
+      <section className="card">{choosing ? chooser : browser}</section>
+    </div>
+  );
+}
+
+/** #/agent: the same, for an open business; back to Settings when Chrome is done. */
+export function AgentPage(_: { shell: Shell }) {
+  const agent = useAgent();
+  return <AgentSetup agent={agent} onDone={() => { location.hash = '#/settings'; }} />;
+}
+
+/** Settings → Agent and Chrome: which agent, its model selector, whether Chrome is connected, and a link to change it. */
+export function AgentCard({ toast }: { toast?: (msg: string, icon?: string) => void }) {
+  const { state, set, error, load } = useAgent();
+  const [busy, setBusy] = useState(false);
+  const [saveErr, setSaveErr] = useState('');
+  const a = state?.agent;
+  const choice = a ? state!.choices.find((c) => c.id === a.id) : state?.choices.find((c) => c.id === 'claude');
+  const activeModel = choice ? activeModelOf(choice, a) : '';
+
+  const saveModel = async (nextModel: string) => {
+    if (!a || !choice || busy) return;
+    setBusy(true); setSaveErr('');
+    try {
+      const next = await api.setAgentModel(nextModel, a.revision);
+      set(next);
+      toast?.(`Model set to ${modelLabelOf(choice, nextModel)}.`, 'check');
+    } catch (e: any) {
+      setSaveErr(e.message);
+      await load();
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <section className="card" id="agent">
+      <div className="sec-h"><h3><Icon name="cpu" size={16} /> Agent and Chrome</h3><a className="btn sm" href="#/agent">Manage</a></div>
+      <p className="sm-t">{!state ? (error ? `Couldn’t load: ${error}` : 'Loading…')
+        : a ? `${choice?.name ?? a.id}${a.version ? ` (${a.version})` : ''} · ${modelLabelOf(choice!, activeModel)} · ${a.browser === 'connected' ? 'Chrome connected' : 'Chrome not connected yet: Flash skips work that needs it'}`
+          : `Claude Code (${choice ? modelLabelOf(choice, choice.defaultModel) : 'claude-opus-5-5'}), until you choose. Choose which agent CLI Flash uses for all your businesses.`}</p>
+      {a && choice ? (
+        <ModelField choice={choice} value={activeModel} busy={busy} onSave={saveModel} />
+      ) : null}
+      {saveErr ? <p className="add-err" role="alert">{saveErr}</p> : null}
+    </section>
+  );
+}

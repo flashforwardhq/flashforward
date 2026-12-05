@@ -1,0 +1,25 @@
+{
+  "name": "Notes-app confession",
+  "desc": "Typed late at night in the phone's Notes app. Raw, personal, unpolished on purpose.",
+  "kind": "post",
+  "group": "posts",
+  "maker": "page",
+  "purposes": [
+    "connect",
+    "entertain",
+    "teach"
+  ],
+  "format": "either",
+  "pictures": "none",
+  "status": "ready",
+  "sample": {
+    "title": "things our regulars always say",
+    "pages": [
+      "1. “just one croissant” (it's never one)\n2. “is it still warm?”\n3. “same as yesterday, please”"
+    ],
+    "ending": {
+      "line": "What's your usual?",
+      "cta": "Tell us below"
+    }
+  }
+}

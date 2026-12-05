@@ -1,0 +1,85 @@
+// The agent CLI choice (src/agents.ts, src/brain.ts): what's saved, what think() refuses before starting anything,
+// and that usage can record an agent that reports no cost.
+import { test, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { startDb, stopDb, reset } from './helpers.ts';
+
+let q: typeof import('../src/db.ts').q;
+
+before(async () => { ({ db: { q } } = await startDb()); });
+after(stopDb);
+beforeEach(reset);
+
+const saveAgent = (value: Record<string, unknown>) =>
+  q(`INSERT INTO settings (key, value) VALUES ('agent_setup', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [JSON.stringify(value)]);
+
+test('no agent chosen: none saved, Claude Code is the default', async () => {
+  const { savedAgent, defaultAgent } = await import('../src/agents.ts');
+  assert.equal(await savedAgent(), null);
+  assert.equal(defaultAgent(), 'claude');
+});
+
+test('the saved agent is read back', async () => {
+  const { savedAgent } = await import('../src/agents.ts');
+  await saveAgent({ id: 'codex', version: 'codex 1.0', browser: 'skipped', revision: 'r1' });
+  assert.deepEqual(await savedAgent(), { id: 'codex', version: 'codex 1.0', browser: 'skipped', revision: 'r1' });
+});
+
+test('a Chrome step without Chrome connected fails at once, pointing at Settings', async () => {
+  const { think } = await import('../src/brain.ts');
+  await saveAgent({ id: 'claude', version: 'x', browser: 'skipped', revision: 'r1' });
+  const r = await think({ prompt: 'read a page', chrome: ['navigate', 'get_page_text'] });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /Settings → Agent and Chrome/);
+});
+
+test('working chats: Ask and Auto need Claude Code; Codex works in Allow everything, sandboxed', async () => {
+  const { think } = await import('../src/brain.ts');
+  await saveAgent({ id: 'codex', version: 'x', browser: 'connected', revision: 'r1' });
+  for (const mode of ['ask', 'auto'] as const) {
+    const r = await think({ prompt: 'fix it', ask: { bid: 1, scope: 'chat:x' }, mode });
+    assert.equal(r.ok, false);
+    assert.match(r.error, /need Claude Code/);
+    assert.match(r.error, /Allow everything/);
+  }
+  await saveAgent({ id: 'agy', version: 'x', browser: 'connected', revision: 'r1' });
+  const a = await think({ prompt: 'fix it', ask: { bid: 1, scope: 'chat:x' }, mode: 'all' });
+  assert.equal(a.ok, false);
+  assert.match(a.error, /need Claude Code or Codex/);
+});
+
+test('usage records an agent call whose cost isn’t reported', async () => {
+  const { recordUse } = await import('../src/usage.ts');
+  await recordUse({ service: 'codex', model: 'gpt', input: 10, output: 5, costKind: 'unreported' });
+  const [r] = await q(`SELECT service, cost_kind FROM usage ORDER BY id DESC LIMIT 1`);
+  assert.deepEqual({ ...r }, { service: 'codex', cost_kind: 'unreported' });
+});
+
+test('Claude defaults to Opus 5.5 and agent choices include model lists', async () => {
+  const { AGENT_MODELS, agentChoices, cleanModel, defaultModelFor, resolvedModel } = await import('../src/agents.ts');
+  assert.equal(defaultModelFor('claude'), 'claude-opus-5-5');
+  assert.equal(resolvedModel('claude', null), 'claude-opus-5-5');
+  assert.equal(resolvedModel('claude', { id: 'claude', model: 'claude-sonnet-5-5' }), 'claude-sonnet-5-5');
+  assert.equal(resolvedModel('codex', { id: 'codex', model: 'gpt-6.2-astra' }), 'gpt-6.2-astra');
+  assert.equal(resolvedModel('agy', { id: 'agy' }), undefined);
+  assert.equal(cleanModel('  claude-opus-5-5  '), 'claude-opus-5-5');
+  assert.equal(cleanModel('   '), '');
+  assert.throws(() => cleanModel('bad model'), /spaces/);
+  const choices = agentChoices();
+  assert.deepEqual(choices.map((c) => c.id), ['agy', 'codex', 'claude']);
+  for (const c of choices) assert.deepEqual(c.models, AGENT_MODELS[c.id]);
+});
+
+test('setAgentModel updates or clears the saved agent model', async () => {
+  const { savedAgent } = await import('../src/agents.ts');
+  const { setAgentModel } = await import('../src/agent-setup.ts');
+  await assert.rejects(() => setAgentModel('claude-sonnet-5-5'), /Connect an agent CLI first/);
+  await saveAgent({ id: 'claude', version: '2.1', browser: 'connected', revision: 'r1' });
+  const updated = await setAgentModel('claude-sonnet-5-5', 'r1');
+  assert.equal(updated.model, 'claude-sonnet-5-5');
+  assert.notEqual(updated.revision, 'r1');
+  assert.equal((await savedAgent())?.model, 'claude-sonnet-5-5');
+  const cleared = await setAgentModel('', updated.revision);
+  assert.equal(cleared.model, undefined);
+  assert.equal((await savedAgent())?.model, undefined);
+});

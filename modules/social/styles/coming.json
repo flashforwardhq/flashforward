@@ -1,0 +1,858 @@
+{
+  "_": "Styles planned but not built yet. They show in Social posts → Styles as Coming; Flash never picks them. When one is built it moves into its own folder (style.json, write.md, render.ts).",
+  "styles": [
+    {
+      "id": "whatsapp-chat",
+      "name": "WhatsApp chat",
+      "desc": "A friend brings you up in a chat",
+      "kind": "post",
+      "group": "chats",
+      "purposes": [
+        "prove",
+        "entertain"
+      ],
+      "maker": "page",
+      "honest": "Real ones only, or labelled as an example"
+    },
+    {
+      "id": "ai-chat-answer",
+      "name": "AI chat answer",
+      "desc": "An AI assistant names you in its answer",
+      "kind": "post",
+      "group": "chats",
+      "purposes": [
+        "prove",
+        "teach"
+      ],
+      "maker": "page",
+      "honest": "Real ones only, or labelled as an example"
+    },
+    {
+      "id": "forum-thread",
+      "name": "Forum thread",
+      "desc": "A question with upvoted replies",
+      "kind": "post",
+      "group": "chats",
+      "purposes": [
+        "teach",
+        "prove"
+      ],
+      "maker": "page"
+    },
+    {
+      "id": "comments-question",
+      "name": "Comments question",
+      "desc": "A question in the comments, answered",
+      "kind": "post",
+      "group": "chats",
+      "purposes": [
+        "connect",
+        "teach"
+      ],
+      "maker": "page",
+      "honest": "Real ones only, or labelled as an example"
+    },
+    {
+      "id": "story-reply-in-dms",
+      "name": "Story reply in DMs",
+      "desc": "Someone replies to your story",
+      "kind": "post",
+      "group": "chats",
+      "purposes": [
+        "connect",
+        "show"
+      ],
+      "maker": "page"
+    },
+    {
+      "id": "email-screenshot",
+      "name": "Email screenshot",
+      "desc": "An inbox with a subject worth opening",
+      "kind": "post",
+      "group": "chats",
+      "purposes": [
+        "sell",
+        "connect"
+      ],
+      "maker": "page"
+    },
+    {
+      "id": "phone-share-pop-up",
+      "name": "Phone share pop-up",
+      "desc": "Something worth seeing, shared phone to phone",
+      "kind": "post",
+      "group": "chats",
+      "purposes": [
+        "entertain",
+        "show"
+      ],
+      "maker": "page"
+    },
+    {
+      "id": "cart-nudge",
+      "name": "Cart nudge",
+      "desc": "A cart with the product and a friend’s text",
+      "kind": "post",
+      "group": "chats",
+      "purposes": [
+        "sell"
+      ],
+      "maker": "page"
+    },
+    {
+      "id": "anti-design",
+      "name": "Anti-design",
+      "desc": "Rough on purpose, with blunt scribbles",
+      "kind": "post",
+      "group": "posts",
+      "purposes": [
+        "entertain",
+        "sell"
+      ],
+      "maker": "page",
+      "pictures": "required"
+    },
+    {
+      "id": "order-note",
+      "name": "Order note",
+      "desc": "A packing slip with a buyer’s note",
+      "kind": "post",
+      "group": "posts",
+      "purposes": [
+        "prove"
+      ],
+      "maker": "page",
+      "honest": "Real ones only, or labelled as an example"
+    },
+    {
+      "id": "general-ad",
+      "name": "General ad",
+      "desc": "A clean ad shaped to the business",
+      "kind": "post",
+      "group": "product",
+      "purposes": [
+        "sell"
+      ],
+      "maker": "page",
+      "pictures": "required"
+    },
+    {
+      "id": "share-sheet-poster",
+      "name": "Share-sheet poster",
+      "desc": "The product arrives as a phone share pop-up",
+      "kind": "post",
+      "group": "product",
+      "purposes": [
+        "sell",
+        "entertain"
+      ],
+      "maker": "page"
+    },
+    {
+      "id": "product-speaks",
+      "name": "Product speaks",
+      "desc": "A big line, said by the product",
+      "kind": "post",
+      "group": "product",
+      "purposes": [
+        "entertain",
+        "sell"
+      ],
+      "maker": "page",
+      "pictures": "required"
+    },
+    {
+      "id": "story-answer",
+      "name": "Story answer",
+      "desc": "A question answered in a Story",
+      "kind": "post",
+      "group": "features",
+      "purposes": [
+        "teach",
+        "connect"
+      ],
+      "maker": "page"
+    },
+    {
+      "id": "whiteboard",
+      "name": "Whiteboard",
+      "desc": "One idea on a photographed whiteboard",
+      "kind": "post",
+      "group": "features",
+      "purposes": [
+        "teach"
+      ],
+      "maker": "ai-scene"
+    },
+    {
+      "id": "us-vs-the-usual-way",
+      "name": "Us vs the usual way",
+      "desc": "You against the usual way, row by row",
+      "kind": "post",
+      "group": "comparison",
+      "purposes": [
+        "prove",
+        "sell"
+      ],
+      "maker": "page"
+    },
+    {
+      "id": "real-life-ad",
+      "name": "Real-life ad",
+      "desc": "A poster where your buyers walk past",
+      "kind": "post",
+      "group": "lifestyle",
+      "purposes": [
+        "show",
+        "sell"
+      ],
+      "maker": "ai-scene"
+    },
+    {
+      "id": "tear-off-flyer",
+      "name": "Tear-off flyer",
+      "desc": "A street notice with tabs to tear",
+      "kind": "post",
+      "group": "lifestyle",
+      "purposes": [
+        "entertain",
+        "sell"
+      ],
+      "maker": "ai-scene"
+    },
+    {
+      "id": "hand-lettering",
+      "name": "Hand lettering",
+      "desc": "One handwritten line on an everyday thing",
+      "kind": "post",
+      "group": "lifestyle",
+      "purposes": [
+        "entertain",
+        "connect"
+      ],
+      "maker": "ai-scene"
+    },
+    {
+      "id": "t-shirt-back-print",
+      "name": "T-shirt back print",
+      "desc": "Your line on a stranger’s back",
+      "kind": "post",
+      "group": "lifestyle",
+      "purposes": [
+        "entertain"
+      ],
+      "maker": "ai-scene"
+    },
+    {
+      "id": "held-sign",
+      "name": "Held sign",
+      "desc": "Someone holds up your line in public",
+      "kind": "post",
+      "group": "lifestyle",
+      "purposes": [
+        "entertain",
+        "connect"
+      ],
+      "maker": "ai-scene"
+    },
+    {
+      "id": "article-page",
+      "name": "Article page",
+      "desc": "Your own magazine page",
+      "kind": "post",
+      "group": "news",
+      "purposes": [
+        "prove",
+        "show"
+      ],
+      "maker": "page"
+    },
+    {
+      "id": "news-headline",
+      "name": "News headline",
+      "desc": "A breaking-news thumbnail",
+      "kind": "post",
+      "group": "news",
+      "purposes": [
+        "entertain",
+        "show"
+      ],
+      "maker": "page"
+    },
+    {
+      "id": "wall-of-text-reel",
+      "name": "Wall of text",
+      "desc": "A block of bold text over a calm clip",
+      "kind": "reel",
+      "group": "clip",
+      "purposes": [
+        "connect",
+        "teach"
+      ],
+      "maker": "reel-slides",
+      "next": true
+    },
+    {
+      "id": "cutting-fruit-reel",
+      "name": "Cutting fruit",
+      "desc": "Your words over a kitchen clip",
+      "kind": "reel",
+      "group": "clip",
+      "purposes": [
+        "connect",
+        "teach"
+      ],
+      "maker": "clip"
+    },
+    {
+      "id": "on-a-walk-reel",
+      "name": "On a walk",
+      "desc": "Your words over a walking selfie",
+      "kind": "reel",
+      "group": "clip",
+      "purposes": [
+        "connect",
+        "teach"
+      ],
+      "maker": "clip"
+    },
+    {
+      "id": "documentary-interview-reel",
+      "name": "Documentary interview",
+      "desc": "Your words over an interview shot",
+      "kind": "reel",
+      "group": "clip",
+      "purposes": [
+        "entertain",
+        "prove"
+      ],
+      "maker": "clip"
+    },
+    {
+      "id": "talking-head-reel",
+      "name": "Talking head",
+      "desc": "A creator says it to camera",
+      "kind": "reel",
+      "group": "person",
+      "purposes": [
+        "teach",
+        "prove",
+        "sell"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "reaction-reel",
+      "name": "Reaction",
+      "desc": "Someone reacts to a claim, then answers",
+      "kind": "reel",
+      "group": "person",
+      "purposes": [
+        "prove",
+        "entertain"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "product-spokesperson-reel",
+      "name": "Product spokesperson",
+      "desc": "A character holds the product and talks",
+      "kind": "reel",
+      "group": "person",
+      "purposes": [
+        "sell",
+        "show"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "unboxing-reel",
+      "name": "Unboxing",
+      "desc": "Opening the box on camera",
+      "kind": "reel",
+      "group": "person",
+      "purposes": [
+        "show",
+        "sell"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "street-interview-reel",
+      "name": "Street interview",
+      "desc": "A quick vox-pop on the street",
+      "kind": "reel",
+      "group": "person",
+      "purposes": [
+        "entertain",
+        "connect"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "notes-green-screen-reel",
+      "name": "Notes green screen",
+      "desc": "Someone talks over a Notes list",
+      "kind": "reel",
+      "group": "person",
+      "purposes": [
+        "teach",
+        "connect"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "speaking-hook-and-demo-reel",
+      "name": "Speaking hook and demo",
+      "desc": "A spoken hook, then the demo",
+      "kind": "reel",
+      "group": "person",
+      "purposes": [
+        "show",
+        "sell"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "presenter-over-a-demo-reel",
+      "name": "Presenter over a demo",
+      "desc": "A presenter in the corner of a demo",
+      "kind": "reel",
+      "group": "person",
+      "purposes": [
+        "show",
+        "teach"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "presenter-with-the-app-reel",
+      "name": "Presenter with the app",
+      "desc": "A presenter holds a phone with the app",
+      "kind": "reel",
+      "group": "person",
+      "purposes": [
+        "show"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "news-anchor-reel",
+      "name": "News anchor",
+      "desc": "The problem, as tonight’s top story",
+      "kind": "reel",
+      "group": "person",
+      "purposes": [
+        "entertain",
+        "teach"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "conference-talk-reel",
+      "name": "Conference talk",
+      "desc": "One idea, on a conference stage",
+      "kind": "reel",
+      "group": "person",
+      "purposes": [
+        "teach",
+        "prove"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "podcast-reel",
+      "name": "Podcast",
+      "desc": "Two hosts, one exchange, captions",
+      "kind": "reel",
+      "group": "person",
+      "purposes": [
+        "teach",
+        "entertain"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "baby-podcast-reel",
+      "name": "Baby podcast",
+      "desc": "Two babies discuss the product, deadpan",
+      "kind": "reel",
+      "group": "person",
+      "purposes": [
+        "entertain"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "replying-to-a-comment-reel",
+      "name": "Replying to a comment",
+      "desc": "Answering a comment, selfie-style",
+      "kind": "reel",
+      "group": "person",
+      "purposes": [
+        "connect",
+        "teach"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "ask-me-a-question-reel",
+      "name": "Ask me a question",
+      "desc": "Answering a follower’s question",
+      "kind": "reel",
+      "group": "person",
+      "purposes": [
+        "connect",
+        "teach"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "car-ride-call-reel",
+      "name": "Car ride call",
+      "desc": "Two friends on a call, both driving",
+      "kind": "reel",
+      "group": "person",
+      "purposes": [
+        "entertain",
+        "connect"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "yapper-reel",
+      "name": "Yapper",
+      "desc": "Chatting to the front camera like a friend",
+      "kind": "reel",
+      "group": "person",
+      "purposes": [
+        "connect",
+        "prove"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "beginner-intermediate-expert-reel",
+      "name": "Beginner, intermediate, expert",
+      "desc": "Three takes, each sharper",
+      "kind": "reel",
+      "group": "person",
+      "purposes": [
+        "teach",
+        "entertain"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "two-people-in-the-car-reel",
+      "name": "Two people in the car",
+      "desc": "The problem in one seat, the product in the other",
+      "kind": "reel",
+      "group": "person",
+      "purposes": [
+        "entertain",
+        "show"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "sitcom-reel",
+      "name": "Sitcom",
+      "desc": "A studio sitcom scene, product as punchline",
+      "kind": "reel",
+      "group": "person",
+      "purposes": [
+        "entertain"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "whiteboard-presenter-reel",
+      "name": "Whiteboard presenter",
+      "desc": "Explaining on a hand-drawn whiteboard",
+      "kind": "reel",
+      "group": "person",
+      "purposes": [
+        "teach"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "laptop-presenter-reel",
+      "name": "Laptop presenter",
+      "desc": "Walking through a list on a laptop",
+      "kind": "reel",
+      "group": "person",
+      "purposes": [
+        "teach",
+        "show"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "clay-stop-motion-reel",
+      "name": "Clay stop-motion",
+      "desc": "Stop-motion clay, narrated",
+      "kind": "reel",
+      "group": "anim",
+      "purposes": [
+        "entertain",
+        "teach"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "brick-stop-motion-reel",
+      "name": "Brick stop-motion",
+      "desc": "Stop-motion toy bricks, narrated",
+      "kind": "reel",
+      "group": "anim",
+      "purposes": [
+        "entertain",
+        "teach"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "fashion-doll-stop-motion-reel",
+      "name": "Fashion-doll stop-motion",
+      "desc": "A fashion doll’s day, in stop-motion",
+      "kind": "reel",
+      "group": "anim",
+      "purposes": [
+        "entertain",
+        "teach"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "felt-stop-motion-reel",
+      "name": "Felt stop-motion",
+      "desc": "Felt stop-motion, narrated",
+      "kind": "reel",
+      "group": "anim",
+      "purposes": [
+        "entertain",
+        "teach"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "talking-objects-reel",
+      "name": "Talking objects",
+      "desc": "An everyday object makes the point",
+      "kind": "reel",
+      "group": "anim",
+      "purposes": [
+        "entertain",
+        "teach"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "talking-animals-reel",
+      "name": "Talking animals",
+      "desc": "An animal living a human day",
+      "kind": "reel",
+      "group": "anim",
+      "purposes": [
+        "entertain",
+        "teach"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "talking-puppet-reel",
+      "name": "Talking puppet",
+      "desc": "A marionette talks while it gets on with its day",
+      "kind": "reel",
+      "group": "anim",
+      "purposes": [
+        "entertain",
+        "teach"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "micro-drama-reel",
+      "name": "Micro-drama",
+      "desc": "A tiny soap scene starring the product",
+      "kind": "reel",
+      "group": "anim",
+      "purposes": [
+        "entertain",
+        "teach"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "skeleton-explainer-reel",
+      "name": "Skeleton explainer",
+      "desc": "A skeleton explains, with captions",
+      "kind": "reel",
+      "group": "anim",
+      "purposes": [
+        "entertain",
+        "teach"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "hand-painted-anime-reel",
+      "name": "Hand-painted anime",
+      "desc": "Hand-painted anime look, narrated",
+      "kind": "reel",
+      "group": "anim",
+      "purposes": [
+        "entertain",
+        "teach"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "3d-metaphor-explainer-reel",
+      "name": "3D metaphor explainer",
+      "desc": "A 3D metaphor makes one idea obvious",
+      "kind": "reel",
+      "group": "anim",
+      "purposes": [
+        "entertain",
+        "teach"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "surreal-painting-reel",
+      "name": "Surreal painting",
+      "desc": "A moving oil painting about one idea",
+      "kind": "reel",
+      "group": "anim",
+      "purposes": [
+        "entertain",
+        "teach"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "retro-game-reel",
+      "name": "Retro game",
+      "desc": "An old console cutscene, product as punchline",
+      "kind": "reel",
+      "group": "anim",
+      "purposes": [
+        "entertain",
+        "teach"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "open-world-heist-reel",
+      "name": "Open-world heist",
+      "desc": "Game footage of a daytime heist",
+      "kind": "reel",
+      "group": "anim",
+      "purposes": [
+        "entertain",
+        "teach"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "comic-reel",
+      "name": "Comic",
+      "desc": "Comic-book panels, narrated",
+      "kind": "reel",
+      "group": "anim",
+      "purposes": [
+        "entertain",
+        "teach"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "paper-cutout-reel",
+      "name": "Paper cutout",
+      "desc": "Paper stop-motion, narrated",
+      "kind": "reel",
+      "group": "anim",
+      "purposes": [
+        "entertain",
+        "teach"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "chalkboard-reel",
+      "name": "Chalkboard",
+      "desc": "A chalk drawing explains it",
+      "kind": "reel",
+      "group": "anim",
+      "purposes": [
+        "entertain",
+        "teach"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "singing-ad-reel",
+      "name": "Singing ad",
+      "desc": "A character sings about the product",
+      "kind": "reel",
+      "group": "anim",
+      "purposes": [
+        "entertain",
+        "teach"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "3d-feature-film-reel",
+      "name": "3D feature film",
+      "desc": "A 3D animated-film look, narrated",
+      "kind": "reel",
+      "group": "anim",
+      "purposes": [
+        "entertain",
+        "teach"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "animated-expert-reel",
+      "name": "Animated expert",
+      "desc": "An animated expert in the corner",
+      "kind": "reel",
+      "group": "anim",
+      "purposes": [
+        "entertain",
+        "teach"
+      ],
+      "maker": "ai-video"
+    },
+    {
+      "id": "hook-and-demo-reel",
+      "name": "Hook and demo",
+      "desc": "A hook clip stitched to your screen recording",
+      "kind": "reel",
+      "group": "footage",
+      "purposes": [
+        "show",
+        "sell"
+      ],
+      "maker": "footage",
+      "need": "A screen recording"
+    },
+    {
+      "id": "character-swap-reel",
+      "name": "Character swap",
+      "desc": "Swap the person in one of your clips",
+      "kind": "reel",
+      "group": "footage",
+      "purposes": [
+        "entertain"
+      ],
+      "maker": "footage",
+      "need": "A clip of your own"
+    }
+  ]
+}

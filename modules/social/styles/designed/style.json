@@ -1,0 +1,18 @@
+{
+  "name": "Designed by Flash",
+  "desc": "No fixed layout: Flash designs each slide itself, around your photos and brand. Good for product posts.",
+  "kind": "post",
+  "group": "product",
+  "maker": "html",
+  "purposes": [
+    "show",
+    "sell",
+    "prove",
+    "teach",
+    "entertain",
+    "connect"
+  ],
+  "format": "either",
+  "pictures": "optional",
+  "status": "ready"
+}

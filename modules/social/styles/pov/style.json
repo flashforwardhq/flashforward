@@ -1,0 +1,26 @@
+{
+  "name": "POV meme",
+  "desc": "Big meme text over a picture of the moment. The relatable “POV: …” format.",
+  "kind": "post",
+  "group": "posts",
+  "maker": "page",
+  "purposes": [
+    "entertain",
+    "connect"
+  ],
+  "format": "either",
+  "pictures": "required",
+  "status": "ready",
+  "sample": {
+    "slides": [
+      {
+        "top": "POV: you said you'd only buy bread",
+        "bottom": "Now you're holding three pastries."
+      }
+    ],
+    "ending": {
+      "line": "We won't tell anyone.",
+      "cta": "Link in bio"
+    }
+  }
+}

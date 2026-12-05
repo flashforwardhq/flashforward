@@ -1,0 +1,39 @@
+{
+  "name": "Chat thread",
+  "desc": "A text conversation on a phone that tells a small story. Always labelled as an example.",
+  "kind": "post",
+  "group": "chats",
+  "maker": "page",
+  "purposes": [
+    "show",
+    "entertain",
+    "connect"
+  ],
+  "format": "either",
+  "pictures": "none",
+  "status": "ready",
+  "honest": "Shown with an “Example chat” label: FlashForward can’t check a chat is real, so it never presents one as a customer’s.",
+  "sample": {
+    "top": "Every Friday, the same message.",
+    "contact": "Asha",
+    "messages": [
+      {
+        "from": "them",
+        "text": "Is the sourdough out yet?",
+        "time": "7:02 am"
+      },
+      {
+        "from": "me",
+        "text": "Just came out of the oven. Keeping one for you."
+      },
+      {
+        "from": "them",
+        "text": "You're the best. On my way!"
+      }
+    ],
+    "ending": {
+      "line": "Want us to keep one for you too?",
+      "cta": "Message us"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "name": "Tweet card",
+  "desc": "A post on X from your account, on your brand colour. One sharp thought per card.",
+  "kind": "post",
+  "group": "posts",
+  "maker": "page",
+  "purposes": [
+    "connect",
+    "prove",
+    "teach",
+    "entertain"
+  ],
+  "format": "either",
+  "pictures": "none",
+  "status": "ready",
+  "sample": {
+    "tweets": [
+      "Hot take: the end piece of the loaf is the best piece.",
+      "If you disagree, we'll happily keep it for ourselves."
+    ],
+    "ending": {
+      "line": "Team end piece or team middle?",
+      "cta": "Comment below"
+    }
+  }
+}
