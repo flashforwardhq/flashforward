@@ -1115,8 +1115,8 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
         throw new Error('Open this site in the Chrome profile where Claude in Chrome is installed.');
       }
       await agentChrome.launch();
-      const tab = await agentChrome.openTab('https://search.google.com/search-console');
-      try { await tab.client.send('Page.bringToFront'); } finally { tab.client.close(); }
+      const tab = await agentChrome.openTab('https://search.google.com/search-console', { front: true }); // the owner signs in there now
+      tab.client.close();
       return { ok: true, chromeProfile: agentChrome.profileLabel() };
     },
     async showPlannerTab(bid) {

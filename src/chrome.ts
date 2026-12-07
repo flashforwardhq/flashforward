@@ -151,9 +151,15 @@ export function chromeProfile(port: number, directory: string, downloadDir?: str
     const bin = chromePath();
     if (!bin) throw new Error('Google Chrome isn’t installed. Install it from google.com/chrome, then try again.');
     mkdirSync(profile, { recursive: true });
-    const child = spawn(bin, [`--remote-debugging-port=${port}`, '--remote-debugging-address=127.0.0.1', `--user-data-dir=${profile}`,
+    // On macOS, start it with `open -g` so it opens behind what you're using instead of jumping in front.
+    const app = process.platform === 'darwin' ? bin.match(/^(.*?\.app)\/Contents\/MacOS\//)?.[1] : undefined;
+    const args = [`--remote-debugging-port=${port}`, '--remote-debugging-address=127.0.0.1', `--user-data-dir=${profile}`,
       ...(profileName ? [`--window-name=${profileLabel().name}`] : []),
-      '--no-first-run', '--no-default-browser-check', '--window-size=1280,900', 'about:blank'], { detached: true, stdio: 'ignore' });
+      '--no-first-run', '--no-default-browser-check', '--window-size=1280,900',
+      // Jobs work in background tabs: keep those running at full speed, not slowed down like a tab you aren't looking at.
+      '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', 'about:blank'];
+    const child = app ? spawn('open', ['-g', '-n', '-a', app, '--args', ...args], { detached: true, stdio: 'ignore' })
+      : spawn(bin, args, { detached: true, stdio: 'ignore' });
     let launchError: Error | undefined;
     child.once('error', (error) => { launchError = error; });
     child.unref();
@@ -182,17 +188,49 @@ export function chromeProfile(port: number, directory: string, downloadDir?: str
     if (/^[\da-f-]+$/i.test(id)) await fetch(`${BASE}/json/close/${id}`, { signal: AbortSignal.timeout(3000) }).catch(() => {});
   }
 
-  async function openTab(url = 'about:blank') {
-    const res = await fetch(`${BASE}/json/new?${encodeURI(url)}`, { method: 'PUT', signal: AbortSignal.timeout(5000) });
-    if (!res.ok) throw new Error(`Chrome couldn’t open a tab (${res.status}).`);
-    const tab = await res.json() as { id: string; webSocketDebuggerUrl: string };
+  /** Open a tab. A job's tab opens in a window of its own, behind whatever the owner is using (app 1.3.0): it never
+   *  comes forward or switches their tab, yet it's a shown page, so clicks, drawing and screenshots work (a hidden tab
+   *  in another window doesn't take clicks: Chrome delivers them with a drawn frame). `front` only for a tab the owner
+   *  asked to see (a sign-in they're about to do): it opens in the existing window, in front. */
+  async function openTab(url = 'about:blank', { front = false } = {}) {
+    const version = await fetch(`${BASE}/json/version`, { signal: AbortSignal.timeout(5000) }).then((r) => r.json()).catch(() => null) as { webSocketDebuggerUrl?: string } | null;
+    if (!version?.webSocketDebuggerUrl) throw new Error('Chrome couldn’t open a tab (it isn’t answering).');
+    const browser = await cdp(version.webSocketDebuggerUrl);
+    let id: string;
+    try {
+      const make = (newWindow: boolean) => browser.send('Target.createTarget', { url, background: !front, newWindow });
+      // In front: the existing window, or a new one when Chrome (on macOS, running with no window) has none.
+      id = (await (front ? make(false).catch((e: Error) => { if (/no browser is open/i.test(e.message)) return make(true); throw e; }) : make(true))).result.targetId;
+    } finally { browser.close(); }
+    const tab = { id, webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/page/${id}` };
     try {
       const client = await cdp(tab.webSocketDebuggerUrl);
-      return { id: tab.id, client, close: async () => { client.close(); await closeTab(tab.id); } };
+      if (front) await client.send('Page.bringToFront').catch(() => {});
+      return { id: tab.id, client, close: async () => { client.close(); await closeOpenedBy(tab.id); await closeTab(tab.id); } };
     } catch (error) {
       await closeTab(tab.id);
       throw error;
     }
+  }
+
+  /** Close the tabs and pop-ups a job's page opened (a link with target=_blank, a "Sign in with Google" window), and
+   *  theirs: they belong to the job, so they go when it ends instead of piling up in the window (app 1.3.0). */
+  async function closeOpenedBy(id: string) {
+    const version = await fetch(`${BASE}/json/version`, { signal: AbortSignal.timeout(3000) }).then((r) => r.json()).catch(() => null) as { webSocketDebuggerUrl?: string } | null;
+    if (!version?.webSocketDebuggerUrl) return;
+    const browser = await cdp(version.webSocketDebuggerUrl).catch(() => null);
+    if (!browser) return;
+    try {
+      const { result } = await browser.send('Target.getTargets');
+      const pages = (result?.targetInfos ?? []).filter((t: any) => t.type === 'page');
+      const family = new Set([id]);
+      for (let grew = true; grew;) {
+        grew = false;
+        for (const t of pages) if (t.openerId && family.has(t.openerId) && !family.has(t.targetId)) { family.add(t.targetId); grew = true; }
+      }
+      family.delete(id);
+      for (const child of family) await closeTab(child);
+    } catch { /* the job's own tab still closes */ } finally { browser.close(); }
   }
 
   async function listTabs(): Promise<ChromeTab[]> {
@@ -230,7 +268,7 @@ export function chromeProfile(port: number, directory: string, downloadDir?: str
     }
   }
 
-  return { base: BASE, alive, launch, openTab, closeTab, readPage, profileLabel, show, listTabs };
+  return { base: BASE, alive, launch, openTab, closeTab, closeOpenedBy, readPage, profileLabel, show, listTabs };
 }
 
 export const agentDownloads = join(ROOT, 'data', 'agent-downloads');

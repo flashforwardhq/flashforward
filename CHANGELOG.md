@@ -14,6 +14,16 @@ and [RELEASING.md](RELEASING.md).
   website in the profile interview, finding competitors, reading a file) keep a plain Stop.
 - An update from Flash that's a note (a module telling you something, `followups.source = 'note'`) doesn't show an
   empty "You said" line.
+- **Background jobs don't pull you into Chrome.** Debug Chrome and FlashForward's own Chrome open a job's tab in a
+  window of its own, behind whatever you're using (`src/chrome.ts` `openTab`: `Target.createTarget` with `newWindow`
+  and `background`), and on macOS start with `open -g`, so the window you're working in stays in front. A shown window,
+  not a hidden tab, because a hidden tab doesn't take clicks (Chrome delivers them with a drawn frame). They start with
+  timer throttling and renderer backgrounding off, so a covered window runs at full speed. Nothing a job does changes
+  your screen (the owner's rule of 2026-12-07): when it needs you, it makes a task. Chrome comes forward only for a
+  button you press that moment: Search Console sign-in, Settings → Agent and Chrome → Open, Setup's Show.
+  `test/chrome-stays-behind.test.ts` fails if anything else tries. Pop-ups and tabs a job's page opens (a "Sign in with
+  Google" window, a link opening a new tab) stay behind too, and close with the job's tab (`closeOpenedBy`) instead of
+  piling up in the window.
 
 ## 1.2.0 (2026-12-05)
 
