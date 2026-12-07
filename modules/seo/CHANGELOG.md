@@ -4,6 +4,55 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a check, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.3.0 (2026-12-06)
+
+For FlashForward `1.3.0` (it uses the app's `agentLimit`). A directory batch never just disappears after your OK (the owner's ask of 2026-12-06: on
+6 Dec all 3 approved directories turned out to be paid only, and nothing said so).
+
+- **What came of a batch.** Once every directory you approved has reached an end (listed, waiting on you, skipped),
+  the batch is written up (`lib/backlinks.ts` → `settleBatches`, after each submit run and from `plan`): History shows
+  it on the approved batch ("0 of 3 listed · 3 paid only"), and each directory's end is kept in `outcome.lines`.
+- **Other directories for today.** Directories Flash skipped by itself (paid only while you list on free directories
+  only, submissions closed, not a directory for this business) don't use up the day: Ready for you gets "3 other
+  directories I can try posting today", saying what happened to the batch you approved, waiting for your OK as any
+  batch. At most three of these a day; never when outreach is paused or another batch is waiting.
+- **Otherwise an update from Flash** in Ready for you says how the batch went, directory by directory, and what's next.
+- **Today on Backlinks**: a line under Directory outreach ("Today: 3 approved → 0 listed · 3 paid only, skipped"), a
+  link to the batch waiting for your OK, and a **Today** filter showing those directories. A directory Flash skipped
+  says why on its chip ("Paid only, skipped", "Couldn’t be listed").
+- New column `seo_backlinks.skipped_by` ('flash' or ''), filled for the paid-only skips so far (migration
+  `seo_backlinks_skipped_by`). Batches approved before 6 Dec only get their outcome in History, no update about old days.
+- **Paid directories marked paid in the catalog** (`directories.json`), checked on their own submit pages on 6 Dec:
+  Toolify.ai ($99), TopAI.tools ($47+), Aitoolnet ($9.90), There's An AI For That, AITopTools ($59), BetaList (payment
+  always required), AIxploria ($79+). They were listed free or freemium, so a batch could offer them. Businesses that
+  already have them get the price too (migration `seo_backlinks_paid_checked`). The next 50 free-listed directories in
+  the queue were checked the same way: 13 have a free option, 20 show their plans only after a login, 14 are down or
+  aren't submit directories.
+- **Dead directories taken out of the catalog** (`directories.json`, 1024 → 1015), re-checked live on 7 Dec. Dead:
+  neeed.com and aistash.co (domains for sale), launchtoday.co (redirects to a gambling site), saashubdirectory.com (no
+  longer exists), easywith.ai (only a certificate error). Not directories at all: MAGNiTT, GodOfPrompt, AIhub, Sidebar.
+  Migration `seo_backlinks_dead_removed` deletes their rows where they were never tried. Hot100.ai, Sitelike.org,
+  Startup Ranking and NaNAI, first thought dead, are live directories and stay.
+- **AlternativeTo's false "Application Icon is required".** Filling the Website makes AlternativeTo load that site's
+  icon by itself, and its form checks the icon a moment before it records one, so the error shows next to an icon that
+  is set (found on 7 Dec: the agent re-uploaded the logo through both tries and never submitted). Our upload was fine
+  all along. The directory skill (`skills/directory-submit.md`) now says: an error that contradicts what the page
+  shows may be stale; don't re-upload, press Submit, and judge by the errors after it.
+- **A failed try keeps the whole story.** Its note (what blocked it and everything the agent tried) is kept up to
+  1,500 characters instead of 400, which cut AlternativeTo's off mid-sentence on 7 Dec.
+- **Keyword Planner's check never comes forward** (the owner's rule of 2026-12-07: nothing a job does changes your
+  screen). It used to when its run was marked as yours, and that also covered a run you rescheduled ("Stop and run
+  again at…") and research you started that connects Keyword Planner on the way, so it could jump in front at any
+  time. The tab stays open behind; the Google setup task in Ready for you and Setup's Show open it when you're ready.
+- **Your agent running out of usage pauses submissions, without using tries** (the owner's ask of 2026-12-06: Codex
+  hit its usage limit and the run counted a failed try for each of 3 directories, with each note blaming the
+  directory). The run stops at the first directory that gets the limit, puts it back in the queue with its try
+  given back, and waits until the time the agent gave (new columns `seo_backlink_settings.agent_wait_until` /
+  `agent_wait_note`). Until then `plan` and a batch's go-ahead don't start a submit run (the owner's own Submit /
+  Try again buttons still do); once it resets, the next plan starts them. The run's summary says "Paused until
+  10:08 PM: Codex hit its usage limit · 3 directories wait, no tries used", and Backlinks shows the same line.
+  Migration `seo_backlinks_agent_wait` gives back the tries run 290 used on 6 Dec.
+
 ## 1.2.0 (2026-12-06)
 
 For FlashForward `1.2.0`. The AI answers check, per the owner's rules of 2026-12-06.
@@ -33,6 +82,15 @@ For FlashForward `1.2.0`. The AI answers check, per the owner's rules of 2026-12
 - **Debug Chrome works behind what you're doing.** Each read opens in a window of its own behind yours (FlashForward
   1.3.0, `openTab`), so a check never switches you to its window. Keyword Planner comes forward only when you started
   the check and it needs you.
+
+## 1.1.1 (2026-12-05)
+
+For FlashForward `1.2.0` (Later from a chat).
+
+- **One directory batch waits at a time** (`planDailyBatch`): while an earlier batch is still in Ready for you (or moved
+  to a later day), no new one is planned, so the same directories aren't offered twice and a batch moved later comes
+  back as that day's batch. The Backlinks bar doesn't offer "Review today’s batch" while it's moved later.
+- "Not now" in a Game plan or publishing task chat points to **Later** above the message box.
 
 ## 1.1.0 (2026-12-05)
 

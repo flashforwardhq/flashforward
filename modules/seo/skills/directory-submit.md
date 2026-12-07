@@ -34,6 +34,11 @@ a browser would get through; you can too.
 - **A multi-step form** (Next / Continue / step 2 of 4): fill each step, go on, and check for errors before the next.
 - **Required fields that only appear later**: a Submit button that is hidden or disabled usually waits for a choice
   (a plan, a product, a checkbox). Pick the free option, then look again.
+- **An error that contradicts what you see** ("Icon is required" while the icon preview shows it; "Required" on a
+  field you filled): forms often leave up an error from a check that ran a moment too early. AlternativeTo does this:
+  typing the Website loads that site's icon by itself, then shows "Application Icon is required" next to it. Trust what
+  the page shows: if the preview has the image or the field has the value, don't upload or type it again. Press Submit,
+  and judge only by the errors that appear after it. Uploading the same file over and over never clears such an error.
 - **Validation errors after Submit** (red text, "This field is required", "Invalid URL"): read them, fix those fields,
   submit again. Expect this at least once.
 - **A field asks for something you don't have**: use the kit, then the saved answers, then what the website itself

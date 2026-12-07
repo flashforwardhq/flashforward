@@ -80,7 +80,7 @@ const yours: Flow = {
   },
   say(t, text, { h }) {
     if (t.status === 'done') return false;
-    if (/^not now/i.test(text)) { h.tell(t, 'No problem. It stays here in Ready for you.'); return true; }
+    if (/^not now/i.test(text)) { h.tell(t, 'No problem. It stays in Ready for you. To come back to it on another day, press **Later** above the message box, or tell me when.'); return true; }
     if (!/^(it[’']?s )?done\b|^i did it/i.test(text.trim())) return false; // anything else: Flash answers with Claude
     h.call('seo', 'taskDone', { id: t.seoTask })
       .then(async () => { h.finish(t, 'Done by you', 'Marked done on the Game plan. The next audit checks it.'); await h.refresh(); h.render(); })
@@ -96,7 +96,7 @@ const publishing: Flow = {
   },
   say(t, text, { h }) {
     if (t.status === 'done') return false;
-    if (text.trim() === LATER) { h.tell(t, 'Okay. It stays here in Ready for you.'); return true; }
+    if (text.trim() === LATER) { h.tell(t, 'Okay. It stays in Ready for you. To come back to it on another day, press **Later** above the message box, or tell me when.'); return true; }
     if (text.trim() !== TRY) return false;
     h.call('seo', 'retryFix', { id: t.item })
       .then(async () => { h.finish(t, 'Trying again', 'Publishing it again; Flash checks the live page after. This closes by itself once it’s live, or comes back if it still isn’t.'); await h.refresh(); h.render(); })

@@ -405,7 +405,7 @@ const everDone = async (bid: number, step: string) =>
 export const seo: Tool = {
   id: 'seo', name: 'SEO & AEO',
   // This module's version: bump it with every change here (AGENTS.md → Versions). Changes: CHANGELOG.md in this folder.
-  version: '1.1.0', requires: '1.1.0',
+  version: '1.3.0', requires: '1.3.0',
   steps: {
     google_download: {
       label: 'Checking Chrome downloads', manual: true, thinks: true, timeoutMs: 3 * 60_000,
@@ -994,6 +994,7 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
       if (s.url) {
         await syncSetup(b.id);
         await bl.recoverBacklinks(b.id);
+        await bl.settleBatches(b.id).catch(() => {}); // a batch the owner finished off by hand (skipped, listed it themselves)
         await bl.syncBacklinkLive(b.id);
         const [blSet, kw] = await Promise.all([bl.getSettings(b.id), bl.primaryKeywords(b.id)]);
         if (kw.hasResearch && !blSet.paused && bl.onboardingDone(blSet)) {
@@ -1005,11 +1006,13 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
           } else {
             await bl.planDailyBatch(b.id);
           }
-          // The key names each queued directory and its try, so a retry later the same day queues a new run.
+          // The key names each queued directory and its try, so a retry later the same day queues a new run, and the end of
+          // an agent usage-limit wait (those directories come back with the same try) queues one too.
           const queuedRows = await q(`SELECT directory_id, attempts FROM seo_backlinks WHERE business_id = $1 AND status = 'queued' ORDER BY directory_id`, [b.id]);
-          if (queuedRows.length && !(await S.stepRunning(b.id, 'backlink_submit'))) {
+          // The agent's usage limit ran out (SEO 1.3.0): queued directories wait until it resets, without using tries.
+          if (queuedRows.length && !bl.agentWaiting(blSet) && !(await S.stepRunning(b.id, 'backlink_submit'))) {
             const n = queuedRows.length;
-            due.push({ step: 'backlink_submit', why: `Submitting ${n} approved director${n === 1 ? 'y' : 'ies'}`, key: `seo.bl_submit:${b.id}:${today()}:${queuedRows.map((r: any) => `${r.directory_id}#${r.attempts}`).join(',').slice(0, 400)}`, business: b.id, maxAttempts: 1 });
+            due.push({ step: 'backlink_submit', why: `Submitting ${n} approved director${n === 1 ? 'y' : 'ies'}`, key: `seo.bl_submit:${b.id}:${today()}:${queuedRows.map((r: any) => `${r.directory_id}#${r.attempts}`).join(',').slice(0, 400)}${blSet.agent_wait_until ? `:w${new Date(blSet.agent_wait_until).getTime()}` : ''}`, business: b.id, maxAttempts: 1 });
           }
           const [{ n: findN }] = await q(`SELECT count(*)::int AS n FROM seo_backlinks WHERE business_id = $1 AND status = 'submitted' AND listing_url = '' AND submitted_at < now() - interval '2 days' AND (checked_at IS NULL OR checked_at < now() - interval '3 days')`, [b.id]);
           if (findN > 0 && !(await S.stepRunning(b.id, 'backlink_find'))) {
@@ -1518,7 +1521,7 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
                  listing_url = coalesce($5, listing_url),
                  backlink_live = CASE WHEN $3 = 'live' THEN true ELSE backlink_live END,
                  submitted_at = CASE WHEN $3 IN ('submitted', 'live') THEN coalesce(submitted_at, now()) ELSE submitted_at END,
-                 updated_at = now()
+                 skipped_by = '', updated_at = now()
                WHERE business_id = $1 AND directory_id = $2`, [bid, id, status, patchUrl, listingUrl]);
       if (['live', 'submitted', 'skipped', 'not_applicable'].includes(status)) await bl.closeDirTasks(bid, id, `Marked ${status} from Backlinks`);
       if (status === 'queued' || status === 'pending') await q(`UPDATE seo_backlinks SET attempts = 0, owner_note = '' WHERE business_id = $1 AND directory_id = $2`, [bid, id]);

@@ -3,7 +3,7 @@
 import type { Flow, FlowCtx, Helpers } from '../../frontend/lib/modules/index.ts';
 
 const B = {
-  filter: 'all' as 'all' | 'needs' | 'queued' | 'submitted' | 'live' | 'pending' | 'skipped' | 'not_fit',
+  filter: 'all' as 'all' | 'today' | 'needs' | 'queued' | 'submitted' | 'live' | 'pending' | 'skipped' | 'not_fit',
   pricing: 'all' as 'all' | 'unpaid' | 'paid',
   dofollow: false,
   search: '',
@@ -111,7 +111,8 @@ export function backlinksTab(c: { S: any; data: any; h: Helpers }): string {
       ? `<section class="card an-live sample">${icon('sliders', 15)}<div class="grow"><b>Finish Backlinks setup in Ready for you.</b> Set your submission email, daily pace (default 3/day), directories you’re already listed on, and keyword-optimized startup kit there.</div><a class="btn sm primary" href="#/ready">Open Ready for you</a></section>`
       : '';
 
-  const batchWaiting = bl.batchItem?.status === 'ready';
+  const batchWaiting = bl.batchItem?.status === 'ready' && !(bl.batchItem.later && new Date(bl.batchItem.later).getTime() > Date.now()); // moved later: not waiting now
+  const waitingId = bl.todayBatch?.waiting || (batchWaiting ? bl.batchItem.id : ''); // today's batch, or the other directories offered after it
   const kpis = `<div class="bl-kpis">
     <div class="card bl-kpi"><span>Live backlinks</span><b>${cnt.live}</b></div>
     <div class="card bl-kpi"><span>Submitted (pending)</span><b>${cnt.submitted}</b></div>
@@ -119,12 +120,35 @@ export function backlinksTab(c: { S: any; data: any; h: Helpers }): string {
     <div class="card bl-kpi"><span>Remaining in catalog</span><b>${cnt.pending}</b></div>
   </div>`;
 
+  // Today (SEO 1.3.0): what came of the directories you approved today, so a batch never just disappears after your OK.
+  const tb = bl.todayBatch ?? { ids: [], approved: [], waiting: null, waitingCount: 0 };
+  const todayIds = new Set<string>(tb.ids ?? []);
+  const approvedRows = rows.filter((r) => (tb.approved ?? []).includes(r.id));
+  const tally = (f: (r: any) => boolean) => approvedRows.filter(f).length;
+  // The agent's usage limit ran out (SEO 1.3.0): approved directories wait for it to reset, without using tries.
+  const waitUntil = set.agent_wait_until && new Date(set.agent_wait_until).getTime() > Date.now() ? new Date(set.agent_wait_until) : null;
+  const waitAt = waitUntil ? `${waitUntil.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${waitUntil.toDateString() === new Date().toDateString() ? '' : ' tomorrow'}` : '';
+  const waitLine = !waitUntil ? '' : `<div class="bl-today">${icon('clock', 13)}<span><b>Paused until ${esc(waitAt)}:</b> ${esc(set.agent_wait_note || 'your agent hit its usage limit')}.
+    Approved directories wait in the queue and no tries are used; Flash starts them once it resets.</span></div>`;
+  const todayParts = [
+    [tally((r) => ['submitted', 'live'].includes(r.status)), 'listed'],
+    [tally((r) => ['queued', 'submitting', 'retry'].includes(r.status)), waitUntil ? 'waiting for your agent' : 'in progress'],
+    [tally((r) => NEEDS_YOU.includes(r.status) && r.status !== 'needs_approval'), 'waiting on you'],
+    [tally((r) => r.status === 'skipped' && r.skipped_by === 'flash' && r.pricing === 'paid'), 'paid only, skipped'],
+    [tally((r) => r.status === 'skipped' && r.skipped_by === 'flash' && r.pricing !== 'paid'), 'couldn’t be listed'],
+    [tally((r) => (r.status === 'skipped' && r.skipped_by !== 'flash') || ['not_applicable', 'pending'].includes(r.status)), 'skipped by you'],
+  ].filter(([n], i) => n || i === 0).map(([n, l]) => `${n} ${l}`);
+  const todayLine = !todayIds.size ? '' : `<div class="bl-today">${icon('clock', 13)}<span><b>Today:</b> ${approvedRows.length
+    ? `${approvedRows.length} approved → ${esc(todayParts.join(' · '))}` : 'nothing approved yet'}${tb.waiting
+    ? ` · <a href="#/ready/${esc(tb.waiting)}">${tb.waitingCount}${approvedRows.length ? ` other${tb.waitingCount === 1 ? '' : 's'}` : ''} waiting for your OK</a>` : ''}</span>
+    <button class="btn sm ghost" data-act="seoBlFilter" data-arg="today">See them</button></div>`;
+
   const fp = set.fit_profile ?? {};
   // Flash plans a batch, submits what's approved and checks listings by itself every day: these start one now, so they
   // live under ⋮ with the settings. Only a batch waiting for the owner gets a button of its own.
   const mi = (label: string, act: string) => `<button role="menuitem" data-act="${act}">${label}</button>`;
   const barMenu = [
-    !batchWaiting && bl.setup?.ready && !bl.running?.qualify ? mi('Plan a batch now', 'seoBlPlanNow') : '',
+    !waitingId && bl.setup?.ready && !bl.running?.qualify ? mi('Plan a batch now', 'seoBlPlanNow') : '',
     cnt.queued > 0 && !bl.running?.submit ? mi(`Submit ${cnt.queued} queued now`, 'seoBlSubmitNow') : '',
     cnt.submitted > 0 && !bl.running?.verify ? mi('Check listings now', 'seoBlVerifyNow') : '',
     !bl.running?.qualify ? mi(fp.qualified_at ? 'Match directories again' : 'Match directories', 'seoBlQualify') : '',
@@ -137,9 +161,11 @@ export function backlinksTab(c: { S: any; data: any; h: Helpers }): string {
     <div class="bl-bar-info">
       <div class="bl-bar-title"><b>Directory outreach</b> ${chip(set.paused ? 'Paused' : 'Active', set.paused ? 'c-gray' : 'c-green')}${fp.summary ? ` ${chip(fp.summary, 'c-blue')}` : ''}</div>
       <div class="muted sm-t">${set.daily_limit || 3}/day · ${set.allow_paid ? 'Unpaid + Paid (approval before every paid listing)' : 'Unpaid directories only'} · ${set.submission_email ? esc(set.submission_email) : 'No submission email set'} · <a href="#/tool/seo/setup" data-act="seoGoSettings">Change</a></div>
+      ${todayLine}
+      ${waitLine}
     </div>
     <div class="bl-bar-acts">
-      ${batchWaiting ? `<a class="btn sm primary" href="#/ready/${esc(bl.batchItem.id)}">Review today’s batch</a>` : ''}
+      ${waitingId ? `<a class="btn sm primary" href="#/ready/${esc(waitingId)}">Review today’s batch</a>` : ''}
       <div class="kb">
         <button class="icon-btn" data-act="seoBlMenu" data-arg="bar" aria-label="Directory outreach actions" aria-haspopup="menu" aria-expanded="${B.menu === 'bar'}">${dots}</button>
         ${B.menu === 'bar' ? `<div class="kb-menu" role="menu">${barMenu.join('')}</div>` : ''}</div>
@@ -196,6 +222,7 @@ export function backlinksTab(c: { S: any; data: any; h: Helpers }): string {
 
   const qSearch = B.search.trim().toLowerCase();
   const filtered = rows.filter((r) => {
+    if (B.filter === 'today' && !todayIds.has(r.id)) return false;
     if (B.filter === 'needs' && !NEEDS_YOU.includes(r.status)) return false;
     if (B.filter === 'queued' && !['queued', 'submitting', 'retry'].includes(r.status)) return false;
     if (B.filter === 'submitted' && r.status !== 'submitted') return false;
@@ -213,6 +240,7 @@ export function backlinksTab(c: { S: any; data: any; h: Helpers }): string {
 
   const filters = `<div class="bl-filters">
     <div class="mk-cats">${[
+      ...(todayIds.size ? [['today', `Today (${todayIds.size})`]] : []),
       ['all', `Eligible (${rows.length - (cnt.not_fit ?? 0)})`],
       ['needs', `Needs you (${cnt.needs_you})`],
       ['queued', `Queued (${cnt.queued})`],
@@ -231,7 +259,8 @@ export function backlinksTab(c: { S: any; data: any; h: Helpers }): string {
 
   const visible = filtered.slice(0, B.shown);
   const tableRows = visible.map((r) => {
-    const [stLabel, stCls] = STATUS_META[r.status] ?? [r.status, 'c-gray'];
+    const [stLabel, stCls] = r.status === 'skipped' && r.skipped_by === 'flash' ? [r.pricing === 'paid' ? 'Paid only, skipped' : 'Couldn’t be listed', 'c-gray']
+      : STATUS_META[r.status] ?? [r.status, 'c-gray'];
     const [prLabel, prCls] = PRICING_LABEL[r.pricing] ?? [r.pricing, 'c-gray'];
     const urlEditor = B.urlEditId === r.id
       ? `<form class="cn-f bl-url-f" data-form="mod:seoBlSaveUrl" data-arg="${esc(r.id)}"><input class="in" name="url" placeholder="https://…" value="${esc(r.url ?? '')}" required><button class="btn sm primary" type="submit">Save</button></form>`
@@ -327,7 +356,10 @@ export const backlinkPreviews: Record<string, (item: any, c: FlowCtx) => string>
     h = c.h; S = c.S; D = c.data ?? {};
     const dirs: any[] = item.directories ?? [];
     const chosen = dirs.filter((d) => d.selected !== false).length;
-    return `<p class="lead">Flash picked <b>${dirs.length}</b> director${dirs.length === 1 ? 'y' : 'ies'} for today (${chosen} selected). Uncheck any to skip them before Flash opens Chrome using <b>${esc(item.submissionEmail || D?.backlinks?.settings?.submission_email || '')}</b>.</p>
+    const before = item.intro ? `<p class="lead">${esc(item.intro)}</p>${Array.isArray(item.earlier) && item.earlier.length
+      ? `<p class="rd-l">What happened to the batch you approved</p><ul class="bl-earlier">${item.earlier.map((l: string) => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}
+      <p class="muted sm-t">Uncheck any to skip them before Flash opens Chrome using <b>${esc(item.submissionEmail || D?.backlinks?.settings?.submission_email || '')}</b>.</p>` : '';
+    return `${before || `<p class="lead">Flash picked <b>${dirs.length}</b> director${dirs.length === 1 ? 'y' : 'ies'} for today (${chosen} selected). Uncheck any to skip them before Flash opens Chrome using <b>${esc(item.submissionEmail || D?.backlinks?.settings?.submission_email || '')}</b>.</p>`}
       <div class="bl-batch">${dirs.map((d) => `<label class="bl-batch-row">
         <input type="checkbox" ${d.selected !== false ? 'checked' : ''} data-change="seoBlBatchToggle" data-arg="${esc(item.id)}|${esc(d.id)}">
         <div class="grow">

@@ -6,6 +6,10 @@ and [RELEASING.md](RELEASING.md).
 
 ## 1.3.0 (2026-12-06)
 
+- **`agentLimit(error)`** (`src/agents.ts`, added to the module contract): tells an agent running out of its plan's
+  usage (Codex "You've hit your usage limit… try again at 10:08 PM", Claude Code "resets 10pm", Antigravity "quota
+  exceeded") from a real failure, and when it resets (an hour when the message gives no time). SEO's directory
+  submissions use it to wait instead of counting failed tries.
 - **Stop asks first, on every job.** Every Stop button on a run card (Activity, the tools' pages, Flash chats) opens a
   small menu: **Just stop**, or stop and run it again **in an hour**, **tonight at 20:00**, **tomorrow at 09:00**, or
   at a time you pick (`frontend/components/StopMenu.tsx`, actions `stopRun` / `stopNow` / `stopAt`). Running it again

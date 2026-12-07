@@ -309,6 +309,9 @@
 .bl-kpi span { font-size: 12px; color: var(--text-2); }
 .bl-kpi b { font-size: 22px; line-height: 1.1; }
 .bl-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 14px; margin-bottom: 12px; }
+.bl-today { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 13px; color: var(--text-2); }
+.bl-today .btn { margin-left: 2px; }
+.bl-earlier { margin: 4px 0 12px; padding-left: 18px; font-size: 13px; line-height: 1.5; }
 .bl-bar-title { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
 .bl-bar-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .bl-bar-acts .kb-menu { min-width: 200px; }
