@@ -132,7 +132,7 @@ export async function refresh() {
     const st = await api.loadState();
     if (st.business.id !== S.business?.id) return;
     S.business = st.business; S.biz = st.biz; S.rivals = st.rivals; S.activity = st.activity;
-    S.ready = st.ready; S.approved = st.approved; S.discarded = st.discarded;
+    S.ready = st.ready; S.laterItems = st.laterItems ?? []; S.approved = st.approved; S.discarded = st.discarded;
     S.ideas = st.ideas ?? []; S.docs = st.docs ?? []; S.rivalPosts = st.rivalPosts ?? []; S.followups = st.followups ?? []; S.connDefs = st.connDefs ?? S.connDefs; S.mods = st.mods ?? {}; S.version = st.version ?? ''; S.modules = st.modules ?? [];
     S.conns = connsFrom(st);
     mergeTasks(st.tasks);
@@ -150,9 +150,14 @@ export function mergeTasks(list: any[]) {
   S.tasks = S.tasks.filter((x: any) => ids.has(x.id));
   for (const t of list) {
     const mine = S.tasks.find((x: any) => x.id === t.id);
-    if (!mine) S.tasks.push({ chat: '', at: '', ...t });
-    else if (t.status === 'done' && mine.status !== 'done') { mine.status = 'done'; mine.note = t.note; }
+    if (!mine) { S.tasks.push({ chat: '', at: '', ...t }); continue; }
+    const wasDiscarded = !!mine.discarded_at;
+    mine.later = t.later; // Later (app 1.2.0) is the server's
+    if (t.status === 'done' && mine.status !== 'done') { mine.status = 'done'; mine.note = t.note; mine.discarded_at = t.discarded_at; }
     else if (t.status !== 'done' && mine.status === 'done' && t.flow === 'seo_setup') mine.status = t.status; // something was disconnected: the task is open again
+    // A task you discarded that its module raised again (the server cleared discarded_at): open here too.
+    else if (t.status !== 'done' && mine.status === 'done' && wasDiscarded && !t.discarded_at) { mine.status = t.status; mine.note = t.note; mine.discarded_at = undefined; }
+    else if (t.status === 'done') mine.discarded_at = t.discarded_at;
   }
 }
 

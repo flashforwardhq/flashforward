@@ -28,7 +28,7 @@ export const newId = (prefix = '') => prefix + randomBytes(6).toString('base64ur
 
 function toItem(r: any): Item {
   return { ...r.payload, id: r.id, tool: r.tool, kind: r.kind, title: r.title, status: r.status, error: r.error || undefined, at: r.decided_at ?? undefined,
-    run_at: r.run_at ?? undefined, done_at: r.done_at ?? undefined, created_at: r.created_at,
+    run_at: r.run_at ?? undefined, done_at: r.done_at ?? undefined, created_at: r.created_at, later: r.later ?? undefined,
     made_with: r.app_version ? { app: r.app_version, module: r.module_version } : undefined };
 }
 
@@ -151,7 +151,7 @@ const MOVES: Record<string, { from: ItemStatus[]; to: ItemStatus }> = {
 export async function moveItem(bid: number, id: string, action: string): Promise<{ item?: Item; error?: string }> {
   const m = MOVES[action];
   if (!m) return { error: `Unknown action: ${action}` };
-  const [r] = await q(`UPDATE items SET status = $3, decided_at = CASE WHEN $3 = 'ready' THEN NULL ELSE now() END, updated_at = now()
+  const [r] = await q(`UPDATE items SET status = $3, decided_at = CASE WHEN $3 = 'ready' THEN NULL ELSE now() END, updated_at = now(), later = NULL
                        WHERE business_id = $1 AND id = $2 AND status = ANY($4) RETURNING *`, [bid, id, m.to, m.from]);
   if (r) return { item: toItem(r) };
   const cur = await getItem(bid, id);
@@ -179,7 +179,8 @@ export async function deliver(bid: number, id: string, to: 'approved' | 'schedul
 // ---------------------------------------------------------------- Ready for you: Flash tasks
 export async function listTasks(bid: number) {
   const rows = await q('SELECT * FROM tasks WHERE business_id = $1 ORDER BY position, created_at', [bid]);
-  return rows.map((r) => ({ ...r.payload, id: r.id, kind: r.kind, title: r.title, status: r.status, note: r.note }));
+  return rows.map((r) => ({ ...r.payload, id: r.id, kind: r.kind, title: r.title, status: r.status, note: r.note,
+    later: r.later ?? undefined, discarded_at: r.discarded_at ?? undefined }));
 }
 export async function putTask(bid: number, t: { id?: string; kind: string; title: string; position?: number; [k: string]: unknown }) {
   const { id = newId('t'), kind, title, position = 0, status: _s, note: _n, ...payload } = t as any;
@@ -199,8 +200,26 @@ export async function findTask(bid: number, flow: string) {
   return r ?? null;
 }
 export async function setTask(bid: number, id: string, status: 'open' | 'doing' | 'done', note = '') {
-  const [r] = await q(`UPDATE tasks SET status = $3, note = $4, done_at = CASE WHEN $3 = 'done' THEN now() ELSE NULL END
+  // Open again (the owner brought it back, or its module raised it again): no longer discarded.
+  const [r] = await q(`UPDATE tasks SET status = $3, note = $4, done_at = CASE WHEN $3 = 'done' THEN now() ELSE NULL END,
+                         discarded_at = CASE WHEN $3 = 'done' THEN discarded_at ELSE NULL END
                        WHERE business_id = $1 AND id = $2 RETURNING id`, [bid, id, status, note]);
+  return !!r;
+}
+/** "Later" from a chat or Ready for you: the task leaves Ready for you until `until` (null: back now). */
+export async function setTaskLater(bid: number, id: string, until: Date | null) {
+  const [r] = await q(`UPDATE tasks SET later = $3 WHERE business_id = $1 AND id = $2 RETURNING id`, [bid, id, until]);
+  return !!r;
+}
+/** The owner discarded a task: done, with when and why; History can bring it back (setTask 'open'). */
+export async function discardTask(bid: number, id: string, why = '') {
+  const [r] = await q(`UPDATE tasks SET status = 'done', done_at = now(), discarded_at = now(), later = NULL, note = $3
+                       WHERE business_id = $1 AND id = $2 RETURNING id`, [bid, id, why ? `Discarded by you: ${why.slice(0, 300)}` : 'Discarded by you']);
+  return !!r;
+}
+/** "Later" on an approval: it leaves Ready for you until `until` and comes back by itself (null: back now). */
+export async function setItemLater(bid: number, id: string, until: Date | null) {
+  const [r] = await q(`UPDATE items SET later = $3, updated_at = now() WHERE business_id = $1 AND id = $2 AND status = 'ready' RETURNING id`, [bid, id, until]);
   return !!r;
 }
 
@@ -440,9 +459,13 @@ export async function state(bid: number) {
     listItems(bid, 'ready'), listItems(bid, 'history'), listTasks(bid), getBusiness(bid), listConnectors(bid), activity(bid, 30), listChats(bid), listCompetitors(bid),
     listIdeas(bid), listDocs(bid), listCompetitorPosts(bid, 40), listFollowUps(bid),
   ]);
+  // Approvals moved to later wait out of Ready for you (\`later\`), and come back by themselves on the day.
+  const now = Date.now();
+  const away = (i: Item) => !!i.later && new Date(String(i.later)).getTime() > now;
   return {
     business,
-    ready,
+    ready: ready.filter((i) => !away(i)),
+    laterItems: ready.filter(away),
     approved: history.filter((i) => DONE.includes(i.status)),
     discarded: history.filter((i) => i.status === 'discarded'),
     tasks, biz, conns, settings: business.settings, activity: runs, chats, rivals, ideas, docs, rivalPosts, followups,

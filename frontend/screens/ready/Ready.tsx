@@ -153,7 +153,7 @@ function FuDrawer({ shell }: { shell: Shell }) {
       <aside className="rdr" role="dialog" aria-modal="true" aria-labelledby="fu-t">
         <div className="rd-h"><div className="grow"><span className="muted sm-t">Update from Flash · {when(x.done_at ?? x.created_at)}</span><h2 id="fu-t">{x.title}</h2></div><button className="icon-btn" onClick={shell.on('fuClose')} aria-label="Close" autoFocus><Icon name="x" size={14} /></button></div>
         <div className="rd-b">
-          {fromChat(x) ? <Sec k="You asked" v={r.asked} /> : <Sec k="You said" v={`“${x.comment}”`} />}
+          {x.source === 'note' ? null : fromChat(x) ? <Sec k="You asked" v={r.asked} /> : <Sec k="You said" v={`“${x.comment}”`} />}
           <Sec k="What I checked" v={r.checked} /><Sec k={x.status === 'failed' ? 'What happened' : 'What I did'} v={r.did} />
           {acts.length ? <><p className="r-lbl">What changed</p><ul className="fu-acts">{acts.map((a: any, i: number) => <li key={i} className={a.failed ? 'bad' : ''}><Icon name={a.failed ? 'alert' : 'check'} size={12} /> {a.did}</li>)}</ul></> : null}
           {x.undone_at ? <p className="muted sm-t"><Icon name="refresh" size={12} /> You undid this. Everything Flash changed is back as it was.</p> : null}
@@ -358,7 +358,13 @@ export function Ready({ shell }: { shell: Shell }) {
   const approve = shell.toApprove();
   const showApprove = (f === 'all' || f === 'approve') && approve > 0;
   const counts: [string, number][] = [['all', n], ['approve', approve], ...(['fix', 'reply', 'answer', 'do', 'decide'] as const).map((k) => [k, tasks.filter((t: any) => t.kind === k).length] as [string, number])];
-  const done = S.tasks.filter((t: any) => t.status === 'done');
+  const done = S.tasks.filter((t: any) => t.status === 'done' && !t.discarded_at);
+  // Moved to later from a chat: out of Ready for you until their day; "Bring back now" any time.
+  const later = [...shell.laterTasks().map((t: any) => ({ what: 'tasks', id: t.id, title: t.title, label: D.KINDS[t.kind]?.label ?? 'Task', later: t.later, kind: t.kind })),
+    ...(S.laterItems ?? []).map((r: any) => ({ what: 'items', id: r.id, title: r.sum?.headline || r.title, label: r.label ?? r.kind, later: r.later, tool: r.tool }))]
+    .sort((a, b) => String(a.later).localeCompare(String(b.later)));
+  const discarded = [...S.discarded, ...S.tasks.filter((t: any) => t.status === 'done' && t.discarded_at).map((t: any) => ({ ...t, task: true, at: t.discarded_at }))]
+    .sort((a: any, b: any) => String(b.at ?? '').localeCompare(String(a.at ?? '')));
 
   return (
     <main className="content">
@@ -391,6 +397,18 @@ export function Ready({ shell }: { shell: Shell }) {
         ) : null}
         {!open.length && !showApprove && n ? <p className="muted">Nothing of this kind right now.</p> : null}
 
+        {later.length ? (
+          <section className="r-sec r-later">
+            <SecHead cls="ic-hist" icon={<Icon name="clock" size={17} />} title="Later" n={later.length} desc="Moved to a later day. Each comes back here by itself on its day." />
+            <div className="card oc-list">{later.map((x: any) => (
+              <div key={`${x.what}-${x.id}`} className="oc-row">
+                {x.what === 'tasks' ? <KindIcon kind={x.kind} size={14} /> : <ToolIcon shell={shell} id={x.tool} />}
+                <div className="grow"><b>{x.title}</b><span>{x.label} · comes back {shell.dayName(new Date(x.later).toLocaleDateString('en-CA'))}</span></div>
+                <button className="btn sm" onClick={shell.on('laterBack', `${x.what}|${x.id}`)}>Bring back now</button></div>
+            ))}</div>
+          </section>
+        ) : null}
+
         <section className="r-sec r-hist">
           <SecHead cls="ic-hist" icon={<Icon name="clock" size={17} />} title="History" desc="Everything you’ve approved, finished with Flash or discarded. All of it can be undone." />
           <div className="oc-cols three">
@@ -400,7 +418,9 @@ export function Ready({ shell }: { shell: Shell }) {
             <Col title="Done with Flash" icon="sparkle" list={done} empty="Tasks you finish with Flash show up here." row={(r) => <>
               <KindIcon kind={r.kind} size={14} /><div className="grow"><b>{r.title}</b><span>{D.KINDS[r.kind].label}{r.note ? ` · ${r.note}` : ''}</span></div>
               <a className="btn sm" href={`#/flash/${r.chat}`}>Open chat</a></>} />
-            <Col title="Discarded" icon="x" list={S.discarded} empty="Things you discard show up here. Flash learns from them." row={(r) => <>
+            <Col title="Discarded" icon="x" list={discarded} empty="Things you discard show up here. Flash learns from them." row={(r) => r.task ? <>
+              <KindIcon kind={r.kind} size={14} /><div className="grow"><b>{r.title}</b><span>{D.KINDS[r.kind]?.label ?? 'Task'} · discarded {when(r.at)}</span></div>
+              <button className="btn sm" onClick={shell.on('taskBack', r.id)}>Bring back</button></> : <>
               <ToolIcon shell={shell} id={r.tool} /><div className="grow"><b>{r.title}</b><span>{r.label ?? r.kind} · discarded {when(r.at)}</span></div>
               <button className="btn sm" onClick={shell.on('restore', r.id)}>Bring back</button></>} />
           </div>

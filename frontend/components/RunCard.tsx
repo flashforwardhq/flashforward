@@ -66,7 +66,7 @@ export function RunCard({ shell, run: id, kind, title }: { shell: Shell; run: nu
         {live ? (
           <>
             <span className="rn-live">{booked ? <><Icon name="clock" size={12} /> Scheduled for {booked}</> : held ? <><Icon name={held} size={12} /> {r.wait.reason}</> : <><i className="rn-spin" />{queued ? (r.wait?.kind === 'behind' ? r.wait.reason : 'Waiting for its turn') : items.length ? (search ? `Searching · ${count} found so far` : 'Working') : 'Starting Claude'}… <Since t0={t0} /></>}</span>
-            <button className="btn sm ghost" onClick={shell.on('stopRun', id)}><Icon name="pause" size={12} /> Stop</button>
+            <button className="btn sm ghost" onClick={shell.on('stopRun', ['site', 'search', 'file'].includes(kind) ? `${id}:now` : id)}><Icon name="pause" size={12} /> Stop</button>
           </>
         ) : <span>{status === 'stopped' ? 'Stopped · ' : status === 'err' ? 'Failed · ' : ''}{what} · {ago(r.ms ?? 0)}</span>}
       </div>

@@ -16,6 +16,7 @@ import { Marketplace } from '../screens/marketplace/Marketplace.tsx';
 import { Business } from '../screens/business/Business.tsx';
 import { Competitors } from '../screens/competitors/Competitors.tsx';
 import { AgentPage, AgentSetup, needsSetup, useAgent } from '../screens/agent/AgentSetup.tsx';
+import { StopMenu } from '../components/StopMenu.tsx';
 
 /** Every screen, by route (`#/<route>/…`). */
 const SCREENS: Record<string, (p: { shell: Shell }) => React.ReactNode> = {
@@ -173,6 +174,7 @@ export function Shell({ shell }: { shell: Shell }) {
       </div>
       <Dock shell={shell} />
       <BizMenu shell={shell} />
+      <StopMenu shell={shell} />
     </>
   );
 }

@@ -39,7 +39,7 @@ export function runCard(c: any) {
   const what = search ? `${rowsN} step${rowsN === 1 ? '' : 's'} · ${run.count} found` : run.kind === 'file' ? `1 file · ${run.count} facts`
     : run.kind === 'site' ? `${rowsN} page${rowsN === 1 ? '' : 's'} · ${run.count} facts`
     : run.kind === 'ideas' ? `${run.count} idea${run.count === 1 ? '' : 's'}` : run.kind === 'study' ? `${rowsN} page${rowsN === 1 ? '' : 's'} · ${run.count} posts read` : `${rowsN} step${rowsN === 1 ? '' : 's'}`;
-  const stopArg = run.stop ?? run.id;
+  const stopArg = run.stop ?? (['site', 'search', 'file'].includes(run.kind) ? `${run.id}:now` : run.id); // a chat you're in: stop at once
   // Booked for later (a scheduled post): say when, not "waiting".
   const booked = run.queued ? goesUp({ run_at: run.at }) : '';
   // Held by the business's settings (quiet hours, paused, today's limit used): say so, without a spinner.

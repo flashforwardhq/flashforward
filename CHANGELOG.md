@@ -4,6 +4,35 @@ The app's own changes: the loop, approvals, connectors, the database and the das
 own changelog in its folder (`modules/<id>/CHANGELOG.md`). How versions work: [AGENTS.md → Versions](AGENTS.md#versions)
 and [RELEASING.md](RELEASING.md).
 
+## 1.3.0 (2026-12-06)
+
+- **Stop asks first, on every job.** Every Stop button on a run card (Activity, the tools' pages, Flash chats) opens a
+  small menu: **Just stop**, or stop and run it again **in an hour**, **tonight at 20:00**, **tomorrow at 09:00**, or
+  at a time you pick (`frontend/components/StopMenu.tsx`, actions `stopRun` / `stopNow` / `stopAt`). Running it again
+  is the loop's existing "Stop and run again at…" (`POST /runs/<id>/stop` with `runAt`), as on Settings → The loop:
+  the same step with the same input, run then like work you started. The chats you're in while they run (reading your
+  website in the profile interview, finding competitors, reading a file) keep a plain Stop.
+- An update from Flash that's a note (a module telling you something, `followups.source = 'note'`) doesn't show an
+  empty "You said" line.
+
+## 1.2.0 (2026-12-05)
+
+- **Ready for you, from any chat:** a chat opened from a task or an approval has **Later**, **Ask for changes**,
+  **Research** and **Discard** above the message box (`frontend/screens/flash/Flash.tsx` `ReadyBar`,
+  `lib/dashboard/ready-chat.ts`). The same in your own words ("push this a month", "drop it", "find out if…"): Flash
+  ends its reply with one `DO:` line (`src/flash.ts` `readyLines`, also in working chats) and a card asks you to
+  confirm it before anything happens.
+  - **Later** takes a task or an approval out of Ready for you until a day (tomorrow, a week, a month, or a day you
+    pick) and it comes back by itself; Ready for you lists them under **Later** with **Bring back now**. A Social post
+    moves to the new day on the calendar instead; a directory batch comes back as that day's batch.
+  - **Discard** on a task keeps it in History → Discarded with **Bring back** (a Game plan task behind it is dropped);
+    on an approval it works as before.
+  - **Ask for changes** on an approval makes a new version as before; on a task, and **Research** on either, Flash
+    works it as a follow-up (`src/followup.ts`, new sources `change` and `research`) and writes back in the same chat.
+- Migration `ready_later`: `later` on tasks and items, `discarded_at` on tasks (columns, so a module re-saving a task
+  can't wipe them). New routes: `tasks|items/<id>/later`, `tasks/<id>/discard`, `followups/new`. Tests:
+  `test/ready-later.test.ts`.
+
 ## 1.1.0 (2026-12-05)
 
 Harsh's branch merged onto the 1.0.0 baseline: its 1.2.0–1.2.2 are kept below as they were written.

@@ -14,6 +14,7 @@ import { bizName, chat, conn, firstSel, fuNew, fuSel, gkey, groupHeads, groupOf,
 import type { Msg } from './store.ts';
 import { refresh, saveTask, watchRun } from './tasks.ts';
 import { clock, esc } from './util.ts';
+import { bringBack, confirmDo, dayFrom, readyDo, subjectOf } from './ready-chat.ts';
 // ---------------------------------------------------------------- actions
 export const current = () => S.ready.find((x: any) => x.id === S.sel) ?? S.ready[0];
 // Take an item out of the queue and keep the selection sensible.
@@ -111,6 +112,30 @@ export function section(id: string) {
 }
 
 export const ACT: Record<string, (arg: string, el: HTMLElement) => void> = {
+  // Ready for you, from any chat (ready-chat.ts): the buttons above the message box, and Flash's DO cards.
+  readyMenu: () => { S.fl.later = !S.fl.later; render(); },
+  readyLater: (a, el) => {
+    const day = a === 'tomorrow' ? dayFrom(1) : a === 'week' ? dayFrom(7) : a === 'month' ? dayFrom('month') : a || (el as HTMLInputElement).value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
+    S.fl.later = false; render();
+    void readyDo(chat(), 'LATER', day);
+  },
+  readyDiscard: () => { S.fl.later = false; void readyDo(chat(), 'DISCARD', ''); },
+  readyArm: (a) => {
+    const kind = a === 'CHANGE' ? 'CHANGE' : 'RESEARCH';
+    const sub = subjectOf(chat());
+    // An approval talked through already: "Ask for changes" sends what you settled on, as before.
+    if (kind === 'CHANGE' && sub?.kind === 'item' && S.fl.msgs.some((m: Msg) => m.from === 'you')) { ACT.chatEdits('', document.body); return; }
+    S.fl.arm = S.fl.arm === kind ? '' : kind; S.fl.later = false; render();
+    (document.querySelector('.composer .ask-f input') as HTMLInputElement | null)?.focus();
+  },
+  readyConfirm: (a) => { void confirmDo(a); },
+  laterBack: (a) => { const [what, id] = a.split('|'); void bringBack(what === 'items' ? 'items' : 'tasks', id); },
+  taskBack: (id) => {
+    const t = S.tasks.find((x: any) => x.id === id);
+    void api.reopenTask(id).then(async () => { if (t) Object.assign(t, { status: 'open', note: '', discarded_at: undefined }); await refresh(); render(); toast('Back in Ready for you.', 'check'); })
+      .catch((e) => toast(esc(e.message), 'alert'));
+  },
   // businesses
   menu: () => {
     S.menu = !S.menu; S.adding = false; S.addErr = '';
@@ -287,11 +312,35 @@ export const ACT: Record<string, (arg: string, el: HTMLElement) => void> = {
     (document.getElementById('dock-in') as HTMLInputElement | null)?.focus();
   },
   askBrain: () => openDockWith('Ask me anything about what I know of your business, like “what are you unsure about?” To change a fact, click it and edit it.'),
-  stopRun: (a) => {
-    if (/^\d+$/.test(a)) { void api.stopRun(Number(a)); toast('Stopping. Flash keeps what it found so far.', 'pause'); return; }
+  // Stop on any job asks first: just stop, or stop and run it again later (app 1.3.0; POST /runs/<id>/stop with runAt,
+  // the same "Stop and run again at…" as Settings → The loop). "<id>:now" stops at once (a chat you're in, like the
+  // website reading in the profile interview, where running it later would leave the chat hanging).
+  stopRun: (a, el) => {
+    const [id, mode] = a.split(':');
+    if (/^\d+$/.test(id)) {
+      if (mode === 'now' || !el?.getBoundingClientRect) { void api.stopRun(Number(id)); toast('Stopping. Flash keeps what it found so far.', 'pause'); return; }
+      const r = el.getBoundingClientRect();
+      S.stopAsk = { run: Number(id), x: r.left, top: r.top, bottom: r.bottom };
+      render();
+      return;
+    }
     const run = S.fileRuns[a];
     if (run?.status === 'run') { run.status = 'stopped'; runCtl?.abort(); render(); }
   },
+
+  stopNow: (a) => { S.stopAsk = null; void api.stopRun(Number(a)); toast('Stopping. Flash keeps what it found so far.', 'pause'); render(); },
+  stopAt: async (a) => {
+    const i = a.indexOf('|'), id = Number(a.slice(0, i)), at = new Date(a.slice(i + 1));
+    S.stopAsk = null; render();
+    if (Number.isNaN(+at) || +at <= Date.now()) { toast('Choose a time in the future.', 'alert'); return; }
+    try {
+      const r = await api.moveRun(id, at.toISOString());
+      if (!r.ok) { toast('It had already finished, so nothing was moved.', 'alert'); return; }
+      toast(`Stopped. It runs again ${at.toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}, with what it was given, and keeps what it found so far.`, 'clock');
+      await refresh(); render();
+    } catch (e: any) { toast(`Couldn’t move it: ${esc(e.message)}`, 'alert'); }
+  },
+  stopClose: () => { S.stopAsk = null; render(); },
 
   // settings
   level: (a) => { S.level = a; render(); },
@@ -438,6 +487,7 @@ document.addEventListener('input', (e) => {
   if (el.id === 'page-in' || el.id === 'dock-in') S.fl.draft = el.value;
 });
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && S.stopAsk) { S.stopAsk = null; render(); return; }
   if (e.key === 'Escape' && S.menu) { S.menu = false; render(); return; }
   if (e.key === 'Escape' && S.dock) { S.dock = false; render(); return; }
   if (e.key === 'Escape' && S.fuOpen) { S.fuOpen = 0; S.fuReply = 0; render(); return; }

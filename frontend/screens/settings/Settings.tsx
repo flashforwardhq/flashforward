@@ -91,7 +91,7 @@ export function Settings({ shell }: { shell: Shell }) {
           <p className="muted sm-t">Quiet hours and the daily limit follow this clock.</p>
         </section>
 
-        <LoopNow loop={loop} />
+        <LoopNow loop={loop} shell={shell} />
 
         <AgentCard toast={shell.toast} />
 

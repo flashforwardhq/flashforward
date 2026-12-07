@@ -19,6 +19,36 @@ const MODES: [string, string, string][] = [
   ['all', 'Allow everything', 'Nothing asks. Flash only does what you agreed here.'],
 ];
 
+/** Above the message box in a chat opened from Ready for you: move it later, discard it, ask for changes, research.
+ *  The same work from words: Flash proposes it with a card you confirm (lib/dashboard/ready-chat.ts). */
+function ReadyBar({ shell, sub, talked }: { shell: Shell; sub: any; talked: boolean }) {
+  const fl = shell.S.fl;
+  const isTask = sub.kind === 'task';
+  const dated = !isTask && sub.it.tool === 'social' && sub.it.kind === 'post' && sub.it.slot;
+  const tomorrow = new Date(Date.now() + 864e5).toLocaleDateString('en-CA');
+  return (
+    <div className="ready-bar">
+      {fl.arm ? <span className="rb-arm"><Icon name={fl.arm === 'RESEARCH' ? 'search' : 'edit'} size={13} /> {fl.arm === 'RESEARCH' ? 'Type what Flash should look into, then send.' : 'Type what should change, then send.'}
+        <button className="btn sm ghost" onClick={shell.on('readyArm', fl.arm)}>Cancel</button></span> : <>
+        <div className="rb-later">
+          <button className={`btn sm ghost${fl.later ? ' on' : ''}`} onClick={shell.on('readyMenu')} aria-haspopup="menu" aria-expanded={fl.later}><Icon name="clock" size={13} /> {dated ? 'Move to another day' : 'Later'}</button>
+          {fl.later ? <div className="rb-menu" role="menu">
+            {dated ? null : <>
+              <button role="menuitem" onClick={shell.on('readyLater', 'tomorrow')}>Tomorrow</button>
+              <button role="menuitem" onClick={shell.on('readyLater', 'week')}>In a week</button>
+              <button role="menuitem" onClick={shell.on('readyLater', 'month')}>In a month</button></>}
+            <label className="rb-pick">{dated ? 'Day' : 'Pick a day'}<input type="date" min={tomorrow} onChange={shell.on('readyLater')} aria-label="Pick a day" /></label>
+          </div> : null}
+        </div>
+        <button className="btn sm ghost" onClick={shell.on('readyArm', 'CHANGE')} data-hint={isTask ? 'Tell Flash how this task should change' : talked ? 'Send what you settled on here as changes' : 'Tell Flash what to change'}><Icon name="edit" size={13} /> Ask for changes</button>
+        <button className="btn sm ghost" onClick={shell.on('readyArm', 'RESEARCH')} data-hint="Flash looks into it and writes back here"><Icon name="search" size={13} /> Research</button>
+        <span className="grow" />
+        <button className="btn sm ghost danger" onClick={shell.on('readyDiscard')}><Icon name="x" size={13} /> Discard</button>
+      </>}
+    </div>
+  );
+}
+
 function Card({ shell, c }: { shell: Shell; c: any }) {
   const { S, D } = shell;
   if (c.type === 'items') {
@@ -99,9 +129,11 @@ function Convo({ shell, where }: { shell: Shell; where: 'page' | 'dock' }) {
   });
   const prof = shell.profChat();
   const ph = where === 'page' && prof && S.prof.phase === 'site' ? 'yourwebsite.com' : where === 'page' && prof && S.prof.phase === 'ask' ? 'Type your answer…'
+    : fl.arm === 'RESEARCH' ? 'What should Flash find out?' : fl.arm === 'CHANGE' ? 'What should change?'
     : where === 'dock' ? `Ask Flash about ${shell.pageName().split(' · ')[0]}…` : 'Ask Flash anything…';
   // A chat about an approval (Ask Flash on it): once you've talked it through, send what you settled on as edits.
-  const about = fl.msgs[0]?.item ? S.ready.find((r: any) => r.id === fl.msgs[0].item) : null;
+  // Opened from Ready for you (a task, or an approval still waiting): Later, Discard, Ask for changes, Research.
+  const sub = shell.readySubject();
   const talked = fl.msgs.some((m: any) => m.from === 'you');
   // A Flash task whose chat works in a folder (publishing blocked): how much Claude Code may do without asking.
   const cardsOk = !agent || agent === 'claude';
@@ -114,10 +146,7 @@ function Convo({ shell, where }: { shell: Shell; where: 'page' | 'dock' }) {
         {fl.typing ? <div className="msg flash"><Mark size={26} className="av-flash" /><div className="m-body"><div className="bubble typing"><i /><i /><i /></div>{fl.doing ? <div className="m-doing">{fl.doing}</div> : null}</div></div> : null}
       </div>
       <div className="composer">
-        {about && !fl.msgs[0].sent ? (
-          <div className="chat-item"><Icon name="edit" size={13} /><span className="grow">{talked ? 'Happy with what we discussed?' : 'Talk it through, then send your changes from here.'}</span>
-            <button className={`btn sm${talked ? ' primary' : ''}`} onClick={shell.on('chatEdits')} disabled={!talked}>Ask Flash to make these changes</button></div>
-        ) : null}
+        {sub ? <ReadyBar shell={shell} sub={sub} talked={talked} /> : null}
         {shell.workTask() ? (
           <div className="chat-mode"><span className="muted sm-t">Flash can</span>
             {MODES.map(([k, l, tip]) => {
