@@ -61,7 +61,7 @@ import { runAudit } from './lib/audit.ts';
 import { byCheck, CHECKS } from './lib/checks.ts';
 import * as data from './lib/data.ts';
 import { runResearch, proposeQuestions, runSeeds, runPlannerPart, runSerpPart, type PlannerRead } from './lib/research.ts';
-import { runAiCheck, aiSource } from './lib/ai-check.ts';
+import { runAiCheck, aiSource, aiCheckDue } from './lib/ai-check.ts';
 import { runTask, answerTask, itemFeedback, newPageWaits } from './lib/work.ts';
 import * as dl from './lib/downloads.ts';
 import { combineGscExports, GSC_ZIP_LIMIT, gscExportName, readGscExport } from './lib/gsc-export.ts';
@@ -941,13 +941,19 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
         due.push({ step: 'gsc_chrome', why: 'Nightly Search Console read in Chrome', key: `seo.gsc_chrome:${b.id}:${today()}`, business: b.id, maxAttempts: 1 });
       // The AI answers, every 3 days in the evening (decided 2026-11-30; was daily), once buyer questions are approved: by
       // key, or in debug Chrome while it's open (Flash doesn't open a Chrome window by itself when nobody asked). Counted
-      // in calendar days from the last check that finished; a stopped or failed one doesn't count.
-      if (new Date().getHours() >= 19 && !(await S.stepRunning(b.id, 'ai_check')) && (await S.liveQuestions(b.id)).length) {
-        const [lastOk] = await q(`SELECT ended_at FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = 'ai_check' AND status = 'done' ORDER BY id DESC LIMIT 1`, [b.id]);
-        const dayOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-        const days = lastOk?.ended_at ? Math.round((dayOf(new Date()) - dayOf(new Date(lastOk.ended_at))) / 864e5) : Infinity;
+      // in calendar days from the last complete check (SEO 1.2.0: every question asked on every site that didn't block
+      // us; a site that blocks is skipped, not retried). The first one is the first pass's (lib/first-pass.ts).
+      // A due check that was cut off (FlashForward crashed or restarted, or a plain Stop) isn't complete: the next
+      // morning from 09:00 a fill-in asks only the questions it didn't get to (owner's call, 2026-12-06).
+      if (!(await S.stepRunning(b.id, 'ai_check')) && (await S.liveQuestions(b.id)).length) {
+        const [lastOk] = await q(`SELECT id, ended_at FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = 'ai_check' AND status = 'done' ORDER BY id DESC LIMIT 1`, [b.id]);
         const c = await data.connected(b.id);
-        if (lastOk && days >= 3 && (c.dataforseo || c.treg || c.debug_chrome)) due.push({ step: 'ai_check', why: 'AI answers check, every 3 days', key: `seo.ai_check:${b.id}:${today()}`, business: b.id, maxAttempts: 1 });
+        if (lastOk?.ended_at && (c.dataforseo || c.treg || c.debug_chrome)) {
+          const [cut] = await q(`SELECT created_at FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = 'ai_check' AND status IN ('failed', 'skipped') AND id > $2 ORDER BY id DESC LIMIT 1`, [b.id, lastOk.id]);
+          const next = aiCheckDue(new Date(lastOk.ended_at), cut ? new Date(cut.created_at) : null);
+          if (next === 'fill') due.push({ step: 'ai_check', why: 'AI answers check: carrying on the one that was cut off', key: `seo.ai_check:${b.id}:fill:${today()}`, business: b.id, maxAttempts: 1, input: { fill: true } });
+          if (next === 'check') due.push({ step: 'ai_check', why: 'AI answers check, every 3 days', key: `seo.ai_check:${b.id}:${today()}`, business: b.id, maxAttempts: 1 });
+        }
       }
       // A Game plan task that was dropped or finished closes its cards in Ready for you ("Do" / "Flash asks you").
       for (const t of await store.listTasks(b.id)) {

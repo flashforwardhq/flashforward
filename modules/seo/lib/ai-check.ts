@@ -4,6 +4,7 @@
 // the answer is a numbered list; cited = a link to its site among the sources; rivals = competitors named. The raw answer is kept, so the
 // scoring can be done again later without asking again. See modules/seo/skills/ai-answers.md.
 import * as store from '../../../src/store.ts';
+import { q as sql } from '../../../src/db.ts';
 import type { StepContext } from '../../../src/tools/types.ts';
 import * as S from './store.ts';
 import * as data from './data.ts';
@@ -12,6 +13,18 @@ import * as dbg from './debug-chrome.ts';
 export const ENGINE_NAME: Record<data.AiEngine, string> = { ai_overview: 'Google AI Overview', ai_mode: 'Google AI Mode', chatgpt: 'ChatGPT' };
 const ENGINES: data.AiEngine[] = ['ai_overview', 'ai_mode', 'chatgpt'];
 const pause = (ms: number, signal: AbortSignal) => new Promise<void>((ok) => { const t = setTimeout(ok, ms); signal.addEventListener('abort', () => { clearTimeout(t); ok(); }, { once: true }); });
+/** Google's two engines are one site: a Google block stops both. */
+export const SITE: Record<data.AiEngine, 'google' | 'chatgpt'> = { ai_overview: 'google', ai_mode: 'google', chatgpt: 'chatgpt' };
+export const SITE_NAME = { google: 'Google', chatgpt: 'ChatGPT' } as const;
+export type Blocked = Partial<Record<'google' | 'chatgpt', { why: string; after: number; of: number }>>;
+/** Why an engine didn't answer: it refused us (blocked), it was slow (timeout), or something else broke (error). */
+export function failKind(err: any): 'blocked' | 'timeout' | 'error' {
+  if (err?.kind === 'blocked' || err?.kind === 'timeout') return err.kind;
+  const m = String(err?.message ?? err);
+  if (/instead of results|message box|log ?in|bot check|captcha|too many requests|rate limit|\b429\b/i.test(m)) return 'blocked';
+  if (/in time|within \d+ ?s|timed? ?out|timeout/i.test(m)) return 'timeout';
+  return 'error';
+}
 const word = (s: string) => new RegExp(`\\b${s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
 
 /** Which way to ask: the one given, else a paid key, else debug Chrome. */
@@ -22,7 +35,20 @@ export async function aiSource(bid: number, want?: string): Promise<data.Source 
   return 'debug_chrome';
 }
 
-export async function runAiCheck(ctx: StepContext) {
+/**
+ * Is an AI answers check due now, after the first one? 'check' every 3 calendar days from the last complete one, in
+ * the evening (from 19:00); 'fill' the morning (from 09:00) after a due check was cut off (a crash, a plain Stop), to
+ * ask only what it didn't get to. A check cut off before its due day (one you started yourself, say) doesn't need one.
+ */
+export function aiCheckDue(lastOk: Date, cut: Date | null, now = new Date()): 'check' | 'fill' | null {
+  const dayOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = (d: Date) => Math.round((dayOf(now) - dayOf(d)) / 864e5);
+  if (cut && cut > lastOk && days(lastOk) - days(cut) >= 3 && days(cut) >= 1) return now.getHours() >= 9 ? 'fill' : null;
+  return days(lastOk) >= 3 && now.getHours() >= 19 ? 'check' : null;
+}
+/** `o` is for tests: a stand-in for the engines, and no pause between questions. */
+export async function runAiCheck(ctx: StepContext, o: { ask?: typeof data.aiAnswer; pauseMs?: number } = {}) {
+  const ask = o.ask ?? data.aiAnswer;
   const bid = ctx.business!;
   const qs = await S.liveQuestions(bid);
   if (!qs.length) throw new Error('No buyer questions yet. Approve the ones keyword research proposes, or add your own on the Keywords tab.');
@@ -32,44 +58,118 @@ export async function runAiCheck(ctx: StepContext) {
   const m = data.marketOf(site.goals?.market);
   const via = await aiSource(bid, ctx.input?.source as string | undefined);
   if (!via) throw new Error('That source isn’t connected.');
-  if (via === 'debug_chrome') await dbg.launch();
+  if (via === 'debug_chrome' && !o.ask) await dbg.launch();
   const engines = (Array.isArray(ctx.input?.engines) ? ctx.input.engines : ENGINES).filter((e: string) => ENGINES.includes(e as data.AiEngine)) as data.AiEngine[];
   const names = rivals.filter((r: any) => r.status !== 'dropped' && r.name).map((r: any) => String(r.name));
 
   const out: any = { items: [], source: via, asked: 0, named: 0, cited: 0, cost: 0 };
   out.items.push({ k: 'note', text: `Asking ${qs.length} question${qs.length > 1 ? 's' : ''} on ${engines.map((e) => ENGINE_NAME[e]).join(', ')} through ${data.SOURCE_NAME[via]}${via === 'debug_chrome' ? ', logged out, a little apart like a person' : ''}` });
   ctx.progress(out);
-  const stopped = new Set<data.AiEngine>();
+  // How the check goes (owner's call, 2026-12-06): each site is asked until it answers everything or blocks us. A
+  // block (a bot check, a rate limit, a login wall, or 2 timeouts in a row) stops that site for the rest of this check,
+  // with no retry and no reschedule; the other site carries on, and the check still counts as complete. What was
+  // blocked is kept in the output (`blocked`), and the questions it didn't answer are left out of the numbers.
+  const blockedBy: Blocked = {};
+  // A fill-in (input.fill): this carries on a check that was cut off (a crash, or a plain Stop), so the questions it
+  // already asked aren't asked again, and a site that blocked us in it stays skipped. Only cut-off checks since the
+  // last complete one, and from the last 4 days, count.
+  const have = new Set<string>();
+  if (ctx.input?.fill) {
+    const [ok] = await sql(`SELECT ended_at FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = 'ai_check' AND status = 'done' ORDER BY id DESC LIMIT 1`, [bid]);
+    const cut = await sql(`SELECT id, output, created_at FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = 'ai_check' AND status IN ('failed', 'skipped')
+                            AND id <> $2 AND created_at > greatest($3::timestamptz, now() - interval '4 days')`, [bid, ctx.run ?? 0, ok?.ended_at ?? '-infinity']);
+    if (cut.length) {
+      for (const r of await sql(`SELECT question_id, engine FROM seo_ai_runs WHERE business_id = $1 AND run_id = ANY($2::bigint[])`, [bid, cut.map((c: any) => c.id)]))
+        have.add(`${r.question_id}:${r.engine}`);
+      for (const c of cut) Object.assign(blockedBy, c.output?.blocked ?? {});
+      const left = qs.length * engines.length - have.size;
+      out.items.push({ k: 'note', text: `Carrying on the check that was cut off: ${have.size} answer${have.size === 1 ? '' : 's'} already in, asking the ${Math.max(left, 0)} left.` });
+    }
+  }
+  const slow: Record<string, number> = {}; // timeouts in a row, per engine (a block stops the whole site)
+  const done: Record<string, number> = {};
+  let broken = 0; // our side failing in a row (debug Chrome closed or crashed): that's a crash, not a complete check
   for (const [qi, q] of qs.entries()) {
     for (const e of engines) {
       if (ctx.signal.aborted) throw new Error('Stopped.');
+      const site = SITE[e];
+      if (blockedBy[site] || have.has(`${q.id}:${e}`)) continue;
       const row = { k: 'row', id: `${q.id}:${e}`, label: q.question, target: ENGINE_NAME[e], tool: ENGINE_NAME[e], status: 'run' };
       out.items.push(row); ctx.progress(out);
-      if (stopped.has(e)) { row.status = 'err'; ctx.progress(out); continue; }
       const rec: S.AiRun = { question_id: q.id, engine: e, source: via, answered: false, grounded: false, named: false, cited: false, rivals: [], links: [], answer: '', error: '', cost: 0, run_id: ctx.run };
       try {
-        const a = await data.aiAnswer(bid, e, q.question, m, { source: via });
+        const a = await ask(bid, e, q.question, m, { source: via });
         const hit = data.mentions(a, brand, url);
         Object.assign(rec, {
           answered: !!a.text, grounded: a.links.length > 0, named: hit.named, cited: hit.cited, position: hit.position, items: a.items ?? [], links: a.links.slice(0, 40), answer: a.text, cost: a.cost ?? 0,
           rivals: names.filter((n) => word(n).test(a.text)),
         });
-        if (!a.text) rec.error = e === 'ai_overview' ? 'No AI Overview shown' : 'No answer';
-        row.status = a.text ? 'ok' : 'skip';
+        // Google showing no AI Overview is a real result. Another engine with nothing to say didn't answer.
+        if (!a.text) { rec.error = e === 'ai_overview' ? 'No AI Overview shown' : 'No answer'; rec.failed = e !== 'ai_overview'; }
+        row.status = rec.failed ? 'err' : a.text ? 'ok' : 'skip';
+        if (!rec.failed) slow[e] = 0;
+        broken = 0;
       } catch (err: any) {
-        rec.error = err.message; row.status = 'err';
-        // A bot check or a login wall: stop asking that engine for the rest of this run. Flash never gets around a check.
-        if (/instead of results|message box|log in|bot check|captcha/i.test(err.message)) { stopped.add(e); out.items.push({ k: 'note', text: `${ENGINE_NAME[e]} stopped answering (${err.message}). Skipping it for the rest of this run.` }); }
+        rec.error = String(err?.message ?? err); rec.failed = true; row.status = 'err';
+        const kind = failKind(err);
+        if (kind === 'error' && ++broken >= 3) throw new Error(`The check stopped: ${rec.error} three times in a row. It isn’t counted as complete, so the questions it didn’t get to are asked tomorrow morning.`);
+        const why = kind === 'timeout' && (slow[e] = (slow[e] ?? 0) + 1) >= 2 ? `it didn’t answer in time twice in a row (${rec.error})` : kind === 'blocked' ? rec.error : '';
+        if (why) {
+          blockedBy[site] = { why, after: done[site] ?? 0, of: qs.length };
+          out.items.push({ k: 'note', text: `${SITE_NAME[site]} blocked us after ${done[site] ?? 0} of ${qs.length} questions: ${why}. Not asking it again in this check; its other questions are left out of the numbers.` });
+        }
       }
       await S.saveAiRun(bid, rec);
-      out.asked++; out.cost += rec.cost; if (rec.named) out.named++; if (rec.cited) out.cited++;
+      if (!rec.failed) { out.asked++; out.cost += rec.cost; if (rec.named) out.named++; if (rec.cited) out.cited++; } else out.failed = (out.failed ?? 0) + 1;
+      if (engines.filter((x) => SITE[x] === site).at(-1) === e) done[site] = qi + 1;
       ctx.progress(out);
-      if (via === 'debug_chrome' && !(qi === qs.length - 1 && e === engines.at(-1))) await pause(15_000 + Math.random() * 15_000, ctx.signal);
+      const more = qi < qs.length - 1 || engines.indexOf(e) < engines.length - 1;
+      const someoneLeft = engines.some((x) => !blockedBy[SITE[x]]);
+      if (via === 'debug_chrome' && more && someoneLeft) await pause(o.pauseMs ?? 15_000 + Math.random() * 15_000, ctx.signal);
     }
+    if (!engines.some((x) => !blockedBy[SITE[x]])) break;
   }
+  out.blocked = blockedBy;
+  // Every question was asked on every site that didn't block us: the check is complete (a crash or a stop never gets here).
+  out.complete = true;
+  await noteRepeatedBlocks(bid, blockedBy).catch((e) => ctx.log(`couldn’t leave the note about blocks: ${e.message}`));
   out.cost = Math.round(out.cost * 1000) / 1000;
   return {
-    summary: `Asked ${qs.length} questions on ${engines.length} engines: named in ${out.named}, cited in ${out.cited} of ${out.asked} answers${out.cost ? ` · $${out.cost}` : ''}`,
+    summary: `Asked ${qs.length} questions on ${engines.length} engines: named in ${out.named}, cited in ${out.cited} of ${out.asked} answers${out.cost ? ` · $${out.cost}` : ''}`
+      + Object.entries(blockedBy).map(([k, b]) => ` · ${SITE_NAME[k as 'google']} blocked us after ${b!.after} of ${b!.of}`).join(''),
     output: out,
   };
+}
+
+/** A day as the owner reads it: "6 Dec". */
+const dayLabel = (d: Date | string) => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+export const BLOCK_NOTE_AFTER = 3;
+/**
+ * A site that blocked us in 3 complete checks in a row: one note in Ready for you (an update from Flash with Got it,
+ * not a task), once per run of blocks (owner's call, 2026-12-06). No retry: it only says so, with what each check saw
+ * and what the owner could do. `now` is this check's `blocked`; it isn't marked done yet.
+ */
+export async function noteRepeatedBlocks(bid: number, now: Blocked) {
+  const before = await sql(`SELECT id, output, ended_at FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = 'ai_check' AND status = 'done' ORDER BY id DESC LIMIT 30`, [bid]);
+  for (const site of ['google', 'chatgpt'] as const) {
+    if (!now[site]) continue;
+    const streak: { at: Date | string; b: { why: string; after: number; of: number } }[] = [{ at: new Date(), b: now[site]! }];
+    let first = 'now';
+    for (const r of before) { const b = r.output?.blocked?.[site]; if (!b) break; streak.push({ at: r.ended_at, b }); first = String(r.id); }
+    if (streak.length < BLOCK_NOTE_AFTER) continue;
+    const key = `ai-blocked:${site}:${first}`;
+    if ((await sql(`SELECT 1 FROM followups WHERE business_id = $1 AND context->>'key' = $2 LIMIT 1`, [bid, key])).length) continue;
+    const name = SITE_NAME[site], other = site === 'google' ? 'ChatGPT' : 'Google';
+    const since = dayLabel(streak.at(-1)!.at);
+    const id = await store.addFollowUp(bid, { tool: 'seo', source: 'note', comment: '', items: [], context: { key, site }, title: `${name} has blocked the AI answers check ${streak.length} times in a row` });
+    await store.patchFollowUp(bid, id, {
+      status: 'done', done_at: new Date().toISOString(), seen: false,
+      result: {
+        short: `${name} has blocked the last ${streak.length} AI answers checks, so there are no new ${name} answers since ${since}`,
+        checked: streak.slice().reverse().map((x) => `${dayLabel(x.at)}: after ${x.b.after} of ${x.b.of} questions, ${x.b.why.replace(/\.$/, '')}.`).join(' '),
+        did: `Nothing: Flash doesn’t get around a block and doesn’t retry it. ${other} is still asked every 3 days, and the questions ${name} didn’t answer are left out of the numbers, not counted as “not named”. `
+          + `If you want ${name} back: open debug Chrome (SEO & AEO → Setup) and look at what ${name} shows there, or connect DataForSEO or treg, which ask through their API (paid, only if you choose it). Or leave it as it is.`,
+      },
+    });
+  }
 }

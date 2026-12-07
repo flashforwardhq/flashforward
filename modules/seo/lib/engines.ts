@@ -60,7 +60,7 @@ export const ENGINES = {
       if (!paa.length) {
         const ph = [...document.querySelectorAll('h2, h3, [role=heading], span, div')].find((e) => /^People also ask$/i.test((e.innerText || '').trim()));
         let box = ph; for (let i = 0; i < 6 && box && box.parentElement && box.querySelectorAll('[aria-expanded]').length < 2; i++) box = box.parentElement;
-        for (const e of box ? box.querySelectorAll('[aria-expanded]') : []) { const t = (e.innerText || '').split('\n')[0].trim(); if (t && t.length < 200 && /\?$|^(what|which|who|how|is|are|can|does|do|should|why|where|when)\b/i.test(t) && !paa.includes(t)) paa.push(t); }
+        for (const e of box ? box.querySelectorAll('[aria-expanded]') : []) { const t = (e.innerText || '').split('\\n')[0].trim(); if (t && t.length < 200 && /\\?$|^(what|which|who|how|is|are|can|does|do|should|why|where|when)\\b/i.test(t) && !paa.includes(t)) paa.push(t); }
       }
       return JSON.stringify({ results: results.slice(0, 20), ai, paa: paa.slice(0, 12) });
     })()`,

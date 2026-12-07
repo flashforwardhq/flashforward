@@ -4,6 +4,36 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a check, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.2.0 (2026-12-06)
+
+For FlashForward `1.2.0`. The AI answers check, per the owner's rules of 2026-12-06.
+
+- **Our own glitch isn't an error any more.** Reading a page in the half second it switches (a redirect, the jump after
+  Enter) failed with "Cannot find default execution context"; debug Chrome now reads again a moment later
+  (`lib/debug-chrome.ts` → `steady`). On 6 Dec it failed 12 of 28 checks.
+- **A site that blocks us is skipped, not retried.** Google (AI Overview + AI Mode, one site) and ChatGPT are asked
+  until they answer everything or block us: a bot check, a rate limit, a login wall, no message box, or 2 timeouts in a
+  row on one engine. A blocked site isn't asked again in that check, the other carries on, and the check still counts
+  as complete. What was blocked, after how many questions and why, is in the run (`output.blocked`) and its summary.
+  A timeout now says what the page showed.
+- **Failed answers are left out of the numbers** (new column `seo_ai_runs.failed`, filled for older rows): a timeout, a
+  block or our glitch isn't "asked, not named". Google showing no AI Overview is still a real result. An empty AI Mode
+  reply is a failure, not a result.
+- **Complete = every question asked on every site that didn't block us.** A crash (or debug Chrome dying: 3 errors in a
+  row) or a plain Stop isn't complete. The first check retries each morning until one is complete; after it, the check
+  runs every 3 days in the evening from the last complete one, and a due check that was cut off is carried on the next
+  morning from 09:00, asking only what it didn't get to (`input.fill`, `aiCheckDue`).
+- Checks from before 1.2.0 that asked every question but were marked "Stopped part-way" because FlashForward restarted
+  are counted as done (migration `seo_ai_complete_runs`). For Pillar that's 4 and 5 Dec, so the first pass moves on.
+- **Google's results are read again.** Since 5 Dec the script that reads Google's page (`lib/engines.ts`, the "People
+  also ask" line) didn't parse: a `\n` written once inside the template string. Every debug Chrome read of Google came
+  back empty, so the AI Overview was saved as "No AI Overview shown" and a Google results read found nothing. Fixed,
+  and `test/seo-engines.test.ts` now compiles every engine script. The 21 empty AI Overview reads of 5–6 Dec are
+  marked failed and left out of the numbers (migration `seo_ai_overview_unread`).
+- **Debug Chrome works behind what you're doing.** Each read opens in a window of its own behind yours (FlashForward
+  1.3.0, `openTab`), so a check never switches you to its window. Keyword Planner comes forward only when you started
+  the check and it needs you.
+
 ## 1.1.0 (2026-12-05)
 
 For FlashForward `1.1.0`. Harsh's branch merged onto the 1.0.0 baseline: its 1.2.0–1.6.2 are kept below as they were written.

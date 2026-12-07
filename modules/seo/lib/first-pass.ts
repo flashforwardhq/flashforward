@@ -16,7 +16,7 @@ export type PassStep = { step: string; after: string[]; label: string; why: stri
 
 export const FIRST_PASS: PassStep[] = [
   { step: 'questions', after: ['research'], label: 'Buyer questions', why: 'Buyer questions, after the research', input: { onlyIfMissing: true } },
-  { step: 'ai_check', after: ['questions'], label: 'The first AI answers check', why: 'First AI answers check, after the buyer questions' },
+  { step: 'ai_check', after: ['questions'], label: 'The first AI answers check', why: 'First AI answers check, after the buyer questions', input: { fill: true } },
   { step: 'index_watch', after: ['research'], label: 'The first indexing check', why: 'First Google indexing check' },
   { step: 'rank_watch', after: ['research'], label: 'The first ranking watch', why: 'First ranking watch, after the research' },
   { step: 'serp_study', after: ['rank_watch'], label: 'The first competitor study', why: 'Why the top pages rank (first briefs)' },
@@ -40,7 +40,7 @@ export const REPORT_PASS: PassStep[] = [
   { step: 'serp_read', after: ['kw_planner'], label: 'Google results and “People also ask”', why: 'Keyword research: who ranks on Google, and “People also ask”' },
   { step: 'research', after: ['serp_read'], label: 'Targets and buyer questions', why: 'Keyword research: choosing the targets and buyer questions' },
   { step: 'questions', after: ['research'], label: 'Buyer questions', why: 'Buyer questions, after the research', input: { onlyIfMissing: true } },
-  { step: 'ai_check', after: ['questions'], label: 'AI answers check', why: 'First AI answers check, after the buyer questions' },
+  { step: 'ai_check', after: ['questions'], label: 'AI answers check', why: 'First AI answers check, after the buyer questions', input: { fill: true } },
   { step: 'rank_watch', after: ['research'], label: 'Ranking watch', why: 'First ranking watch, after the research' },
   { step: 'serp_study', after: ['rank_watch'], label: 'Competitor study', why: 'Why the top pages rank (first briefs)' },
   { step: 'index_watch', after: ['research'], label: 'Google indexing', why: 'First Google indexing check' },

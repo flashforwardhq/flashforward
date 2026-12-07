@@ -458,11 +458,13 @@ export async function liveQuestions(bid: number) {
 export type AiRun = {
   question_id: number; engine: string; source: string; answered: boolean; grounded: boolean; named: boolean; cited: boolean; position?: number | null; items?: { t: string; k: string }[];
   rivals: string[]; links: string[]; answer: string; error: string; cost: number; run_id: number | null;
+  /** It failed (our glitch, a timeout, a block): kept, but not a result, so left out of the numbers (SEO 1.2.0). */
+  failed?: boolean;
 };
 export async function saveAiRun(bid: number, r: AiRun) {
-  await q(`INSERT INTO seo_ai_runs (business_id, question_id, engine, source, answered, grounded, named, cited, rivals, links, answer, error, cost, run_id, position, items)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
-  [bid, r.question_id, r.engine, r.source, r.answered, r.grounded, r.named, r.cited, JSON.stringify(r.rivals), JSON.stringify(r.links), r.answer.slice(0, 20000), r.error.slice(0, 500), r.cost, r.run_id, r.position ?? null, JSON.stringify(r.items ?? [])]);
+  await q(`INSERT INTO seo_ai_runs (business_id, question_id, engine, source, answered, grounded, named, cited, rivals, links, answer, error, cost, run_id, position, items, failed)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
+  [bid, r.question_id, r.engine, r.source, r.answered, r.grounded, r.named, r.cited, JSON.stringify(r.rivals), JSON.stringify(r.links), r.answer.slice(0, 20000), r.error.slice(0, 500), r.cost, r.run_id, r.position ?? null, JSON.stringify(r.items ?? []), !!r.failed]);
 }
 /** Score the saved AI answers again with the current names (no engine is asked again). Returns how many changed. */
 export async function rescoreAi(bid: number) {
@@ -494,7 +496,7 @@ export async function brandNames(bid: number): Promise<string[]> {
 /** The AI answers of the last `days` days, per question and engine: runs, how many named or cited, and who's cited instead. */
 export async function aiStats(bid: number, days = 28) {
   const rows = await q(`SELECT question_id, engine, source, answered, grounded, named, cited, rivals, links, position, at FROM seo_ai_runs
-                        WHERE business_id = $1 AND at > now() - make_interval(days => $2) ORDER BY at DESC`, [bid, days]);
+                        WHERE business_id = $1 AND at > now() - make_interval(days => $2) AND NOT failed ORDER BY at DESC`, [bid, days]);
   const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
   const out: Record<string, Record<string, any>> = {};
   for (const r of rows) {

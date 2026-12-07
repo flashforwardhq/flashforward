@@ -6,14 +6,31 @@ import { ENGINES } from './engines.ts';
 
 export { chromePath };
 export const PORT = Number(process.env.FF_DEBUG_CHROME_PORT || 9333);
-export const { base: BASE, alive, launch, readPage } = chromeProfile(PORT, 'debug-chrome');
+const profile = chromeProfile(PORT, 'debug-chrome');
+export const { base: BASE, alive, launch } = profile;
+/** Open a page and read it (src/chrome.ts), read again when it landed on a page switch (our glitch, see `steady`). */
+export async function readPage(url: string, o?: { settleMs?: number; timeoutMs?: number }): Promise<PageRead> {
+  for (let i = 0; ; i++) {
+    try { return await profile.readPage(url, o); }
+    catch (e: any) { if (i >= 2 || !GLITCH.test(String(e?.message))) throw e; await sleep(1000); }
+  }
+}
 
 /** A page that answered but isn't the real thing: a bot check, a consent wall, a login wall. */
 export function blocked(p: PageRead): string {
   const s = `${p.title}\n${p.text.slice(0, 1500)}`;
   if (/just a moment|verify you are human|unusual traffic|captcha|are you a robot/i.test(s)) return 'a bot check';
   if (/before you continue|consent\.google/i.test(s) || /consent\./.test(p.url)) return 'a cookie consent page';
+  if (/too many requests|rate limit|you(’|')ve reached (the|our) limit|try again later|unusual activity/i.test(s)) return 'a “too many requests” page';
+  if (/(log ?in|sign ?in|sign ?up) to continue|log in or sign up to (continue|keep)/i.test(s)) return 'a login wall';
   return '';
+}
+
+/** Why an engine didn't answer (SEO 1.2.0): `blocked` (a bot check, a rate limit, a login wall: it's refusing us), or
+ *  `timeout` (no answer in time, nothing refusing on the page). The AI check stops asking a site that blocks it. */
+export class EngineError extends Error {
+  readonly kind: 'blocked' | 'timeout';
+  constructor(message: string, kind: 'blocked' | 'timeout') { super(message); this.kind = kind; }
 }
 
 // ---------------------------------------------------------------- reading search and AI answers
@@ -21,27 +38,45 @@ export function blocked(p: PageRead): string {
 // that file, not this one. These never click through bot checks or consent walls: they report them and stop.
 
 type Tab = Awaited<ReturnType<typeof cdp>>;
-/** Open a tab on `url`, run `fn` with it, always close it. */
+// Reading a page in the half second it switches to another (a redirect as the tab opens, the jump after Enter) fails
+// with "Cannot find default execution context" or "Execution context was destroyed". That's the timing of our read,
+// not the engine refusing (SEO 1.2.0): read again a moment later, a few times, before calling it an error.
+export const GLITCH = /execution context|Cannot find context|Inspected target navigated/i;
+export function steady(c: Tab): Tab {
+  const evaluate = async (expression: string) => {
+    for (let i = 0; ; i++) {
+      try { return await c.evaluate(expression); }
+      catch (e: any) { if (i >= 6 || !GLITCH.test(String(e?.message))) throw e; await sleep(400 + i * 300); }
+    }
+  };
+  return { ...c, evaluate };
+}
+/** Open `url` in a window behind the owner's, run `fn` with it, always close it. */
 async function withTab<T>(url: string, fn: (c: Tab) => Promise<T>, timeoutMs = 25_000): Promise<T> {
   if (!(await alive())) throw new Error('Debug Chrome isn’t running. Start it from SEO & AEO → Setup.');
-  const res = await fetch(`${BASE}/json/new?${encodeURI(url)}`, { method: 'PUT', signal: AbortSignal.timeout(5000) });
-  if (!res.ok) throw new Error(`Debug Chrome couldn’t open a tab (${res.status}).`);
-  const tab: any = await res.json();
-  const c = await cdp(tab.webSocketDebuggerUrl);
+  const tab = await profile.openTab(url); // in a window of its own, behind the owner's (app 1.3.0)
+  const c = steady(tab.client);
   try {
     const t0 = Date.now();
     while (Date.now() - t0 < timeoutMs) { if ((await c.evaluate('document.readyState')) === 'complete') break; await sleep(400); }
     return await fn(c);
   } finally {
-    c.close();
-    await fetch(`${BASE}/json/close/${tab.id}`, { signal: AbortSignal.timeout(3000) }).catch(() => {});
+    await tab.close();
   }
 }
 const parse = (v: unknown) => { try { return JSON.parse(String(v ?? '{}')); } catch { return {}; } };
 async function check(c: Tab) {
   const p = parse(await c.evaluate(`JSON.stringify({ url: location.href, title: document.title, text: (document.body ? document.body.innerText : '').slice(0, 1500) })`));
   const b = blocked({ url: p.url ?? '', title: p.title ?? '', text: p.text ?? '', ms: 0 });
-  if (b) throw new Error(`The page showed ${b} instead of results. Open debug Chrome and deal with it there once, then try again.`);
+  if (b) throw new EngineError(`The page showed ${b} instead of results.`, 'blocked');
+}
+/** Nothing came back in time: say whether the page is refusing us, or just showing something else (and what). */
+async function noAnswer(c: Tab, engine: string, secs: number): Promise<never> {
+  const p = parse(await c.evaluate(`JSON.stringify({ url: location.href, title: document.title, text: (document.body ? document.body.innerText : '').slice(-4000) })`).catch(() => '{}'));
+  const b = blocked({ url: p.url ?? '', title: p.title ?? '', text: p.text ?? '', ms: 0 });
+  if (b) throw new EngineError(`${engine} showed ${b}.`, 'blocked');
+  const tail = String(p.text ?? '').replace(/\s+/g, ' ').trim().slice(-140);
+  throw new EngineError(`${engine} didn’t answer within ${secs} s${tail ? ` (the page ended with: “${tail}”)` : ''}.`, 'timeout');
 }
 
 export type Serp = { query: string; results: { pos: number; url: string; domain: string; title: string }[]; ai: { text: string; links: string[] } | null; paa: string[]; url: string };
@@ -60,7 +95,10 @@ export async function googleSerp(query: string, o: { hl?: string; gl?: string } 
 }
 /** Type a question into an engine's box and send it with Enter, like a person would. */
 async function ask(c: Tab, box: string, query: string, engine: string) {
-  if (!(await waitFor(c, box, 15_000))) throw new Error(`${engine} didn’t show its message box (it may want you to log in, or changed its page).`);
+  if (!(await waitFor(c, box, 15_000))) {
+    await check(c);
+    throw new EngineError(`${engine} didn’t show its message box (it may want you to log in, or changed its page).`, 'blocked');
+  }
   await c.evaluate(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(box)})].find((e) => e.offsetParent) || document.querySelector(${JSON.stringify(box)}); b.focus(); return true; })()`);
   await c.send('Input.insertText', { text: query });
   await sleep(500);
@@ -75,6 +113,7 @@ export async function googleAiMode(query: string) {
     await ask(c, ENGINES.ai_mode.box, query, 'AI Mode');
     await sleep(3000);
     const r = await settle(c, ENGINES.ai_mode.read, 60_000);
+    if (!r.text) await noAnswer(c, 'AI Mode', 60);
     return { engine: 'ai_mode', query, text: r.text ?? '', links: r.links ?? [], items: r.items ?? [], url: ENGINES.ai_mode.url };
   }, 30_000);
 }
@@ -85,7 +124,7 @@ export async function chatgpt(query: string) {
     await check(c);
     await ask(c, ENGINES.chatgpt.box, query, 'ChatGPT');
     const r = await settle(c, ENGINES.chatgpt.read, 90_000);
-    if (!r.text) throw new Error('ChatGPT didn’t answer in time.');
+    if (!r.text) await noAnswer(c, 'ChatGPT', 90);
     return { engine: 'chatgpt', query, text: r.text, links: r.links ?? [], items: r.items ?? [], url: ENGINES.chatgpt.url };
   }, 30_000);
 }
