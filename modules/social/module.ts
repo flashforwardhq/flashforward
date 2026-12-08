@@ -30,7 +30,7 @@ import { PURPOSES, PURPOSE, planOf, mergePlan, weekCounts, ymd, dateOf, addDays,
 import * as data from './lib/data.ts';
 import { listStyles, kitFor, layout, sizeOf } from './lib/styles.ts';
 import { MAX_WAITING, READ_ONLY_CHROME, DAY, startSocial, brief, work, trail } from './lib/shared.ts';
-import { researchPrompt, ideasPrompt, placeWaiting } from './lib/making.ts';
+import { researchPrompt, ideasPrompt, suggestIdeasPrompt, parseStyleSpec, placeWaiting } from './lib/making.ts';
 import { learnPrompt, studyPrompt, lessonsParts, saveLessons, noteChoice } from './lib/lessons.ts';
 import { publishPost, publishKey, afterApprove, retryPost, readInsights, missedReason, missPost } from './lib/posting.ts';
 import { brandHash, previewPath, socialState } from './lib/calendar.ts';
@@ -42,7 +42,7 @@ export const social: Tool = {
   id: 'social',
   name: 'Social posts',
   // This module's version: bump it with every change here (AGENTS.md → Versions). Changes: CHANGELOG.md in this folder.
-  version: '1.1.1',
+  version: '1.2.0',
   requires: '1.0.0',
   // The Usage page's forecast: posts to make in the next 7 days, plus the weekly research and learn.
   async expect(b) {
@@ -157,6 +157,33 @@ export const social: Tool = {
           title: `Post ideas: ${out.ideas.length} new`, summary: out.ideas.map((i: any) => i.title).join(' · '),
           body: [`# Post ideas, ${today()}`, '', ...out.ideas.map((i: any) => `- ${i.day ? `**${DAY(i.day)}**, ` : ''}${PURPOSE[i.purpose as Purpose]?.name ?? ''}: **${i.title}** — ${i.why}`), '', '## How Flash worked', trail(out.items)].join('\n') });
         return { summary: `Came up with ${out.ideas.length} post idea${out.ideas.length === 1 ? '' : 's'}`, output: out };
+      },
+    },
+
+    suggest_ideas: {
+      label: 'Thinking of 3 post ideas',
+      thinks: true,
+      manual: true,
+      timeoutMs: 5 * 60_000,
+      async run(ctx) {
+        const bid = ctx.business!;
+        const [{ text }, notes] = await Promise.all([brief(bid), data.usefulNotes(bid, today(), 30)]);
+        const purpose = data.isPurpose(ctx.input.purpose) ? ctx.input.purpose : '';
+        const styleSpec = ctx.input.style ? parseStyleSpec(ctx.input.style) : '';
+        const topic = String(ctx.input.topic ?? '').trim().slice(0, 240);
+        const out: any = { items: [], ideas: [] as any[] };
+        const r = await work(ctx, { prompt: suggestIdeasPrompt(text, notes, purpose, styleSpec, topic, new Date().toDateString()) }, (k, o) => {
+          if (k !== 'IDEA' || !o.title || out.ideas.length >= 3) return;
+          out.ideas.push({
+            purpose: data.isPurpose(o.purpose) ? o.purpose : (purpose || 'show'),
+            title: String(o.title).slice(0, 140),
+            angle: String(o.angle ?? '').slice(0, 280),
+            why: String(o.why ?? '').slice(0, 240),
+          });
+          ctx.progress(out);
+        }, out);
+        if (!out.ideas.length) throw new Error(r.error || 'Flash couldn’t suggest ideas right now.');
+        return { summary: `Suggested ${out.ideas.length} ideas`, output: { ideas: out.ideas } };
       },
     },
 

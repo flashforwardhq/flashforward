@@ -9,7 +9,9 @@ import { type Tool } from '../../../src/tools/types.ts';
 import { planOf, mergePlan, dateOf, type Ending } from './plan.ts';
 import * as data from './data.ts';
 import { listMusic, saveMusic, deleteMusic } from './reel.ts';
-import { getStyle, kitFor, layout, draw, drawReel, sizeOf } from './styles.ts';
+import { canIgAudio, parseIgAudio, searchIgAudio, bakeReelAudio, type IgAudioTrack } from './audio.ts';
+import { parseStyleSpec, nowHM } from './making.ts';
+import { getStyle, clipCatalogFor, clampTextScale, kitFor, layout, draw, drawReel, sizeOf } from './styles.ts';
 import { LESSONS, DAY, startSocial } from './shared.ts';
 import { lessonsParts, saveLessons, noteChoice } from './lessons.ts';
 import { afterApprove, canPost, reschedulePost } from './posting.ts';
@@ -45,6 +47,7 @@ export const routes: NonNullable<Tool['routes']> = {
     if (s.item_id && s.state === 'made') {
       if (body.purpose !== undefined && body.purpose !== s.purpose) throw new Error('The post for this day is made. Discard it first to change what the day is for.');
       if (body.ending !== undefined && body.ending !== s.ending) throw new Error('The post for this day is made. Discard it first to change its ending.');
+      if (body.style !== undefined && body.style !== s.style) throw new Error('The post for this day is made. Discard it first to change its style.');
       await data.setSlot(bid, s.id, { day: nextDay, at });
       if (item) {
         const futureSlot = dateOf(nextDay, at).getTime() > Date.now() + 60_000;
@@ -59,33 +62,47 @@ export const routes: NonNullable<Tool['routes']> = {
     if (!purpose) throw new Error('Unknown purpose.');
     let ending: Ending = body.ending !== undefined ? (data.isEnding(body.ending) ? body.ending : s.ending) : s.ending;
     if (ending === purpose) ending = '';
+    const style = body.style !== undefined ? parseStyleSpec(body.style) : s.style;
+    const note = body.note !== undefined ? String(body.note ?? '').trim().slice(0, 300) : s.note;
     // A new purpose needs a new idea: the old one goes back to the list.
     const changed = purpose !== s.purpose;
-    await data.setSlot(bid, s.id, { day: nextDay, purpose, ending, at, ...(changed ? { idea_id: null, state: 'open' } : {}) });
+    await data.setSlot(bid, s.id, { day: nextDay, purpose, ending, style, note, at, ...(changed ? { idea_id: null, state: 'open' } : {}) });
     if (changed && s.idea_id) await store.setIdea(bid, s.idea_id, { status: 'new' });
     else if (s.idea_id) await data.setIdeaPurpose(bid, s.idea_id, { ending });
     return { ok: true };
   },
-  /** Add a post to a day yourself. */
+  /** Add a post to a day yourself (today or any future day; never limited by the weekly Plan). */
   async addSlot(bid, body) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(body.day)) || String(body.day) <= today()) throw new Error('Pick a day from tomorrow on.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(body.day)) || String(body.day) < today()) throw new Error('Pick today or a future day.');
     if (!data.isPurpose(body.purpose)) throw new Error('Pick what the post is for.');
     const ending: Ending = data.isEnding(body.ending) && body.ending !== body.purpose ? body.ending : '';
-    const id = await data.addSlot(bid, { day: body.day, at: /^([01]\d|2[0-3]):[0-5]\d$/.test(String(body.at)) ? body.at : planOf((await store.getBusinessRow(bid))!.settings).times[0], purpose: body.purpose, ending, source: 'you' });
+    const style = body.style !== undefined ? parseStyleSpec(body.style) : '';
+    const note = body.note !== undefined ? String(body.note ?? '').trim().slice(0, 300) : '';
+    const id = await data.addSlot(bid, { day: body.day, at: /^([01]\d|2[0-3]):[0-5]\d$/.test(String(body.at)) ? body.at : planOf((await store.getBusinessRow(bid))!.settings).times[0], purpose: body.purpose, ending, style, note, source: 'you' });
     return { id };
   },
   /** Your own idea, with what it's for, optionally for a day on the calendar. */
   async idea(bid, body) {
+    const style = body.style !== undefined ? parseStyleSpec(body.style) : '';
     const id = await store.addIdea(bid, { title: body.title, angle: body.angle, purpose: body.purpose, ending: body.ending }, 'you');
+    if (style) await data.setIdeaStyle(bid, id, style);
     if (body.slot) {
       const s = await data.getSlot(bid, Number(body.slot));
       if (s && !s.item_id) {
         if (s.idea_id) await store.setIdea(bid, s.idea_id, { status: 'new' });
         await data.setIdeaPurpose(bid, id, { purpose: s.purpose, ending: s.ending });
-        await data.setSlot(bid, s.id, { idea_id: id, state: 'idea' });
+        await data.setSlot(bid, s.id, { idea_id: id, state: 'idea', ...(style && !s.style ? { style } : {}) });
       }
     }
     return { id };
+  },
+  /** Pin or clear the style/format constraint on an unmade idea. */
+  async ideaStyle(bid, body) {
+    const id = Number(body.id);
+    if (!id) throw new Error('No such idea.');
+    const style = parseStyleSpec(body.style);
+    if (!(await data.setIdeaStyle(bid, id, style))) throw new Error('No such idea.');
+    return { ok: true };
   },
   /** A research finding is wrong or not useful: drop it (or bring it back). */
   async note(bid, body) {
@@ -113,15 +130,23 @@ export const routes: NonNullable<Tool['routes']> = {
     const p = planOf(b.settings);
     const assets = (Array.isArray(item.assets) ? item.assets : []).map(String);
     const content = body.content && typeof body.content === 'object' ? body.content : item.content;
-    const kit = kitFor(b.name, p, (await conn.secretOf(bid, 'instagram_api'))?.data?.username ?? '', assets.map((a) => basename(a)), (item.ending ?? '') as Ending);
+    const textScale = body.textScale !== undefined ? clampTextScale(body.textScale) : clampTextScale((item as any).textScale);
+    const kit = kitFor(b.name, p, (await conn.secretOf(bid, 'instagram_api'))?.data?.username ?? '', assets.map((a) => basename(a)), (item.ending ?? '') as Ending, textScale);
     const v = Date.now().toString(36);
     const drawn = await draw(bid, style, content, kit, assets, (i) => `${item.folder}/slide-${i + 1}-e${v}.png`);
     // A Reel is made again from the new screens (seconds, with ffmpeg; no Claude).
     const reel = style.kind === 'reel' ? await drawReel(bid, style, content, kit, drawn, `${item.folder}/reel-e${v}.mp4`) : null;
+    const dryVideo = reel ? reel.video : '';
+    let nextAudio = (item as any).audio;
+    if (reel && nextAudio?.audio_id) {
+      const baked = await bakeReelAudio(bid, dryVideo, `${item.folder}/reel-e${v}-mix.mp4`, nextAudio);
+      reel.video = baked.video;
+      nextAudio = baked.audio;
+    }
     const text = typeof body.caption === 'string' && body.caption.trim() ? body.caption.trim().slice(0, 2200) : String(item.text ?? '');
     writeFile(bid, `${item.folder}/caption.txt`, `${text}\n`);
-    await store.putItem(bid, { ...item, content, text, files: reel ? [reel.video] : drawn, images: (reel?.frames ?? drawn).map((f) => mediaUrl(bid, f)), format: reel ? 'reel' : drawn.length > 1 ? 'carousel' : 'single',
-      ...(reel ? { video: mediaUrl(bid, reel.video), seconds: reel.length } : {}), edited: true });
+    await store.putItem(bid, { ...item, content, text, textScale, files: reel ? [reel.video] : drawn, images: (reel?.frames ?? drawn).map((f) => mediaUrl(bid, f)), format: reel ? 'reel' : drawn.length > 1 ? 'carousel' : 'single',
+      ...(reel ? { video: mediaUrl(bid, reel.video), dryVideo, seconds: reel.length, ...(nextAudio !== undefined ? { audio: nextAudio } : {}) } : {}), edited: true });
     await noteChoice(bid, item, 'edit');
     return { item: await store.getItem(bid, item.id) };
   },
@@ -135,18 +160,136 @@ export const routes: NonNullable<Tool['routes']> = {
     if (body.ending !== undefined) { if (!data.isEnding(body.ending)) throw new Error('Unknown ending.'); input.ending = body.ending; if (!body.style) input.style = item.style; }
     return { run: await startSocial(bid, 'write_post', input, body.style ? 'You asked for another style' : 'You asked for another ending') };
   },
-  /** Make the post for one day now (instead of the day before), or for one idea from the list. */
+  /** Make the post for one day now (instead of the day before), or for one idea from the list (with optional style). */
   async make(bid, body) {
+    const style = body.style !== undefined ? parseStyleSpec(body.style) : '';
+    const extra: Record<string, unknown> = {
+      ...(style ? { style } : {}),
+      ...(body.audio !== undefined ? { audio: body.audio } : {}),
+    };
     if (!body.slot && body.idea) {
       const idea = await store.getIdea(bid, Number(body.idea));
       if (!idea || idea.status === 'used' || idea.status === 'dropped') throw new Error('That idea isn’t on the list any more.');
-      return { run: await startSocial(bid, 'write_post', { idea: idea.id }, 'You asked') };
+      return { run: await startSocial(bid, 'write_post', { idea: idea.id, ...extra }, 'You asked') };
     }
-    if (!body.slot) return { run: await startSocial(bid, 'write_post', {}, 'You asked') };
+    if (!body.slot) return { run: await startSocial(bid, 'write_post', extra, 'You asked') };
     const s = await data.getSlot(bid, Number(body.slot));
     if (!s) throw new Error('No such day on the calendar.');
     if (s.item_id) { const it = await store.getItem(bid, s.item_id); if (it && it.status !== 'discarded') throw new Error('This day’s post is already made.'); }
-    return { run: await startSocial(bid, 'write_post', { slot: s.id }, 'You asked') };
+    return { run: await startSocial(bid, 'write_post', { slot: s.id, ...extra }, 'You asked') };
+  },
+  /** Dedicated Create post workflow: combine idea, style, music, and schedule (today/custom/plan) without consuming weekly Plan caps. */
+  async create(bid, body) {
+    if (!data.isPurpose(body.purpose)) throw new Error('Pick what the post is for.');
+    const purpose = body.purpose;
+    const ending: Ending = data.isEnding(body.ending) && body.ending !== purpose ? body.ending : '';
+    const style = body.style !== undefined ? parseStyleSpec(body.style) : '';
+    const note = String(body.note ?? '').trim().slice(0, 300);
+    const when = body.when === 'now' || body.when === 'custom' ? body.when : 'plan';
+    const day = when === 'now' ? today() : String(body.day ?? today());
+    const at = when === 'now' ? nowHM() : (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(body.at ?? '')) ? String(body.at) : planOf((await store.getBusinessRow(bid))!.settings).times[0]);
+    if (when === 'custom' && (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < today())) throw new Error('Pick today or a future day.');
+
+    const ideaIdParam = Number(body.ideaId) || 0;
+    const ideaTitle = String(body.ideaTitle ?? '').trim().slice(0, 140);
+    const ideaAngle = String(body.ideaAngle ?? '').trim().slice(0, 300);
+    if (!ideaIdParam && !ideaTitle) throw new Error('Write an idea or pick one first.');
+
+    const audio = body.audio !== undefined ? body.audio : undefined;
+    let ideaId = ideaIdParam;
+    if (!ideaId && ideaTitle) {
+      ideaId = await store.addIdea(bid, { title: ideaTitle, angle: ideaAngle, purpose, ending }, 'you');
+      if (style) await data.setIdeaStyle(bid, ideaId, style);
+    }
+    let slotId: number | undefined;
+    if (when === 'now' || when === 'custom') {
+      slotId = await data.addSlot(bid, { day, at, purpose, ending, style, note, source: 'you' });
+      if (ideaId) await data.setSlot(bid, slotId, { idea_id: ideaId, state: 'idea' });
+    }
+    const input: Record<string, unknown> = {
+      ...(slotId ? { slot: slotId } : {}),
+      ...(ideaId ? { idea: ideaId } : {}),
+      ...(style ? { style } : {}),
+      ...(note ? { direction: note } : {}),
+      ...(audio !== undefined ? { audio } : {}),
+      ...(when === 'plan' ? {} : { purpose, ending }),
+    };
+    return { run: await startSocial(bid, 'write_post', input, 'You created a post') };
+  },
+  /** Search Instagram's commercial-safe Audio API catalog by mood or keyword. */
+  async searchMusic(bid, body) {
+    const connected = await canIgAudio(bid);
+    if (!connected) return { connected: false, tracks: [] };
+    const tracks = await searchIgAudio(bid, String(body.query ?? ''), 15);
+    return { connected: true, tracks };
+  },
+  /** Attach, swap, or clear the Instagram Audio API track on a Reel waiting in Ready for you (fast ffmpeg stream mix). */
+  async setAudio(bid, body) {
+    const item = await store.getItem(bid, String(body.item ?? ''));
+    if (!item || item.tool !== 'social' || item.status !== 'ready' || item.format !== 'reel') throw new Error('Only a Reel waiting for you can change its music.');
+    const dryVideo = String((item as any).dryVideo || (Array.isArray(item.files) ? item.files[0] : '') || '');
+    if (!dryVideo || !exists(bid, dryVideo)) throw new Error('This Reel’s video file is missing. Make it again.');
+    if (body.audio && typeof body.audio === 'object') {
+      const parsed = parseIgAudio(body.audio, String(body.audio.mood ?? '').trim() || undefined);
+      if (!parsed) throw new Error('Invalid audio track.');
+      const nextAudio: IgAudioTrack = {
+        ...parsed,
+        audio_volume: Math.max(0, Math.min(100, Math.round(Number(body.audio.audio_volume ?? (item as any).audio?.audio_volume ?? 80)))),
+        video_volume: Math.max(0, Math.min(100, Math.round(Number(body.audio.video_volume ?? ((item as any).hasClipAudio ? 50 : 0))))),
+      };
+      const v = Date.now().toString(36);
+      const baked = await bakeReelAudio(bid, dryVideo, `${item.folder}/reel-m${v}.mp4`, nextAudio);
+      await store.patchItem(bid, item.id, { dryVideo, files: [baked.video], video: mediaUrl(bid, baked.video), audio: baked.audio });
+    } else {
+      await store.patchItem(bid, item.id, { dryVideo, files: [dryVideo], video: mediaUrl(bid, dryVideo), audio: null });
+    }
+    return { item: await store.getItem(bid, item.id) };
+  },
+  /** List available UGC or meme clips for the dashboard picker. */
+  async clips(_bid, body) {
+    const maker = String(body.maker ?? '');
+    if (maker !== 'ugc-clip' && maker !== 'clip') return { clips: [] };
+    const q = String(body.query ?? '').trim().toLowerCase();
+    const all = clipCatalogFor(maker);
+    const filtered = q ? all.filter((c) => c.file.toLowerCase().includes(q) || c.mood.toLowerCase().includes(q) || c.desc.toLowerCase().includes(q)) : all;
+    return { clips: filtered.slice(0, 80) };
+  },
+  /** Swap the background clip on a clip Reel in Ready for you (fast ffmpeg re-render, no Claude call). */
+  async swapClip(bid, body) {
+    const item = await store.getItem(bid, String(body.item ?? ''));
+    if (!item || item.tool !== 'social' || item.status !== 'ready') throw new Error('Only a post waiting for you can swap its clip.');
+    const style = getStyle(String(item.style ?? ''));
+    if (!style || (style.maker !== 'ugc-clip' && style.maker !== 'clip')) throw new Error('This style doesn’t use a clip.');
+    const clip = String(body.clip ?? '').trim();
+    if (!clip) throw new Error('Choose a clip.');
+    const b = (await store.getBusinessRow(bid))!;
+    const p = planOf(b.settings);
+    const assets = (Array.isArray(item.assets) ? item.assets : []).map(String);
+    const content = { ...(item.content as any ?? {}), clip };
+    const kit = kitFor(b.name, p, (await conn.secretOf(bid, 'instagram_api'))?.data?.username ?? '', assets.map((a) => basename(a)), (item.ending ?? '') as Ending, clampTextScale((item as any).textScale));
+    const v = Date.now().toString(36);
+    const drawn = await draw(bid, style, content, kit, assets, (i) => `${item.folder}/slide-${i + 1}-c${v}.png`);
+    const reel = await drawReel(bid, style, content, kit, drawn, `${item.folder}/reel-c${v}.mp4`);
+    const dryVideo = reel.video;
+    const curAudio = (item as any).audio;
+    let nextAudio = curAudio?.audio_id ? { ...curAudio, video_volume: reel.hasAudio ? 50 : 0 } : curAudio;
+    if (nextAudio?.audio_id) {
+      const baked = await bakeReelAudio(bid, dryVideo, `${item.folder}/reel-c${v}-mix.mp4`, nextAudio);
+      reel.video = baked.video;
+      nextAudio = baked.audio;
+    }
+    await store.putItem(bid, {
+      ...item,
+      content,
+      files: [reel.video],
+      images: reel.frames.map((f) => mediaUrl(bid, f)),
+      video: mediaUrl(bid, reel.video),
+      dryVideo,
+      seconds: reel.length,
+      hasClipAudio: reel.hasAudio,
+      ...(nextAudio !== undefined ? { audio: nextAudio } : {}),
+    });
+    return { item: await store.getItem(bid, item.id) };
   },
   /** Why you discarded a post: it goes into the lessons. */
   async reason(bid, body) {
@@ -252,6 +395,14 @@ export const routes: NonNullable<Tool['routes']> = {
     await store.patchItem(bid, item.id, { missed: null });
     await afterApprove(bid, (await store.getItem(bid, item.id))!);
     return { item: await store.getItem(bid, item.id) };
+  },
+  /** Move an approved/scheduled/failed post back to Ready for you so it won't post. */
+  async unapprove(bid, body) {
+    const id = String(body.item ?? '');
+    const r = await store.moveItem(bid, id, 'unapprove');
+    if (r.error) throw new Error(r.error);
+    if (r.item) await noteChoice(bid, r.item, 'unapprove', '');
+    return { item: r.item };
   },
   /** Record numbers manually for a post you put up yourself (when Instagram API isn't connected). */
   async metric(bid, body) {

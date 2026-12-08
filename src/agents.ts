@@ -56,6 +56,26 @@ export function cleanModel(raw: unknown): string | undefined {
   return m;
 }
 
+/** The agent's own plan ran out (app 1.3.0): Codex "You've hit your usage limit… try again at 10:08 PM", Claude Code
+ *  "You've hit your limit · resets 10pm", Antigravity "quota exceeded". Not the job's fault, so a job that sees it waits
+ *  until `until` (the time the message gives; an hour when it gives none) instead of counting it as a failed try. */
+export function agentLimit(error: string, now = new Date()): { until: Date } | null {
+  const s = String(error ?? '');
+  if (!/usage limit|hit your (usage )?limit|limit reached|out of (usage|credits)|quota (exceeded|exhausted)|resource_exhausted|insufficient_quota/i.test(s)) return null;
+  const epoch = s.match(/\|(\d{10})\b/);
+  if (epoch) return { until: new Date(Number(epoch[1]) * 1000) };
+  const inN = s.match(/\bin\s+(\d+)\s*(minute|min|hour|hr|day)s?\b/i);
+  if (inN) return { until: new Date(now.getTime() + Number(inN[1]) * ({ m: 60e3, h: 3600e3, d: 86400e3 } as any)[inN[2][0].toLowerCase()]) };
+  const at = s.match(/(?:try again|resets?)\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\b/i);
+  if (at) {
+    const t = new Date(now);
+    t.setHours((Number(at[1]) % 12) + (at[3].toLowerCase() === 'p' ? 12 : 0), Number(at[2] ?? 0), 0, 0);
+    if (t.getTime() <= now.getTime()) t.setDate(t.getDate() + 1); // "10:08 PM" said after 10:08 PM means tomorrow's
+    return { until: t };
+  }
+  return { until: new Date(now.getTime() + 3600e3) };
+}
+
 export async function savedAgent(): Promise<AgentSetup | null> {
   const [row] = await q("SELECT value FROM settings WHERE key = 'agent_setup'");
   if (!row) return null;

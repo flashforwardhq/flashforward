@@ -74,7 +74,7 @@ async function chatContext(bid: number, page: string) {
   const [b, facts, ready, tasks] = await Promise.all([store.getBusinessRow(bid), store.factsText(bid), store.listItems(bid, 'ready'), store.listTasks(bid)]);
   const open = tasks.filter((t) => t.status !== 'done');
   const waiting = [...ready.map((i) => `${String(i.label ?? i.kind)}: "${i.title}"`), ...open.map((t) => `Flash task: "${t.title}"`)].join('; ');
-  return { name: b?.name ?? '', site: b?.site ?? '', facts, waiting, page };
+  return { name: b?.name ?? '', site: b?.site ?? '', facts, waiting, page, ready: null as import('./flash.ts').ReadySubject | null };
 }
 
 async function api(req: IncomingMessage, res: ServerResponse, path: string) {
@@ -232,6 +232,45 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
       if (action === 'seen') { await store.patchFollowUp(bid, fid, { seen: true }); return json(res, 200, { ok: true }); }
     } catch (e: any) { return json(res, 400, { error: e.message }); }
   }
+  // Ready for you, from any chat (app 1.2.0): "Later" (back by itself on that day; null: back now), discard a task, and
+  // a follow-up that isn't an edit or a discard: research on a task or an approval, changes to a task.
+  const laterOf = (v: unknown): Date | null | 'bad' => {
+    if (v === null || v === '') return null;
+    const d = new Date(String(v));
+    if (Number.isNaN(d.getTime()) || d.getTime() < Date.now() - 864e5 || d.getTime() > Date.now() + 366 * 864e5) return 'bad';
+    return d;
+  };
+  if ((what === 'items' || what === 'tasks') && id && action === 'later') {
+    const until = laterOf(b.until);
+    if (until === 'bad') return json(res, 400, { error: 'Pick a day within the next year.' });
+    const ok = what === 'items' ? await store.setItemLater(bid, id, until) : await store.setTaskLater(bid, id, until);
+    return json(res, ok ? 200 : 404, ok ? { ok: true } : { error: 'It isn’t waiting in Ready for you any more.' });
+  }
+  if (what === 'tasks' && id && action === 'discard') {
+    const ok = await store.discardTask(bid, id, String(b.why ?? '').trim());
+    return json(res, ok ? 200 : 404, ok ? { ok: true } : { error: `No task ${id}.` });
+  }
+  if (what === 'followups' && id === 'new') {
+    const source = b.source === 'research' ? 'research' : b.source === 'change' ? 'change' : '';
+    const text = String(b.text ?? '').trim().slice(0, 4000);
+    if (!source || !text) return json(res, 400, { error: source ? 'Say what Flash should do.' : 'source must be research or change' });
+    let tool = 'core', items: any[] = [], heading = '', ref: unknown;
+    if (b.item) {
+      const it = await store.getItem(bid, String(b.item));
+      if (!it) return json(res, 404, { error: 'That approval is gone.' });
+      tool = it.tool; items = [it];
+    } else if (b.task) {
+      const t: any = (await store.listTasks(bid)).find((x: any) => x.id === String(b.task));
+      if (!t) return json(res, 404, { error: 'That task is gone.' });
+      tool = String(t.tool || (String(t.flow ?? '').startsWith('seo') ? 'seo' : 'core'));
+      if (!toolById(tool)) tool = 'core';
+      heading = String(t.title ?? '');
+      if (t.seoTask) ref = { seoTask: Number(t.seoTask) };
+      if (t.item) { const it = await store.getItem(bid, String(t.item)); if (it) items = [it]; }
+    } else return json(res, 400, { error: 'Say which task or approval it is about.' });
+    const fid = await startFollowUp(bid, { tool, source, comment: text, items, heading, ref });
+    return json(res, 200, { id: fid, run: (await store.getFollowUp(bid, fid))?.run_id ?? null });
+  }
   if (what === 'details') { await store.updateBusiness(bid, { name: b.name, site: b.site, line: b.line }); return json(res, 200, { business: await store.getBusinessRow(bid) }); }
   if (what === 'remove') { await store.removeBusiness(bid); return json(res, 200, { current: await store.current() }); }
   if (what === 'items' && id) {
@@ -364,6 +403,13 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
     // Done tasks too: after it's sorted, the owner can still ask the same chat how it went.
     const task = b.task ? (await store.listTasks(bid)).find((t: any) => t.id === String(b.task)) : null;
     const make = task ? toolById(String(task.tool ?? ''))?.workChats?.[String(task.flow ?? '')] : undefined;
+    // Opened from Ready for you (an open task, or an approval still waiting): the owner can move it later, discard it,
+    // ask for changes or research from the chat (src/flash.ts readyLines).
+    const item = !task && b.item ? await store.getItem(bid, String(b.item)) : null;
+    ctx.ready = task && task.status !== 'done' ? { kind: 'task', title: String(task.title) }
+      : item && item.status === 'ready' ? { kind: 'approval', title: String(item.title).slice(0, 160),
+        dated: item.tool === 'social' && item.kind === 'post' && item.slot ? String(item.when ?? 'a calendar day') : item.kind === 'backlink_batch' ? 'a day’s directory batch' : undefined }
+      : null;
     if (task && make && b.chat) {
       const scope = `chat:${String(b.chat).slice(0, 40)}`;
       const work = await make(bid, task);

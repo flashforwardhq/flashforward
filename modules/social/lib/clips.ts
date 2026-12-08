@@ -60,5 +60,13 @@ export function clipLibrary(folder: string, label: string) {
     return [...by].map(([m, fs]) => `- ${m}: ${fs.join(', ')}`).join('\n') || '(none)';
   }
 
-  return { dir, files, moodOf, path, list };
+  function catalog(): Array<{ file: string; url: string; mood: string; desc: string }> {
+    const meta = new Map(index().map((x) => [x.file, x]));
+    return files().map((f) => {
+      const x = meta.get(f);
+      return { file: f, url: x?.url ?? '', mood: moodOf(f, x?.mood), desc: String(x?.desc ?? '').trim() };
+    });
+  }
+
+  return { dir, files, moodOf, path, list, catalog };
 }

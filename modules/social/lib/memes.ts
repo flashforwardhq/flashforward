@@ -14,3 +14,5 @@ export const moodOf = (file: string) => memes.moodOf(file);
 export const memePath = memes.path;
 /** The list Flash reads when it writes a meme post: clips grouped by mood, with optional descriptions. */
 export const memeList = memes.list;
+/** Full catalog of meme clips with preview URLs and moods, for the dashboard picker. */
+export const memeCatalog = memes.catalog;

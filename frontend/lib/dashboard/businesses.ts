@@ -11,7 +11,7 @@ import { clone, esc } from './util.ts';
 /** Put one business's data from the server into the dashboard. */
 export function apply(st: any) {
   S.business = st.business;
-  S.ready = st.ready; S.approved = st.approved; S.discarded = st.discarded;
+  S.ready = st.ready; S.laterItems = st.laterItems ?? []; S.approved = st.approved; S.discarded = st.discarded;
   S.tasks = st.tasks.map((t: any) => ({ chat: '', at: '', ...t }));
   S.biz = st.biz;
   S.level = st.settings.level ?? 'normal'; S.ask = st.settings.ask ?? 'always'; S.paused = st.settings.paused === true;

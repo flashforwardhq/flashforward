@@ -331,3 +331,54 @@ export function posterOf(bid: number, videoRel: string, outRel: string, at = 1):
       (err) => (err || !existsSync(out) ? reject(new Error('Couldn’t take a still from the Reel.')) : resolve(outRel)));
   });
 }
+
+/**
+ * Mix an external music file into an existing Reel MP4 without re-encoding video (`-c:v copy`), scaling
+ * background clip sound by `videoVolume` (0..100) and the music track by `audioVolume` (0..100).
+ */
+export async function mixReelAudio(
+  bid: number,
+  srcRel: string,
+  outRel: string,
+  opts: { trackPath: string; audioVolume?: number; videoVolume?: number },
+): Promise<void> {
+  if (!FFMPEG) throw new Error('ffmpeg isn’t installed, so FlashForward can’t mix Reel audio.');
+  const srcPath = pathIn(bid, srcRel);
+  if (!existsSync(srcPath)) throw new Error('The Reel video file is missing.');
+  if (!existsSync(opts.trackPath)) throw new Error('The music file is missing.');
+  const info = await probe(srcPath);
+  const dur = Math.max(1, info.seconds || 3);
+  const aVol = Math.max(0, Math.min(1, Number(opts.audioVolume ?? 80) / 100));
+  const vVol = Math.max(0, Math.min(1, Number(opts.videoVolume ?? 0) / 100));
+  const fadeOutSt = Math.max(0, dur - 0.8).toFixed(3);
+  const durS = dur.toFixed(3);
+
+  const filters: string[] = [];
+  if (info.audio && vVol > 0.01) {
+    filters.push(`[0:a]atrim=0:${durS},asetpts=N/SR/TB,aresample=48000,aformat=channel_layouts=stereo,volume=${vVol.toFixed(2)}[va]`);
+    filters.push(`[1:a]atrim=0:${durS},asetpts=N/SR/TB,aresample=48000,aformat=channel_layouts=stereo,volume=${aVol.toFixed(2)},afade=t=in:d=0.3,afade=t=out:st=${fadeOutSt}:d=0.8[ma]`);
+    filters.push(`[va][ma]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]`);
+  } else {
+    filters.push(`[1:a]atrim=0:${durS},asetpts=N/SR/TB,aresample=48000,aformat=channel_layouts=stereo,volume=${aVol.toFixed(2)},afade=t=in:d=0.3,afade=t=out:st=${fadeOutSt}:d=0.8[aout]`);
+  }
+
+  const out = pathIn(bid, outRel);
+  mkdirSync(dirname(out), { recursive: true });
+  const tmp = `${out}.mix.mp4`;
+  try {
+    await ffmpeg([
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-i', srcPath, '-stream_loop', '-1', '-i', opts.trackPath,
+      '-filter_complex', filters.join(';'),
+      '-map', '0:v:0', '-map', '[aout]',
+      '-c:v', 'copy',
+      '-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-ac', '2',
+      '-t', durS, '-movflags', '+faststart', tmp,
+    ], 120_000);
+    if (!existsSync(tmp) || statSync(tmp).size < 10_000) throw new Error('ffmpeg wrote no mixed video.');
+    rmSync(out, { force: true });
+    renameSync(tmp, out);
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+}

@@ -48,6 +48,8 @@ export type PlanSettings = {
   nudgeWhy: string;
   /** Styles switched off (all are on unless listed). */
   stylesOff: string[];
+  /** Optional weekly Reel target (null = Flash decides, 0..perWeek = aim for N Reels a week). */
+  reelsTarget: number | null;
   brand: Brand;
 };
 
@@ -79,6 +81,7 @@ export function planOf(settings: Record<string, any> = {}): PlanSettings {
     nudges: Object.fromEntries(PURPOSES.filter((p) => Number.isFinite(Number(s.nudges?.[p]))).map((p) => [p, int(s.nudges[p], -15, 15, 0)])),
     nudgeWhy: String(s.nudgeWhy ?? '').slice(0, 400),
     stylesOff: Array.isArray(s.stylesOff) ? s.stylesOff.map(String).slice(0, 100) : [],
+    reelsTarget: s.reelsTarget != null && s.reelsTarget !== '' && Number.isFinite(Number(s.reelsTarget)) ? int(s.reelsTarget, 0, perWeek, 0) : null,
     brand: {
       bg: HEX.test(b.bg) ? b.bg : DEFAULT_BRAND.bg, ink: HEX.test(b.ink) ? b.ink : DEFAULT_BRAND.ink,
       accent: HEX.test(b.accent) ? b.accent : DEFAULT_BRAND.accent, font: b.font === 'serif' ? 'serif' : 'sans',
@@ -91,12 +94,12 @@ export function planOf(settings: Record<string, any> = {}): PlanSettings {
 export function mergePlan(settings: Record<string, any>, patch: Record<string, any>): Record<string, any> {
   const cur = settings.social ?? {};
   const next = { ...cur };
-  for (const k of ['goal', 'perWeek', 'by', 'counts', 'endings', 'sellOn', 'times', 'days', 'stylesOff', 'nudges', 'nudgeWhy'] as const) if (k in patch) next[k] = patch[k];
+  for (const k of ['goal', 'perWeek', 'by', 'counts', 'endings', 'sellOn', 'times', 'days', 'stylesOff', 'reelsTarget', 'nudges', 'nudgeWhy'] as const) if (k in patch) next[k] = patch[k];
   if (patch.brand) next.brand = { ...(cur.brand ?? {}), ...patch.brand };
   // Store only checked values.
   const p = planOf({ ...settings, social: next });
   return { goal: p.goal, perWeek: p.perWeek, by: p.by, counts: p.counts, endings: p.endings, sellOn: p.sellOn, times: p.times, days: p.days,
-    nudges: p.nudges, nudgeWhy: p.nudgeWhy, stylesOff: p.stylesOff, brand: p.brand };
+    nudges: p.nudges, nudgeWhy: p.nudgeWhy, stylesOff: p.stylesOff, reelsTarget: p.reelsTarget, brand: p.brand };
 }
 
 /** The goal's mix with results' nudges, in points that add up to 100. */

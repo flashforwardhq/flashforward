@@ -212,7 +212,8 @@ export async function checkDedicatedPlanner(input: {
         previous?.phase === 'choose_account' && !choose && page.account));
     const next = resolvePage(page, business, tab.id, saved, explicit || !!input.url && page.account?.ocid === new URL(input.url).searchParams.get('ocid'));
     if (next.ok || observe) return next;
-    await tab.client.send('Page.bringToFront').catch(() => {});
+    // Never brought forward, not even on a check the owner started (the owner's rule of 2026-12-07: nothing a job does
+    // changes their screen). The tab stays open; the Google setup task in Ready for you and Setup's Show open it.
     const context = next.phase === 'needs_browser' ? await tab.client.evaluate(`location.origin === 'https://ads.google.com'
       ? document.body?.innerText.slice(0, 1600) : ''`) : '';
     return { ...next, context };

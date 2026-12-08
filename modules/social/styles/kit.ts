@@ -27,6 +27,8 @@ export type Kit = {
   look?: Look;
   /** True when rendering a transparent PNG overlay to sit on top of a video clip (false for style previews). */
   overlay?: boolean;
+  /** Optional text scale factor applied on redraw (0.75..1.5, default 1). */
+  textScale?: number;
 };
 
 /** The brand's palette for this post (the `paper` look swaps in a light page and dark text). */

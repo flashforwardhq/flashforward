@@ -4,6 +4,13 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a style, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.2.0 (2026-12-07)
+
+- **Instagram Audio API music for Reels:** `write_post` picks a mood-matched commercial-safe track via `/ig_audio` and mixes it straight into the MP4 with `ffmpeg` (`mixReelAudio` / `bakeReelAudio`, cached under `data/music-cache/`), **Ready for you** adds a **Change music…** picker (plus **Swap clip…** for clip Reels), and `publishReel` guarantees the track is mixed into the uploaded Reel video.
+- **Style intent & Plan Reels target:** Added `style` on `social_slots` and `ideas` (`Auto`, `Any Reel`, `Any image post`, or a pinned style) and optional weekly `reelsTarget` in Plan.
+- **Create post workflow & today posting:** Added a dedicated **Create post** modal (pick saved ideas, write your own, or ask Flash for 3 ideas via `suggest_ideas`; choose style and Reel music; publish today or on a custom `source = 'you'` slot independent of weekly `perWeek` caps), moved **Ask Flash now** to the top of Overview, and allowed `today` in `addSlot`.
+- **Review & editing UX:** Made **Edit post** prominent in Review and `ReadyDrawer`, disabled Approve/Discard/Edit actions while editing or redrawing (`busy` lock), added a **Slide text size** (`75%`–`150%` `textScale`) control in edit mode, preserved scroll position on modal updates, and added a loading indicator on **Take back**.
+
 ## 1.1.1 (2026-12-05)
 
 - **Calendar posts navigation:** a day with more than one post now has previous/next buttons in its month tile, and a post's drawer has previous/next buttons (with a position count) to step through that day's posts.

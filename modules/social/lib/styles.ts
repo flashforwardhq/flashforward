@@ -6,9 +6,9 @@ import { pathToFileURL } from 'node:url';
 import { ROOT, config } from '../../../src/config.ts';
 import { renderSlides } from '../../../src/media.ts';
 import { SANS, SERIF, REEL_H, W, lookFor, type Kit } from '../styles/kit.ts';
-import { canVideo, renderReel, renderMeme, renderOverlayClip, posterOf, lengthOf, type Scene } from './reel.ts';
-import { memeFiles, memeList, memePath } from './memes.ts';
-import { ugcFiles, ugcList, ugcPath } from './ugc.ts';
+import { canVideo, renderReel, renderMeme, renderOverlayClip, posterOf, lengthOf, probe, type Scene } from './reel.ts';
+import { memeFiles, memeList, memePath, memeCatalog } from './memes.ts';
+import { ugcFiles, ugcList, ugcPath, ugcCatalog } from './ugc.ts';
 import { PURPOSES, type Purpose, type PlanSettings, type Ending } from './plan.ts';
 
 export const STYLES_DIR = join(ROOT, 'modules', 'social', 'styles');
@@ -116,6 +116,12 @@ export async function clipPathFor(maker: string, file: string, signal?: AbortSig
   if (maker === 'clip') return memePath(file, signal);
   return '';
 }
+/** List available clips with preview URLs and descriptions for the dashboard picker. */
+export function clipCatalogFor(maker: string) {
+  if (maker === 'ugc-clip') return ugcCatalog();
+  if (maker === 'clip') return memeCatalog();
+  return [];
+}
 
 /** The style's skill: how to write for it (and, for an ad-picture style, how to brief its picture; for a clip style, the clips). */
 export async function writeGuide(id: string) {
@@ -165,13 +171,22 @@ async function renderer(id: string): Promise<{ render: Render; seconds: Seconds 
 /** The size a style's slides are drawn at: a Reel's screens are 9:16. */
 export const sizeOf = (style: Style) => (style.kind === 'reel' ? { w: W, h: REEL_H } : undefined);
 
+/** Clamp a slide text scale factor cleanly (75%..150%, default 1). */
+export function clampTextScale(v: unknown): number {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return 1;
+  return Math.round(Math.min(1.5, Math.max(0.75, n)) * 100) / 100;
+}
+
 /** The brand kit a layout draws with. */
-export function kitFor(name: string, p: PlanSettings, handle: string, pictures: string[], ending: Ending): Kit {
+export function kitFor(name: string, p: PlanSettings, handle: string, pictures: string[], ending: Ending, textScale?: number): Kit {
+  const scale = clampTextScale(textScale);
   return {
     name, handle: (p.brand.handle || handle).replace(/^@/, ''), bg: p.brand.bg, ink: p.brand.ink, accent: p.brand.accent,
     display: p.brand.font === 'serif' ? SERIF : SANS,
     date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }),
     pictures, ending,
+    ...(scale !== 1 ? { textScale: scale } : {}),
   };
 }
 
@@ -181,10 +196,12 @@ export async function layout(style: Style, content: any, kit: Kit): Promise<stri
   if (!content || typeof content !== 'object') throw new Error('The content must be a JSON object.');
   // Each post gets its own background (the same one every time it's redrawn), so the feed doesn't look the same.
   const look = kit.look ?? lookFor(JSON.stringify(content));
+  const scale = clampTextScale(kit.textScale ?? content?.textScale);
   const html = (await renderer(style.id)).render(content, { ...kit, look });
   if (!Array.isArray(html) || !html.length) throw new Error(`The style “${style.name}” made no slides.`);
   if (style.kind === 'reel' ? html.length > 12 : html.length > 10) throw new Error(style.kind === 'reel' ? 'More than 12 screens: keep a Reel short.' : 'More than 10 slides: Instagram takes at most 10.');
-  return html.map(String);
+  const out = html.map(String);
+  return scale === 1 ? out : out.map((h) => h.replace(/(font-size\s*:\s*)(\d+(?:\.\d+)?)px/gi, (_, pre, n) => `${pre}${Math.round(Number(n) * scale * 10) / 10}px`));
 }
 
 /** Draw a post: content → slides (PNG files in the business folder). `assets` are the pictures it may use. */
@@ -199,16 +216,17 @@ export async function draw(bid: number, style: Style, content: any, kit: Kit, as
  * A Reel from its drawn screens: each shows for as long as the style says (3 s each when it doesn't), with a slow
  * zoom and a cross-fade, and a track from data/music/. Returns the MP4's path and its length.
  */
-export async function drawReel(bid: number, style: Style, content: any, kit: Kit, screens: string[], outRel: string): Promise<{ video: string; length: number; frames: string[] }> {
+export async function drawReel(bid: number, style: Style, content: any, kit: Kit, screens: string[], outRel: string): Promise<{ video: string; length: number; frames: string[]; hasAudio: boolean }> {
   // A clip style: the first screen is the caption/overlay for the clip, the second (if any) the ending.
   if (style.maker === 'clip' || style.maker === 'ugc-clip') {
     const clip = await clipPathFor(style.maker, String(content?.clip ?? ''));
     if (!clip) throw new Error(`The content names a clip that isn’t in the list (“${String(content?.clip ?? '').slice(0, 60)}”).`);
+    const hasAudio = await probe(clip).then((i) => i.audio).catch(() => false);
     const length = style.maker === 'ugc-clip'
       ? await renderOverlayClip(bid, { screen: screens[0], clip, end: screens[1] }, outRel)
       : await renderMeme(bid, { screen: screens[0], clip, end: screens[1], box: style.box! }, outRel);
     const poster = await posterOf(bid, outRel, outRel.replace(/\.mp4$/i, '-poster.png'), Math.min(1.5, length / 3));
-    return { video: outRel, length, frames: [poster, ...screens.slice(1)] };
+    return { video: outRel, length, frames: [poster, ...screens.slice(1)], hasAudio };
   }
   const { seconds } = await renderer(style.id);
   const want = seconds ? seconds(content) : [];
@@ -216,5 +234,5 @@ export async function drawReel(bid: number, style: Style, content: any, kit: Kit
   const scenes: Scene[] = screens.map((file, i) => ({ file, seconds: Math.max(1.5, Math.min(8, Number(want[i]) || 3)), motion: motions[i % motions.length] }));
   if (lengthOf({ scenes }) < 3) scenes[scenes.length - 1].seconds += 3;
   const length = await renderReel(bid, { scenes, bg: kit.bg }, outRel);
-  return { video: outRel, length, frames: screens };
+  return { video: outRel, length, frames: screens, hasAudio: false };
 }

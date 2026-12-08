@@ -55,6 +55,11 @@ export const itemFeedback = (id: string, body: { kind: 'edit' | 'discard'; text:
 export const permit = (id: number, allow: boolean, note = '') => call(b(`/permits/${id}`), { allow, note });
 /** Updates from Flash: reply to one, answer its question, undo what Flash did by itself, or mark it read. */
 export const followUp = (id: number, action: 'reply' | 'answer' | 'undo' | 'seen', text = '') => call(b(`/followups/${id}/${action}`), { text });
+/** Ready for you, from any chat: "Later" (null: back now), discard a task, and research or changes as a follow-up. */
+export const later = (what: 'tasks' | 'items', id: string, until: string | null) => call(b(`/${what}/${encodeURIComponent(id)}/later`), { until });
+export const reopenTask = (id: string) => call(b(`/tasks/${encodeURIComponent(id)}`), { status: 'open', note: '' });
+export const discardTask = (id: string, why = '') => call(b(`/tasks/${encodeURIComponent(id)}/discard`), { why });
+export const newFollowUp = (body: { source: 'research' | 'change'; text: string; task?: string; item?: string }): Promise<{ id: number; run: number | null }> => call(b('/followups/new'), body);
 /** Where Flash's replies stream from (NDJSON). */
 export const chatPath = () => b('/chat');
 

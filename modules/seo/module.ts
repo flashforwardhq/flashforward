@@ -61,7 +61,7 @@ import { runAudit } from './lib/audit.ts';
 import { byCheck, CHECKS } from './lib/checks.ts';
 import * as data from './lib/data.ts';
 import { runResearch, proposeQuestions, runSeeds, runPlannerPart, runSerpPart, type PlannerRead } from './lib/research.ts';
-import { runAiCheck, aiSource } from './lib/ai-check.ts';
+import { runAiCheck, aiSource, aiCheckDue } from './lib/ai-check.ts';
 import { runTask, answerTask, itemFeedback, newPageWaits } from './lib/work.ts';
 import * as dl from './lib/downloads.ts';
 import { combineGscExports, GSC_ZIP_LIMIT, gscExportName, readGscExport } from './lib/gsc-export.ts';
@@ -405,7 +405,7 @@ const everDone = async (bid: number, step: string) =>
 export const seo: Tool = {
   id: 'seo', name: 'SEO & AEO',
   // This module's version: bump it with every change here (AGENTS.md → Versions). Changes: CHANGELOG.md in this folder.
-  version: '1.1.0', requires: '1.1.0',
+  version: '1.3.0', requires: '1.3.0',
   steps: {
     google_download: {
       label: 'Checking Chrome downloads', manual: true, thinks: true, timeoutMs: 3 * 60_000,
@@ -941,13 +941,19 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
         due.push({ step: 'gsc_chrome', why: 'Nightly Search Console read in Chrome', key: `seo.gsc_chrome:${b.id}:${today()}`, business: b.id, maxAttempts: 1 });
       // The AI answers, every 3 days in the evening (decided 2026-11-30; was daily), once buyer questions are approved: by
       // key, or in debug Chrome while it's open (Flash doesn't open a Chrome window by itself when nobody asked). Counted
-      // in calendar days from the last check that finished; a stopped or failed one doesn't count.
-      if (new Date().getHours() >= 19 && !(await S.stepRunning(b.id, 'ai_check')) && (await S.liveQuestions(b.id)).length) {
-        const [lastOk] = await q(`SELECT ended_at FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = 'ai_check' AND status = 'done' ORDER BY id DESC LIMIT 1`, [b.id]);
-        const dayOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-        const days = lastOk?.ended_at ? Math.round((dayOf(new Date()) - dayOf(new Date(lastOk.ended_at))) / 864e5) : Infinity;
+      // in calendar days from the last complete check (SEO 1.2.0: every question asked on every site that didn't block
+      // us; a site that blocks is skipped, not retried). The first one is the first pass's (lib/first-pass.ts).
+      // A due check that was cut off (FlashForward crashed or restarted, or a plain Stop) isn't complete: the next
+      // morning from 09:00 a fill-in asks only the questions it didn't get to (owner's call, 2026-12-06).
+      if (!(await S.stepRunning(b.id, 'ai_check')) && (await S.liveQuestions(b.id)).length) {
+        const [lastOk] = await q(`SELECT id, ended_at FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = 'ai_check' AND status = 'done' ORDER BY id DESC LIMIT 1`, [b.id]);
         const c = await data.connected(b.id);
-        if (lastOk && days >= 3 && (c.dataforseo || c.treg || c.debug_chrome)) due.push({ step: 'ai_check', why: 'AI answers check, every 3 days', key: `seo.ai_check:${b.id}:${today()}`, business: b.id, maxAttempts: 1 });
+        if (lastOk?.ended_at && (c.dataforseo || c.treg || c.debug_chrome)) {
+          const [cut] = await q(`SELECT created_at FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = 'ai_check' AND status IN ('failed', 'skipped') AND id > $2 ORDER BY id DESC LIMIT 1`, [b.id, lastOk.id]);
+          const next = aiCheckDue(new Date(lastOk.ended_at), cut ? new Date(cut.created_at) : null);
+          if (next === 'fill') due.push({ step: 'ai_check', why: 'AI answers check: carrying on the one that was cut off', key: `seo.ai_check:${b.id}:fill:${today()}`, business: b.id, maxAttempts: 1, input: { fill: true } });
+          if (next === 'check') due.push({ step: 'ai_check', why: 'AI answers check, every 3 days', key: `seo.ai_check:${b.id}:${today()}`, business: b.id, maxAttempts: 1 });
+        }
       }
       // A Game plan task that was dropped or finished closes its cards in Ready for you ("Do" / "Flash asks you").
       for (const t of await store.listTasks(b.id)) {
@@ -988,6 +994,7 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
       if (s.url) {
         await syncSetup(b.id);
         await bl.recoverBacklinks(b.id);
+        await bl.settleBatches(b.id).catch(() => {}); // a batch the owner finished off by hand (skipped, listed it themselves)
         await bl.syncBacklinkLive(b.id);
         const [blSet, kw] = await Promise.all([bl.getSettings(b.id), bl.primaryKeywords(b.id)]);
         if (kw.hasResearch && !blSet.paused && bl.onboardingDone(blSet)) {
@@ -999,11 +1006,13 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
           } else {
             await bl.planDailyBatch(b.id);
           }
-          // The key names each queued directory and its try, so a retry later the same day queues a new run.
+          // The key names each queued directory and its try, so a retry later the same day queues a new run, and the end of
+          // an agent usage-limit wait (those directories come back with the same try) queues one too.
           const queuedRows = await q(`SELECT directory_id, attempts FROM seo_backlinks WHERE business_id = $1 AND status = 'queued' ORDER BY directory_id`, [b.id]);
-          if (queuedRows.length && !(await S.stepRunning(b.id, 'backlink_submit'))) {
+          // The agent's usage limit ran out (SEO 1.3.0): queued directories wait until it resets, without using tries.
+          if (queuedRows.length && !bl.agentWaiting(blSet) && !(await S.stepRunning(b.id, 'backlink_submit'))) {
             const n = queuedRows.length;
-            due.push({ step: 'backlink_submit', why: `Submitting ${n} approved director${n === 1 ? 'y' : 'ies'}`, key: `seo.bl_submit:${b.id}:${today()}:${queuedRows.map((r: any) => `${r.directory_id}#${r.attempts}`).join(',').slice(0, 400)}`, business: b.id, maxAttempts: 1 });
+            due.push({ step: 'backlink_submit', why: `Submitting ${n} approved director${n === 1 ? 'y' : 'ies'}`, key: `seo.bl_submit:${b.id}:${today()}:${queuedRows.map((r: any) => `${r.directory_id}#${r.attempts}`).join(',').slice(0, 400)}${blSet.agent_wait_until ? `:w${new Date(blSet.agent_wait_until).getTime()}` : ''}`, business: b.id, maxAttempts: 1 });
           }
           const [{ n: findN }] = await q(`SELECT count(*)::int AS n FROM seo_backlinks WHERE business_id = $1 AND status = 'submitted' AND listing_url = '' AND submitted_at < now() - interval '2 days' AND (checked_at IS NULL OR checked_at < now() - interval '3 days')`, [b.id]);
           if (findN > 0 && !(await S.stepRunning(b.id, 'backlink_find'))) {
@@ -1115,8 +1124,8 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
         throw new Error('Open this site in the Chrome profile where Claude in Chrome is installed.');
       }
       await agentChrome.launch();
-      const tab = await agentChrome.openTab('https://search.google.com/search-console');
-      try { await tab.client.send('Page.bringToFront'); } finally { tab.client.close(); }
+      const tab = await agentChrome.openTab('https://search.google.com/search-console', { front: true }); // the owner signs in there now
+      tab.client.close();
       return { ok: true, chromeProfile: agentChrome.profileLabel() };
     },
     async showPlannerTab(bid) {
@@ -1512,7 +1521,7 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
                  listing_url = coalesce($5, listing_url),
                  backlink_live = CASE WHEN $3 = 'live' THEN true ELSE backlink_live END,
                  submitted_at = CASE WHEN $3 IN ('submitted', 'live') THEN coalesce(submitted_at, now()) ELSE submitted_at END,
-                 updated_at = now()
+                 skipped_by = '', updated_at = now()
                WHERE business_id = $1 AND directory_id = $2`, [bid, id, status, patchUrl, listingUrl]);
       if (['live', 'submitted', 'skipped', 'not_applicable'].includes(status)) await bl.closeDirTasks(bid, id, `Marked ${status} from Backlinks`);
       if (status === 'queued' || status === 'pending') await q(`UPDATE seo_backlinks SET attempts = 0, owner_note = '' WHERE business_id = $1 AND directory_id = $2`, [bid, id]);

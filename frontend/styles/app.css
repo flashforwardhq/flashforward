@@ -120,7 +120,13 @@ button { font: inherit; color: inherit; }
 .btn:hover { background: var(--surface-2); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 1px 0 var(--accent-press); }
 .btn.primary:hover { background: var(--accent-press); }
-.btn.primary:disabled { opacity: .45; cursor: not-allowed; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn:disabled:hover { background: var(--surface); }
+.btn.primary:disabled:hover { background: var(--accent); }
+.btn.ghost:disabled:hover { background: none; }
+.btn.edit-btn { border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong)); color: var(--accent); font-weight: 600; }
+.btn.edit-btn:hover { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); border-color: var(--accent); }
+.btn.edit-btn:disabled:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong)); }
 .btn.ghost { border-color: transparent; background: none; box-shadow: none; color: var(--text-2); }
 .btn.ghost:hover { background: var(--surface-3); }
 .btn.danger { color: var(--red-text); }
@@ -1240,7 +1246,8 @@ a.tl-b:hover { background: var(--surface-2); }
 /* "See exact changes →": a link under What changes, so the button row stays one line. */
 .r-link { display: inline-flex; align-items: center; gap: 5px; margin: 2px 0 6px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; font-weight: 560; cursor: pointer; align-self: flex-start; }
 .r-link:hover { text-decoration: underline; }
-.item .actions { flex-wrap: nowrap; }
+.item .actions { flex-wrap: wrap; }
+.rv-busy { display: flex; align-items: center; gap: 9px; padding: 9px 12px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); font-size: 13px; color: var(--text-2); margin-top: 6px; }
 @media (max-width: 760px) { .item .actions { flex-wrap: wrap; } }
 
 /* ---------------------------------------------------------------- Updates from Flash (follow-ups) */
@@ -1295,6 +1302,33 @@ a.tl-b:hover { background: var(--surface-2); }
 .pm-note { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
 .m-doing { margin-top: 4px; font-size: 11.5px; color: var(--muted); font-family: var(--mono, ui-monospace, monospace); max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-mode { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+/* Ready for you, from any chat (app 1.2.0): Later, Ask for changes, Research, Discard above the message box. */
+.ready-bar { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-bottom: 8px; padding: 4px 6px; border-radius: var(--radius); background: var(--surface-3); border: 1px solid var(--border); }
+.ready-bar .btn.on { background: var(--surface-2); }
+.rb-later { position: relative; }
+.rb-menu { position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 30; min-width: 190px; padding: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 9px; box-shadow: 0 8px 24px rgba(0, 0, 0, .18); display: flex; flex-direction: column; }
+.rb-menu button { border: 0; background: none; font: inherit; font-size: 13px; color: var(--text); text-align: left; padding: 7px 10px; border-radius: 6px; cursor: pointer; }
+.rb-menu button:hover { background: var(--surface-2); }
+.rb-pick { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; font-size: 13px; color: var(--text-2); border-top: 1px solid var(--border); margin-top: 2px; }
+.rb-pick input { font: inherit; font-size: 12.5px; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; }
+.rb-arm { display: flex; align-items: center; gap: 8px; flex: 1; font-size: 13px; color: var(--text-2); padding-left: 6px; }
+.rb-arm .btn { margin-left: auto; }
+.fc.do-c { border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line)); border-radius: 12px; padding: 10px 14px; background: var(--card); max-width: 560px; margin-top: 6px; }
+.fc.do-c.done { border-color: var(--line); display: flex; align-items: center; gap: 8px; color: var(--text-3); font-size: 13px; padding: 8px 12px; }
+.do-h { display: flex; align-items: flex-start; gap: 8px; font-size: 13.5px; }
+.do-h svg { flex: none; margin-top: 2px; }
+.do-acts { display: flex; gap: 8px; margin-top: 10px; }
 .cm-b { border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
 .cm-b.on { color: var(--text); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .cm-tip { margin-left: 4px; }
+
+/* Stop on any job: just stop, or stop and run it again later (components/StopMenu.tsx) */
+.stop-back { position: fixed; inset: 0; z-index: 80; }
+.stop-menu { position: fixed; z-index: 81; width: 260px; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 10px 28px rgba(0, 0, 0, .18); display: flex; flex-direction: column; }
+.stop-menu > button { display: flex; align-items: center; gap: 8px; border: 0; background: none; font: inherit; font-size: 13px; color: var(--text); text-align: left; padding: 7px 10px; border-radius: 6px; cursor: pointer; }
+.stop-menu > button:hover, .stop-menu > button:focus-visible { background: var(--surface-2); outline: none; }
+.stop-h { margin: 4px 10px 6px; font-size: 13px; font-weight: 600; color: var(--text); }
+.stop-h span { display: block; font-weight: 400; font-size: 12px; color: var(--text-3); margin-top: 2px; }
+.stop-l { margin: 8px 10px 2px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 11.5px; color: var(--text-3); text-transform: uppercase; letter-spacing: .03em; }
+.stop-pick { display: flex; align-items: center; gap: 6px; padding: 6px 10px 4px; }
+.stop-pick input { flex: 1; min-width: 0; font: inherit; font-size: 12.5px; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; }

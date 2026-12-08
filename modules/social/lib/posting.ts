@@ -5,12 +5,13 @@ import { startNow, enqueue, nudge } from '../../../src/heartbeat.ts';
 import { businessLoop, inQuiet } from '../../../src/loop-settings.ts';
 import * as store from '../../../src/store.ts';
 import * as conn from '../../../src/connectors.ts';
-import { pathIn, exists, today } from '../../../src/files.ts';
+import { pathIn, exists, mediaUrl, today } from '../../../src/files.ts';
 import { toJpeg, hostImage } from '../../../src/media.ts';
 import { recordUse } from '../../../src/usage.ts';
 import { addDays, dateOf, planOf, ymd, type Purpose } from './plan.ts';
 import * as data from './data.ts';
 import { findPlace, moveIdea } from './making.ts';
+import { bakeReelAudio } from './audio.ts';
 import { DAY } from './shared.ts';
 
 // ---------------------------------------------------------------- posting on Instagram
@@ -119,7 +120,7 @@ export async function publishPost(bid: number, item: store.Item, signal: AbortSi
  */
 export async function publishReel(bid: number, item: store.Item, t: { token: { key: string; base: string }; user: string }, signal: AbortSignal, step: (label: string) => any) {
   const { token, user } = t;
-  const file = Array.isArray(item.files) ? String(item.files[0] ?? '') : '';
+  let file = Array.isArray(item.files) ? String(item.files[0] ?? '') : '';
   if (!/\.mp4$/i.test(file) || !exists(bid, file)) throw new Error('This Reel has no video file. Make it again.');
   const caption = String(item.text ?? '').slice(0, 2200);
   const saved: any = { ...(item.ig as any ?? {}) };
@@ -139,12 +140,23 @@ export async function publishReel(bid: number, item: store.Item, t: { token: { k
 
   let row: any;
   if (!saved.container) {
+    // Legacy Reels created before local audio baking get their Meta track mixed directly into the MP4 before upload,
+    // because upload_type=resumable does not reliably attach server-side audio_configuration.
+    const curAudio = (item as any).audio;
+    if (curAudio?.audio_id && !curAudio?.baked) {
+      row = step('Adding music to the Reel');
+      const dryRel = String((item as any).dryVideo || file);
+      const baked = await bakeReelAudio(bid, dryRel, file.replace(/\.mp4$/i, `-m${Date.now().toString(36)}.mp4`), curAudio, signal);
+      file = baked.video;
+      await store.patchItem(bid, item.id, { dryVideo: dryRel, files: [baked.video], video: mediaUrl(bid, baked.video), audio: baked.audio });
+      row.status = 'ok';
+    }
     // 1. A container for the Reel, and the address to send the video to.
     row = step('Sending the Reel to Instagram');
     const bytes = readFileSync(pathIn(bid, file));
     const ai: Record<string, string> = item.ai ? { is_ai_generated: 'true' } : {};
-    let c: any;
-    try { c = await ig('POST', `${user}/media`, token, { media_type: 'REELS', upload_type: 'resumable', caption, ...ai }, signal); } catch (e: any) { throw new Error(`${e.message}${hint}`); }
+    const c = await ig('POST', `${user}/media`, token, { media_type: 'REELS', upload_type: 'resumable', caption, ...ai }, signal)
+      .catch((e: any) => { throw new Error(`${e.message}${hint}`); });
     // The upload address comes back from Instagram (rupload.facebook.com); a local fake Instagram for tests is plain http.
     if (!c?.id || !/^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost)[:/])/.test(String(c.uri ?? ''))) throw new Error(`Instagram didn’t give an address to upload the Reel to.${hint}`);
     await save({ container: c.id, uploaded: false });

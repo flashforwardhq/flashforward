@@ -4,6 +4,7 @@
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { extname, join, resolve, sep } from 'node:path';
 import { fullBrowser } from '../../../src/browser.ts';
+import { AGENTS, agentLimit, savedAgent } from '../../../src/agents.ts';
 import { ROOT } from '../../../src/config.ts';
 import { q } from '../../../src/db.ts';
 import { mediaUrl, pathIn, today, writeFile } from '../../../src/files.ts';
@@ -89,6 +90,9 @@ export type BacklinkSettings = {
   materials: Materials;
   fit_profile: FitProfile;
   paused: boolean;
+  /** The owner's agent ran out of its plan's usage: submissions wait until then (SEO 1.3.0). */
+  agent_wait_until?: string | Date | null;
+  agent_wait_note?: string;
 };
 
 let cachedCatalog: CatalogDir[] | null = null;
@@ -151,7 +155,20 @@ export async function getSettings(bid: number): Promise<BacklinkSettings> {
   const [r] = await q('SELECT * FROM seo_backlink_settings WHERE business_id = $1', [bid]);
   return r
     ? { ...r, materials: r.materials ?? {}, fit_profile: r.fit_profile ?? {} }
-    : { business_id: bid, daily_limit: 3, allow_paid: false, submission_email: '', already_listed: '', materials: {}, fit_profile: {}, paused: false };
+    : { business_id: bid, daily_limit: 3, allow_paid: false, submission_email: '', already_listed: '', materials: {}, fit_profile: {}, paused: false, agent_wait_until: null, agent_wait_note: '' };
+}
+
+/** Is Flash waiting for the agent's usage limit to reset? */
+export const agentWaiting = (s: Pick<BacklinkSettings, 'agent_wait_until'>) => !!s.agent_wait_until && new Date(s.agent_wait_until).getTime() > Date.now();
+/** "10:08 PM", or "10:08 PM tomorrow" when it isn't today. */
+export function waitTime(until: string | Date) {
+  const d = new Date(until);
+  const t = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  return d.toDateString() === new Date().toDateString() ? t : `${t} ${d.getTime() - Date.now() < 2 * 86400e3 ? 'tomorrow' : d.toDateString()}`;
+}
+async function setAgentWait(bid: number, until: Date | null, note = '') {
+  await q(`INSERT INTO seo_backlink_settings (business_id, agent_wait_until, agent_wait_note) VALUES ($1, $2, $3)
+           ON CONFLICT (business_id) DO UPDATE SET agent_wait_until = EXCLUDED.agent_wait_until, agent_wait_note = EXCLUDED.agent_wait_note`, [bid, until, note]);
 }
 
 export async function patchSettings(bid: number, patch: Partial<BacklinkSettings>): Promise<BacklinkSettings> {
@@ -499,8 +516,22 @@ export async function planDailyBatch(bid: number) {
   const batchId = `r-bl-batch-${bid}-${today()}`;
   const existingItem = await store.getItem(bid, batchId);
   if (existingItem) return { created: false, item: existingItem, reason: 'Today’s batch already exists' };
+  // One batch waits at a time: an earlier one still in Ready for you (or moved to a later day) is the next batch, so the
+  // same directories aren't offered twice.
+  const [waiting] = await q(`SELECT id FROM items WHERE business_id = $1 AND kind = 'backlink_batch' AND status = 'ready' LIMIT 1`, [bid]);
+  if (waiting) return { created: false, reason: 'An earlier batch is still waiting for your OK' };
 
-  const candidates = await q(
+  const candidates = await batchCandidates(bid, settings.allow_paid, settings.daily_limit);
+  if (!candidates.length) return { created: false, reason: 'No eligible pending directories left' };
+  const day = today();
+  await putBatch(bid, batchId, day, candidates, settings, { title: `Today’s ${candidates.length} directory listing${candidates.length === 1 ? '' : 's'}` });
+  await syncBacklinkGamePlanTask(bid).catch(() => {});
+  return { created: true, count: candidates.length, itemId: batchId };
+}
+
+/** The best directories still to try: free ones only unless paid are allowed, best fit first. */
+async function batchCandidates(bid: number, allowPaid: boolean, limit: number) {
+  return q(
     `SELECT * FROM seo_backlinks WHERE business_id = $1 AND status = 'pending' AND url <> '' AND fit <> 'not_fit'
        AND ($2::boolean OR pricing IN ('free', 'freemium', 'unknown'))
      ORDER BY CASE fit WHEN 'high' THEN 3 WHEN 'medium' THEN 2 WHEN 'pending' THEN 1 ELSE 0 END DESC,
@@ -508,12 +539,13 @@ export async function planDailyBatch(bid: number) {
        CASE link_type WHEN 'dofollow' THEN 2 WHEN 'conditional' THEN 1 ELSE 0 END DESC,
        dr DESC
      LIMIT $3`,
-    [bid, settings.allow_paid, settings.daily_limit],
+    [bid, allowPaid, limit],
   );
+}
 
-  if (!candidates.length) return { created: false, reason: 'No eligible pending directories left' };
-
-  const day = today();
+/** A batch of directories waiting for the owner's go-ahead in Ready for you. `extra`: its title, and for "other
+ *  directories for today" the round and what happened to the batch before it. */
+async function putBatch(bid: number, id: string, day: string, candidates: any[], settings: BacklinkSettings, extra: Record<string, unknown> & { title: string }) {
   const dirs = candidates.map((d) => ({
     id: d.directory_id,
     name: d.name,
@@ -531,10 +563,10 @@ export async function planDailyBatch(bid: number) {
     await q(`UPDATE seo_backlinks SET status = 'needs_approval', batch_date = $3, updated_at = now() WHERE business_id = $1 AND directory_id = $2`, [bid, x.id, day]);
   }
   await store.putItem(bid, {
-    id: batchId,
+    ...extra,
+    id,
     tool: 'seo',
     kind: 'backlink_batch',
-    title: `Today’s ${dirs.length} directory listing${dirs.length === 1 ? '' : 's'}`,
     label: 'Backlinks',
     format: `${dirs.length} director${dirs.length === 1 ? 'y' : 'ies'} · ${settings.allow_paid ? 'unpaid + paid' : 'unpaid only'}`,
     batchDate: day,
@@ -547,8 +579,6 @@ export async function planDailyBatch(bid: number) {
       { label: 'Paid rule', detail: 'Paid directories or fast-track queues always stop for your approval with a fillable form before any payment.', src: 'Flash' },
     ],
   });
-  await syncBacklinkGamePlanTask(bid).catch(() => {});
-  return { created: true, count: dirs.length, itemId: batchId };
 }
 
 /** Keep one live Backlinks task on SEO & AEO → Game plan (`seo_tasks`) once onboarding is finished. */
@@ -563,12 +593,12 @@ export async function syncBacklinkGamePlanTask(bid: number) {
         count(*) FILTER (WHERE status = ANY($2))::int AS needs_you,
         count(*) FILTER (WHERE status = 'pending' AND url <> '' AND fit <> 'not_fit')::int AS pending
        FROM seo_backlinks WHERE business_id = $1`, [bid, NEEDS_YOU]),
-    store.getItem(bid, `r-bl-batch-${bid}-${today()}`),
+    q(`SELECT id FROM items WHERE business_id = $1 AND kind = 'backlink_batch' AND status = 'ready' LIMIT 1`, [bid]).then((r) => r[0]),
     S.stepRunning(bid, 'backlink_qualify'),
     S.stepRunning(bid, 'backlink_submit'),
   ]);
   const live = c?.live ?? 0, submitted = c?.submitted ?? 0, queued = c?.queued ?? 0, needsYou = c?.needs_you ?? 0, pending = c?.pending ?? 0;
-  const batchReady = batch?.status === 'ready';
+  const batchReady = !!batch; // today's batch, or other directories offered after it, waiting for the owner
 
   let status: 'todo' | 'doing' | 'you' | 'done' = 'todo';
   let who: 'flash' | 'you' = 'flash';
@@ -688,7 +718,7 @@ export async function reviseBatchItem(
     [
       bid,
       item.id,
-      `Today’s ${nextDirs.length} directory listing${nextDirs.length === 1 ? '' : 's'}`,
+      item.round ? otherTitle(nextDirs.length) : `Today’s ${nextDirs.length} directory listing${nextDirs.length === 1 ? '' : 's'}`,
       JSON.stringify({
         directories: nextDirs,
         format: `${nextDirs.length} director${nextDirs.length === 1 ? 'y' : 'ies'} · ${settings.allow_paid ? 'unpaid + paid' : 'unpaid only'}`,
@@ -710,7 +740,8 @@ export async function handleBatchApproved(bid: number, item: any) {
     }
     if (chosen.length) {
       await q(`UPDATE seo_backlinks SET status = 'queued', attempts = 0, updated_at = now() WHERE business_id = $1 AND directory_id = ANY($2)`, [bid, chosen]);
-      if (!(await S.stepRunning(bid, 'backlink_submit'))) {
+      // While the agent's usage limit lasts they wait in the queue; the heartbeat starts them once it resets.
+      if (!agentWaiting(await getSettings(bid)) && !(await S.stepRunning(bid, 'backlink_submit'))) {
         await startNow(bid, 'seo', 'backlink_submit', {}, 'You gave the go-ahead for today’s directories').catch(() => {});
       }
     }
@@ -720,6 +751,96 @@ export async function handleBatchApproved(bid: number, item: any) {
   if (item.kind === 'backlink_paid' && item.directoryId) {
     await q(`UPDATE seo_backlinks SET status = 'submitted', submitted_at = coalesce(submitted_at, now()), notes = 'Marked paid & submitted by you', updated_at = now() WHERE business_id = $1 AND directory_id = $2`, [bid, item.directoryId]);
     await syncBacklinkGamePlanTask(bid).catch(() => {});
+  }
+}
+
+// ---------------------------------------------------------------- What came of a batch (SEO 1.3.0)
+// Once every directory the owner approved in a batch has reached an end (listed, waiting on them, skipped), the batch
+// says what came of it: on the approved item (History), and in Ready for you. When Flash skipped some by itself (paid
+// only while the owner lists on free directories only, submissions closed), that didn't use up the day: Flash offers
+// as many other directories for today, as a batch waiting for the owner's OK. Otherwise an update from Flash says how
+// it went. Batches from before 1.3.0 (`quiet`) only get their outcome in History.
+
+/** Statuses a directory is still on its way through: not an end yet. */
+const ON_THE_WAY = ['queued', 'submitting', 'retry', 'needs_approval'];
+const WAITING: Record<string, string> = {
+  needs_choice: 'waiting on you to choose the free queue or paying', needs_badge: 'waiting on you: it wants its badge on your site',
+  needs_login: 'waiting on you to sign in', needs_info: 'waiting on you for details it asks for', needs_help: 'needs your help to finish',
+};
+const OTHER_ROUNDS = 3; // at most this many "other directories" batches a day
+export const otherTitle = (n: number) => `${n} other director${n === 1 ? 'y' : 'ies'} I can try posting today`;
+const names = (xs: string[]) => xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`;
+
+/** One directory's end, in a line for the owner, and which kind of end it is. */
+function endOf(r: any): { kind: 'listed' | 'waiting' | 'paid' | 'flash' | 'you' | 'other'; line: string } {
+  const url = r.listing_url ? ` (${r.listing_url})` : '';
+  if (r.status === 'live') return { kind: 'listed', line: `${r.name}: listed, and the link to your site is live${url}.` };
+  if (r.status === 'submitted') return { kind: 'listed', line: `${r.name}: sent${url ? `, listing at ${r.listing_url}` : ', waiting for them to publish it'}.` };
+  if (WAITING[r.status]) return { kind: 'waiting', line: `${r.name}: ${WAITING[r.status]}.` };
+  if (r.status === 'skipped' && r.skipped_by === 'flash' && r.pricing === 'paid') return { kind: 'paid', line: `${r.name}: paid only (${r.pricing_live || 'paid'}), skipped.` };
+  if (r.status === 'skipped' && r.skipped_by === 'flash') return { kind: 'flash', line: `${r.name}: couldn’t be listed, skipped (${clip(String(r.notes || 'not applicable').replace(/\.$/, ''), 140)}).` };
+  if (r.status === 'skipped') return { kind: 'you', line: `${r.name}: you skipped it.` };
+  if (r.status === 'not_applicable') return { kind: 'you', line: `${r.name}: marked not a fit.` };
+  if (r.status === 'pending') return { kind: 'you', line: `${r.name}: back in the list, not tried.` };
+  return { kind: 'other', line: `${r.name}: ${r.status}.` };
+}
+
+/** Write up every approved batch whose directories have all reached an end (called after a submit run, and from plan). */
+export async function settleBatches(bid: number) {
+  const items = await q(`SELECT id, payload, decided_at FROM items WHERE business_id = $1 AND kind = 'backlink_batch' AND status = 'approved'
+                           AND NOT (payload ? 'outcome') AND decided_at > now() - interval '7 days' ORDER BY decided_at`, [bid]);
+  for (const it of items) {
+    const p = it.payload ?? {};
+    const ids = (Array.isArray(p.directories) ? p.directories : []).filter((d: any) => d.selected !== false).map((d: any) => String(d.id));
+    const rows = ids.length ? await q(`SELECT * FROM seo_backlinks WHERE business_id = $1 AND directory_id = ANY($2)`, [bid, ids]) : [];
+    if (rows.some((r: any) => ON_THE_WAY.includes(r.status))) continue;
+    const ends = rows.sort((a: any, b: any) => ids.indexOf(a.directory_id) - ids.indexOf(b.directory_id)).map((r: any) => ({ r, ...endOf(r) })); // in the batch's order
+    const n = (k: string) => ends.filter((e) => e.kind === k).length;
+    const short = [`${n('listed')} of ${ids.length} listed`, n('waiting') && `${n('waiting')} waiting on you`, n('paid') && `${n('paid')} paid only`,
+      n('flash') && `${n('flash')} couldn’t be listed`, n('you') && `${n('you')} skipped by you`].filter(Boolean).join(' · ');
+    const outcome = { at: new Date().toISOString(), short, lines: ends.map((e) => e.line) };
+    // Claim it: only one caller writes it up.
+    const [mine] = await q(`UPDATE items SET payload = payload || $3::jsonb, updated_at = now() WHERE business_id = $1 AND id = $2 AND NOT (payload ? 'outcome') RETURNING id`,
+      [bid, it.id, JSON.stringify({ outcome, done: short })]);
+    if (!mine || p.quiet) continue;
+
+    const day = String(p.batchDate || today());
+    const isToday = day === today();
+    const skippedByFlash = ends.filter((e) => e.kind === 'paid' || e.kind === 'flash');
+    const paid = ends.filter((e) => e.kind === 'paid').map((e) => `${e.r.name} (${e.r.pricing_live || 'paid'})`);
+    const closed = ends.filter((e) => e.kind === 'flash').map((e) => e.r.name);
+    const why = [paid.length && `${names(paid)} turned out to be paid only`, closed.length && `${names(closed)} couldn’t be listed`].filter(Boolean).join(', and ');
+    const skippedText = skippedByFlash.length ? `${why}, so I skipped ${skippedByFlash.length === 1 ? 'it' : 'them'}${paid.length ? ' (you list on free directories only)' : ''}.` : '';
+
+    let offered = 0, notOffered = '';
+    if (skippedByFlash.length) {
+      const settings = await getSettings(bid);
+      const round = Number(p.round ?? 0) + 1;
+      const [waiting] = await q(`SELECT id FROM items WHERE business_id = $1 AND kind = 'backlink_batch' AND status = 'ready' LIMIT 1`, [bid]);
+      const more = !isToday || settings.paused || round > OTHER_ROUNDS || waiting ? [] : await batchCandidates(bid, settings.allow_paid, skippedByFlash.length);
+      notOffered = !isToday ? '' : settings.paused ? 'Outreach is paused, so I didn’t pick others for today.'
+        : round > OTHER_ROUNDS ? 'I’ve already offered others three times today, so the next ones come with tomorrow’s batch.'
+        : waiting ? 'Another batch is already waiting for your OK in Ready for you.'
+        : !more.length ? 'There are no other free directories left to try.' : '';
+      if (more.length) {
+        offered = more.length;
+        const intro = `${isToday ? 'Today’s batch' : 'The batch'}: ${short}. ${skippedText} Here ${offered === 1 ? 'is 1 other directory' : `are ${offered} other directories`} I can try posting today.`;
+        await putBatch(bid, `r-bl-batch-${bid}-${day}-more${round}`, day, more, settings, { title: otherTitle(offered), intro, round, earlier: outcome.lines, from: it.id });
+        await syncBacklinkGamePlanTask(bid).catch(() => {});
+      }
+    }
+    if (offered) continue;
+    // Nothing to offer instead: an update from Flash saying how it went.
+    const key = `bl-batch:${it.id}`;
+    if ((await q(`SELECT 1 FROM followups WHERE business_id = $1 AND context->>'key' = $2 LIMIT 1`, [bid, key])).length) continue;
+    const when = isToday ? 'Today’s directories' : `Directories from ${new Date(`${day}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
+    const id = await store.addFollowUp(bid, { tool: 'seo', source: 'note', comment: '', items: [], context: { key, item: it.id }, title: `${when}: ${short}` });
+    const next = [n('listed') && 'Flash checks the listings it sent every few days until they’re live (SEO & AEO → Backlinks).',
+      n('waiting') && 'What’s waiting on you is in Ready for you.', skippedText && notOffered].filter(Boolean).join(' ');
+    await store.patchFollowUp(bid, id, {
+      status: 'done', done_at: new Date().toISOString(), seen: false,
+      result: { short: `${when}: ${short}.${skippedText ? ` ${skippedText}` : ''}`, checked: outcome.lines.join(' '), did: next || 'Nothing more for these.' },
+    });
   }
 }
 
@@ -746,16 +867,17 @@ async function freshItemId(bid: number, base: string) {
   return !it || it.status === 'ready' ? base : `${base}-${Date.now().toString(36)}`;
 }
 
-/** Skip a directory (the owner said so, or it isn't one for this business) and close its tasks. */
-export async function skipDirectory(bid: number, dirId: string, note: string) {
-  await q(`UPDATE seo_backlinks SET status = 'skipped', notes = $3, updated_at = now() WHERE business_id = $1 AND directory_id = $2`, [bid, dirId, clip(note, 400)]);
+/** Skip a directory and close its tasks. `by`: 'flash' when Flash found it can't be listed (closed, not a directory for
+ *  this business): that doesn't use up the day, so other directories are offered for today (`settleBatches`). */
+export async function skipDirectory(bid: number, dirId: string, note: string, by: 'flash' | '' = '') {
+  await q(`UPDATE seo_backlinks SET status = 'skipped', skipped_by = $4, notes = $3, updated_at = now() WHERE business_id = $1 AND directory_id = $2`, [bid, dirId, clip(note, 400), by]);
   await closeDirTasks(bid, dirId, 'Skipped');
 }
 
 /** Flash couldn't finish a directory by itself: one Flash task with what went wrong. The owner can tell Flash what to do
  *  and try again, skip it, or say they listed it themselves. */
 export async function needsHelp(bid: number, dir: any, reason: string, extra: { submitUrl?: string; fields?: any[] } = {}) {
-  const why = clip(reason || 'Flash couldn’t finish this listing.', 500);
+  const why = clip(reason || 'Flash couldn’t finish this listing.', 1500);
   await q(`UPDATE seo_backlinks SET status = 'needs_help', notes = $3, updated_at = now() WHERE business_id = $1 AND directory_id = $2`, [bid, dir.directory_id, why]);
   await openDirTask(bid, 't-seo-blhelp', dir.directory_id, {
     kind: 'do', title: `Help Flash finish ${dir.name}`, flow: 'seo_backlink_help', directoryName: dir.name,
@@ -769,7 +891,7 @@ async function failedTry(bid: number, dir: any, reason: string, extra: { submitU
   const tries = Number(dir.attempts ?? 0);
   if (tries < MAX_TRIES) {
     await q(`UPDATE seo_backlinks SET status = 'retry', notes = $3, updated_at = now() WHERE business_id = $1 AND directory_id = $2`,
-      [bid, dir.directory_id, clip(`Try ${tries || 1} didn’t finish (${reason}). Flash tries again in a few hours.`, 400)]);
+      [bid, dir.directory_id, clip(`Try ${tries || 1} didn’t finish (${reason}). Flash tries again in a few hours.`, 1700)]);
     return 'retry';
   }
   await needsHelp(bid, dir, `${reason} (after ${tries} tries)`, extra);
@@ -886,7 +1008,7 @@ async function handleOutcome(bid: number, dir: any, res: any, settings: Backlink
     const price = clip(res.price || 'Paid', 80);
     if (!settings.allow_paid) {
       // The owner's rule: free directories only. Nothing to ask; the reason stays on the row.
-      await q(`UPDATE seo_backlinks SET status = 'skipped', pricing = 'paid', pricing_live = $3, fillable = $4, notes = $5, updated_at = now() WHERE business_id = $1 AND directory_id = $2`,
+      await q(`UPDATE seo_backlinks SET status = 'skipped', skipped_by = 'flash', pricing = 'paid', pricing_live = $3, fillable = $4, notes = $5, updated_at = now() WHERE business_id = $1 AND directory_id = $2`,
         [bid, dir.directory_id, price, JSON.stringify({ submitUrl, price, fields }), clip(`Paid only (${price}): skipped, you list on free directories only. ${res.notes || ''}`, 400)]);
       await closeDirTasks(bid, dir.directory_id, 'Skipped (paid only)');
       return 'skipped';
@@ -954,7 +1076,7 @@ async function handleOutcome(bid: number, dir: any, res: any, settings: Backlink
     return 'you';
   }
   const tried = Array.isArray(res.tried) ? res.tried.filter((t: unknown) => typeof t === 'string' && t && !t.startsWith('<')).slice(0, 5) : [];
-  return failedTry(bid, dir, clip(`${res.blocker || res.notes || 'Flash couldn’t finish the form'}${tried.length ? ` Tried: ${tried.join('; ')}.` : ''}`, 400), { submitUrl, fields });
+  return failedTry(bid, dir, clip(`${res.blocker || res.notes || 'Flash couldn’t finish the form'}${tried.length ? ` Tried: ${tried.join('; ')}.` : ''}`, 1500), { submitUrl, fields });
 }
 
 /** Run Chrome for queued directories one by one. A directory is claimed (queued → submitting) before Flash opens it,
@@ -999,9 +1121,12 @@ export async function runBacklinkSubmit(ctx: StepContext) {
   const free = !settings.allow_paid || !!ctx.input?.forceFreeQueue;
 
   const tally = { submitted: 0, you: 0, skipped: 0, retry: 0, help: 0 };
+  let limited: { until: Date } | null = null;
+  let agentOk = false;
+  const agentName = await savedAgent().then((a) => (a ? AGENTS[a.id]?.name : '') || 'Your agent').catch(() => 'Your agent');
   for (const row of queued) {
     if (ctx.signal.aborted) break;
-    const [claimed] = await q(`UPDATE seo_backlinks SET status = 'submitting', attempts = attempts + 1, last_run_id = $3, updated_at = now()
+    const [claimed] = await q(`UPDATE seo_backlinks SET status = 'submitting', skipped_by = '', attempts = attempts + 1, last_run_id = $3, updated_at = now()
                                WHERE business_id = $1 AND directory_id = $2 AND status = 'queued' RETURNING *`, [bid, row.directory_id, ctx.run]);
     if (!claimed) continue; // someone else (another run, the owner) moved it meanwhile
     const dir: any = claimed;
@@ -1080,6 +1205,24 @@ Finish with: DONE`;
       break;
     }
 
+    // The agent's own plan ran out (SEO 1.3.0): not this directory's fault. It goes back in the queue without using a
+    // try, and the rest wait with it until the time the agent gave; the heartbeat starts them again then.
+    const limit = !r.ok && !parsed ? agentLimit(r.error) : null;
+    if (limit) {
+      limited = limit;
+      const why = `${agentName} hit its usage limit`;
+      await q(`UPDATE seo_backlinks SET status = 'queued', attempts = greatest(attempts - 1, 0), notes = $3, updated_at = now()
+               WHERE business_id = $1 AND directory_id = $2 AND status = 'submitting'`,
+      [bid, dir.directory_id, clip(`Not tried yet: ${why} (resets ${waitTime(limit.until)}). Flash tries it then, without using a try.`, 400)]);
+      await setAgentWait(bid, limit.until, why);
+      note(`${why}: stopping until ${waitTime(limit.until)}. No tries used.`);
+      break;
+    }
+    if (!agentOk) {
+      agentOk = true;
+      if (settings.agent_wait_until) await setAgentWait(bid, null);
+    }
+
     if (!r.ok || !parsed) {
       const k = await failedTry(bid, dir, clip(r.error || 'the Chrome run ended without a result', 200));
       tally[k]++;
@@ -1097,7 +1240,7 @@ Finish with: DONE`;
       note(`Submitted to ${dir.name}`);
     } else if (outcome === 'skipped') {
       tally.skipped++;
-      await skipDirectory(bid, dir.directory_id, res.notes || 'Not applicable or submissions closed');
+      await skipDirectory(bid, dir.directory_id, res.notes || 'Not applicable or submissions closed', 'flash');
       note(`${dir.name}: skipped (${clip(res.notes, 100) || 'not applicable'})`);
     } else {
       const k = await handleOutcome(bid, dir, res, settings);
@@ -1106,9 +1249,16 @@ Finish with: DONE`;
     }
   }
 
+  await settleBatches(bid).catch((e) => note(`Couldn’t write up the batch: ${e.message}`));
   await syncBacklinkGamePlanTask(bid).catch(() => {});
   const parts = [`${tally.submitted} submitted`, tally.you && `${tally.you} waiting on you`, tally.skipped && `${tally.skipped} skipped`,
     tally.retry && `${tally.retry} to try again`, tally.help && `${tally.help} need your help`].filter(Boolean);
+  if (limited) {
+    const [{ n }] = await q(`SELECT count(*)::int AS n FROM seo_backlinks WHERE business_id = $1 AND status = 'queued'`, [bid]);
+    const done = tally.submitted + tally.you + tally.skipped + tally.retry + tally.help;
+    return { summary: `Paused until ${waitTime(limited.until)}: ${agentName} hit its usage limit · ${n} director${n === 1 ? 'y waits' : 'ies wait'}, no tries used${done ? ` · before that: ${parts.join(', ')}` : ''}`,
+      output: { ...out, ...tally, waitUntil: limited.until.toISOString() } };
+  }
   return { summary: `Directories: ${parts.join(', ')}`, output: { ...out, ...tally } };
 }
 
@@ -1320,7 +1470,7 @@ export async function backlinksState(bid: number) {
         count(*) FILTER (WHERE status = 'not_applicable')::int AS not_fit,
         count(*) FILTER (WHERE status IN ('skipped', 'failed'))::int AS skipped
        FROM seo_backlinks WHERE business_id = $1`, [bid, NEEDS_YOU]),
-    q(`SELECT directory_id AS id, name, domain, url, category, dr, link_type, pricing, status, fit_type, fit, fit_reason, pricing_live, listing_url, backlink_live, badge_item_id, badge_snippet, notes, fillable, batch_date, submitted_at, checked_at, attempts
+    q(`SELECT directory_id AS id, name, domain, url, category, dr, link_type, pricing, status, fit_type, fit, fit_reason, pricing_live, listing_url, backlink_live, badge_item_id, badge_snippet, notes, fillable, batch_date, submitted_at, checked_at, attempts, skipped_by
        FROM seo_backlinks WHERE business_id = $1 ORDER BY
          CASE status WHEN 'needs_approval' THEN 0 WHEN 'needs_choice' THEN 0 WHEN 'needs_badge' THEN 0 WHEN 'needs_login' THEN 0 WHEN 'needs_info' THEN 0 WHEN 'needs_help' THEN 0 WHEN 'submitting' THEN 1 WHEN 'queued' THEN 2 WHEN 'retry' THEN 2 WHEN 'submitted' THEN 3 WHEN 'live' THEN 4 WHEN 'pending' THEN 5 WHEN 'not_applicable' THEN 7 ELSE 6 END,
          CASE fit WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'pending' THEN 2 WHEN 'low' THEN 3 ELSE 4 END,
@@ -1329,6 +1479,16 @@ export async function backlinksState(bid: number) {
     q(`SELECT id, title, payload FROM items WHERE business_id = $1 AND tool = 'seo' AND kind = 'backlink_paid' AND status = 'ready'`, [bid]),
     primaryKeywords(bid),
   ]);
+  // Today's batches (the day's own, and any "other directories" after it): which directories you approved, and the
+  // batch still waiting for your OK, for the Backlinks page's "Today" line (SEO 1.3.0).
+  const todays = await q(`SELECT id, status, payload, later FROM items WHERE business_id = $1 AND kind = 'backlink_batch' AND payload->>'batchDate' = $2 AND status <> 'discarded' ORDER BY created_at`, [bid, today()]);
+  const chosenOf = (it: any) => (Array.isArray(it.payload?.directories) ? it.payload.directories : []).filter((d: any) => d.selected !== false).map((d: any) => String(d.id));
+  const todayBatch = {
+    ids: todays.flatMap(chosenOf),
+    approved: todays.filter((it: any) => it.status !== 'ready').flatMap(chosenOf),
+    waiting: todays.find((it: any) => it.status === 'ready' && !(it.later && new Date(it.later).getTime() > Date.now()))?.id ?? null,
+    waitingCount: todays.filter((it: any) => it.status === 'ready').flatMap(chosenOf).length,
+  };
 
   const logoUrl = settings.materials.logo_rel ? mediaUrl(bid, settings.materials.logo_rel) : '';
   const screenshotUrls = (settings.materials.screenshot_rels ?? []).map((r) => ({ rel: r, url: mediaUrl(bid, r) }));
@@ -1343,6 +1503,7 @@ export async function backlinksState(bid: number) {
     },
     counts: counts[0] ?? { total: 0, live: 0, submitted: 0, queued: 0, needs_you: 0, pending: 0, not_fit: 0, skipped: 0 },
     batchItem: batchItem ?? null,
+    todayBatch,
     paidItems: paidItems.map((p) => ({ id: p.id, title: p.title, ...(p.payload ?? {}) })),
     logoUrl,
     screenshotUrls,

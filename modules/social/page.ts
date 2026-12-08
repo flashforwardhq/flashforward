@@ -19,7 +19,7 @@ const PRIMARY_METRIC: Record<string, { key: string; label: string }> = {
   sell: { key: 'reach', label: 'Reach' },
 };
 const STEP: Record<string, string> = {
-  research: 'Researching for next week’s posts', ideas: 'Thinking of post ideas', write_post: 'Making a post', study: 'Studying competitors on Instagram',
+  research: 'Researching for next week’s posts', ideas: 'Thinking of post ideas', suggest_ideas: 'Thinking of 3 post ideas', write_post: 'Making a post', study: 'Studying competitors on Instagram',
   photos: 'Collecting your product photos', previews: 'Drawing style previews', learn: 'Learning from how posts did', measure: 'Reading how a post did',
   publish: 'Posting on Instagram', check_instagram: 'Opening your Instagram in Chrome',
 };
@@ -43,13 +43,24 @@ const ui = {
   savingPlan: false,
   edits: {} as Record<string, string>,
   editItem: '',
+  textScale: 1,
   captionDraft: '',
   captionItem: '',
   redoBusy: '',
   rewriteBusy: '',
+  unapproveBusy: '',
   stylePickItem: '',
   stylePickSel: '',
   styleModal: null as null | { id: string; images: string[]; loading: boolean; error: string },
+  musicModal: null as null | { itemId: string; query: string; tracks: any[]; loading: boolean; error: string; playingUrl: string; saving?: boolean },
+  clipModal: null as null | { itemId: string; maker: string; query: string; clips: any[]; loading: boolean; error: string; busyClip: string },
+  createModal: null as null | {
+    ideaMode: 'own' | 'list' | 'flash'; ideaId: number; ideaTitle: string; ideaAngle: string;
+    topic: string; suggesting: boolean; suggestions: any[];
+    purpose: string; ending: string; style: string; note: string;
+    when: 'now' | 'custom' | 'plan'; day: string; at: string;
+    audio: any; audioQuery: string; audioTracks: any[]; audioLoading: boolean; playingUrl: string; busy: boolean;
+  },
   docId: 0,
   lessonsEdit: null as string | null,
   savingLessons: false,
@@ -69,9 +80,10 @@ function syncBiz(bid?: number) {
   ui.bizId = bid;
   ui.week = 0; ui.month = 0; ui.open = 0; ui.dayPick = {}; ui.sdSlide = 0;
   ui.draft = null; ui.savingPlan = false;
-  ui.edits = {}; ui.editItem = ''; ui.captionDraft = ''; ui.captionItem = '';
-  ui.redoBusy = ''; ui.rewriteBusy = '';
+  ui.edits = {}; ui.editItem = ''; ui.textScale = 1; ui.captionDraft = ''; ui.captionItem = '';
+  ui.redoBusy = ''; ui.rewriteBusy = ''; ui.unapproveBusy = '';
   ui.stylePickItem = ''; ui.stylePickSel = ''; ui.styleModal = null;
+  ui.musicModal = null; ui.clipModal = null; ui.createModal = null;
   ui.docId = 0; ui.lessonsEdit = null; ui.savingLessons = false; ui.metricOpen = ''; ui.loop = ''; ui.brand = null; ui.openIdea = 0; ui.noteKind = ''; ui.notesAll = false; ui.phSel = null;
 }
 
@@ -112,11 +124,39 @@ if (typeof document !== 'undefined') {
     }
   });
   document.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape' && (ui.stylePickItem || ui.styleModal)) {
+    if (ev.key === 'Escape' && (ui.stylePickItem || ui.styleModal || ui.musicModal || ui.clipModal || ui.createModal)) {
       ui.stylePickItem = ''; ui.stylePickSel = ''; ui.styleModal = null;
+      ui.musicModal = null; ui.clipModal = null; ui.createModal = null;
+      stopPreviewAudio();
       C?.h?.render();
     }
   });
+  // Keep a Reel's <video> and its attached IG Audio API <audio> track playing in sync.
+  const syncAudio = (v: HTMLVideoElement, act: 'play' | 'pause' | 'seek') => {
+    const a = v.closest('.post-ig, .sd-pv-wrap')?.querySelector<HTMLAudioElement>('audio[data-reel-audio]');
+    if (!a) return;
+    if (act === 'pause') { a.pause(); return; }
+    const d = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : 0;
+    if (d) a.currentTime = v.currentTime % d;
+    if (act === 'play' || !v.paused) void a.play().catch(() => {});
+  };
+  document.addEventListener('play', (ev) => { const t = ev.target as HTMLVideoElement; if (t?.dataset?.reelSync) syncAudio(t, 'play'); }, true);
+  document.addEventListener('pause', (ev) => { const t = ev.target as HTMLVideoElement; if (t?.dataset?.reelSync) syncAudio(t, 'pause'); }, true);
+  document.addEventListener('seeked', (ev) => { const t = ev.target as HTMLVideoElement; if (t?.dataset?.reelSync) syncAudio(t, 'seek'); }, true);
+}
+
+let previewAud: HTMLAudioElement | null = null;
+function stopPreviewAudio() {
+  if (previewAud) { previewAud.pause(); previewAud = null; }
+}
+function togglePreviewAudio(url: string, onEnd: () => void) {
+  if (previewAud && previewAud.src === url && !previewAud.paused) { stopPreviewAudio(); return false; }
+  stopPreviewAudio();
+  const a = new Audio(url);
+  previewAud = a;
+  a.addEventListener('ended', () => { if (previewAud === a) { previewAud = null; onEnd(); } });
+  void a.play().catch(() => {});
+  return true;
 }
 
 // ---------------------------------------------------------------- small helpers
@@ -124,6 +164,27 @@ const e = (s: unknown) => C.h.esc(String(s ?? ''));
 const ic = (n: string, s = 13, cls = '') => C.h.icon(n, s, cls);
 const pname = (p: string) => C.data?.purposes?.[p]?.name ?? p;
 const pchip = (p: string, ending = '') => p ? `<span class="chip c-${PC[p] ?? 'gray'}">${e(pname(p))}${ending ? ` → ${e(pname(ending))}` : ''}</span>` : '';
+function styleBadge(spec: string) {
+  if (!spec) return '';
+  if (spec === '@reel') return 'Any Reel';
+  if (spec === '@post') return 'Any image';
+  return (C.data?.styles ?? []).find((x: any) => x.id === spec)?.name ?? spec;
+}
+function styleSelectOpts(purpose: string, cur = '', autoLabel = 'Let Flash choose') {
+  const all = ((C.data?.styles ?? []) as any[]).filter((s) => s.usable);
+  const fit = purpose ? all.filter((s) => s.purposes.includes(purpose)) : all;
+  const other = purpose ? all.filter((s) => !s.purposes.includes(purpose)) : [];
+  const opt = (s: any) => `<option value="${e(s.id)}" ${cur === s.id ? 'selected' : ''}>${e(s.name)} (${s.kind === 'reel' ? 'Reel' : 'Post'})</option>`;
+  return `<option value="" ${!cur ? 'selected' : ''}>${e(autoLabel)}</option>
+    <option value="@reel" ${cur === '@reel' ? 'selected' : ''}>Any Reel (video)</option>
+    <option value="@post" ${cur === '@post' ? 'selected' : ''}>Any image post</option>
+    ${fit.length ? `<optgroup label="${purpose ? `Fits ${e(pname(purpose))}` : 'Ready styles'}">${fit.map(opt).join('')}</optgroup>` : ''}
+    ${other.length ? `<optgroup label="Other styles">${other.map(opt).join('')}</optgroup>` : ''}`;
+}
+const fmtDur = (ms: number) => {
+  const s = Math.round(ms / 1000);
+  return s ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : '';
+};
 const fmtLabel = (f: string) => ({ reel: 'Reel', carousel: 'Carousel', single: 'Single' }[f] ?? f);
 const dateOf = (d: string) => new Date(`${d}T12:00:00`);
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -208,11 +269,12 @@ function slotStatus(s: any) {
 }
 function slotCard(s: any) {
   const [st, col] = slotStatus(s);
+  const stPin = !s.item && s.style ? styleBadge(s.style) : '';
   return `<button class="sp p-${PC[s.purpose] ?? 'gray'}${s.state === 'skipped' ? ' off' : ''}${ui.open === s.id ? ' on' : ''}" data-act="socOpen" data-arg="${s.id}" aria-label="${e(`${dayLabel(s.day)} ${s.at}: ${pname(s.purpose)}`)}">
       <span class="sp-top"><span class="sp-at">${e(s.at)}</span>${pchip(s.purpose, s.ending)}</span>
       ${postThumb(s.item, s)}
       <span class="sp-t">${e(s.item?.title ?? s.idea?.title ?? '')}</span>
-      <span class="chip c-${col}"${heldTip(s)}>${spin(s)}${e(st)}</span></button>`;
+      <span class="row wrap">${stPin ? `<span class="chip c-purple">${e(stPin)}</span>` : ''}<span class="chip c-${col}"${heldTip(s)}>${spin(s)}${e(st)}</span></span></button>`;
 }
 
 /** The posts on one day, in time order (skipped days left out), so the drawer steps only through that day. */
@@ -365,10 +427,14 @@ function loopCard() {
     ${fresh || sel.id === 'learn' ? '' : `<div class="lp-learn"><div class="lp-lh">${ic('book', 14)} <b>What Flash learned</b>${p.learn.last ? `<span class="muted sm-t">${e(stamp(p.learn.last))}</span>` : ''}</div>${learnBody()}</div>`}
   </section>`;
 }
+const takeBackBtn = (id: string) => {
+  const busy = ui.unapproveBusy === id;
+  return `<button class="btn sm ghost" data-act="socUnapprove" data-arg="${e(id)}" title="Move back to Ready for you" ${busy ? 'disabled' : ''}>${busy ? '<i class="rn-spin"></i> Taking back…' : 'Take back'}</button>`;
+};
 function postKit(r: any) {
   const dl = (i: number) => `${r.images[i]}?download=${encodeURIComponent(`${(r.title || 'post').toLowerCase().replace(/[^\w]+/g, '-').slice(0, 40)}-${i + 1}.png`)}`;
   const mine = `<button class="btn sm${r.status === 'failed' ? '' : ' primary'}" data-act="markPosted" data-arg="${e(r.id)}">${ic('check')} I posted it</button>`;
-  const back = ['approved', 'scheduled', 'failed'].includes(r.status) ? `<button class="btn sm ghost" data-act="socUnapprove" data-arg="${e(r.id)}" title="Move back to Ready for you">Take back</button>` : '';
+  const back = ['approved', 'scheduled', 'failed'].includes(r.status) ? takeBackBtn(r.id) : '';
   const missed = isMissed(r);
   const futureSlot = !missed ? slotFutureAt(r) : null;
   const state = r.status === 'scheduled' ? `<span class="chip c-blue">${ic('clock', 12)} ${r.run_at && new Date(r.run_at).getTime() > Date.now() ? `Goes up ${e(stamp(r.run_at))}` : 'Posting on Instagram…'}</span>${back}`
@@ -391,21 +457,23 @@ function overview() {
   const appHelp = anyAuto && !anyManual
     ? 'Tap “Post on Instagram now” to send it immediately, or download the files to post from your phone and tap “I posted it”.'
     : `Download the slides, copy the caption, post from your phone, then tap “I posted it”.${!C.h.conn('instagram_api')?.on ? ' Or connect Instagram posting in <a href="#/tool/social/setup">Setup</a>.' : !C.h.conn('imgbb')?.on ? ' Connect <a href="#/tool/social/setup">ImgBB</a> to post picture carousels automatically.' : ''}`;
-  return `${loopCard()}
-    ${runsCard()}
-    ${waiting.length ? `<section class="card"><h3>Waiting for you <span class="count">${waiting.length}</span></h3>${waiting.map((r: any) => `<a class="li-row" href="#/ready/${e(r.id)}">${r.images?.[0] ? `<img class="pt" src="${e(r.images[0])}" alt="" width="40" height="50" loading="lazy">` : ''}<div class="grow"><b>${e(r.title)}</b><span>${e(r.label ?? '')}${r.when ? ` · ${e(r.when)}` : ''}</span></div><span class="btn sm primary">Review</span></a>`).join('')}</section>` : ''}
-    ${going.length ? `<section class="card"><h3>Going up on Instagram <span class="count soft">${going.length}</span></h3>${going.map((r: any) => `<div class="kit-row"><b>${e(r.title)}</b>${r.status === 'failed' ? `<p class="err-t">${ic('alert', 12)} ${e(r.error || 'Posting didn’t work.')}</p>` : ''}${postKit(r)}</div>`).join('')}</section>` : ''}
-    ${approved.length ? `<section class="card"><h3>${appHead} <span class="count soft">${approved.length}</span></h3>
-      <p class="muted sm-t">${appHelp}</p>
-      ${approved.map((r: any) => `<div class="kit-row"><b>${e(r.title)}</b>${isMissed(r) ? `<p class="muted sm-t">${ic('clock', 12)} Missed ${e(stamp(r.missed.at))}${r.missed.reason ? ` — ${e(r.missed.reason)}` : ''}</p>` : ''}${postKit(r)}</div>`).join('')}</section>` : ''}
-    <section class="card"><h3>Ask Flash now</h3><p class="muted sm-t">Flash does all of these on its own clock. Ask now if you don’t want to wait.</p>
+  const askNow = `<section class="card"><h3>Ask Flash now</h3><p class="muted sm-t">Flash does all of these on its own clock, or you can create an extra post any time.</p>
       <div class="row wrap">
-        ${runBtn('write', 'Make the next post', 'edit', { primary: true, off, step: 'write_post', arg: 'make' })}
+        <button class="btn sm primary" data-act="socOpenCreate" ${off ? `disabled title="${e(off)}"` : ''}>${ic('plus')} Create post</button>
+        ${runBtn('write', 'Make the next post', 'edit', { off, step: 'write_post', arg: 'make' })}
         ${runBtn('research', 'Research now', 'search', { off })}
         ${runBtn('ideas', 'Write ideas', 'sparkle', { off })}
         ${runBtn('study', 'Study competitors', 'eye', { off: C.h.conn('instagram')?.on ? '' : 'Connect Instagram in Chrome first' })}
         ${runBtn('photos', 'Collect product photos', 'image', { off: C.S.business?.site ? '' : 'Add your website first' })}
         ${runBtn('learn', 'Learn from results', 'book', { off: off || (measuredN < 2 ? 'Flash learns once 2 posts have results' : '') })}</div></section>`;
+  return `${askNow}
+    ${runsCard()}
+    ${loopCard()}
+    ${waiting.length ? `<section class="card"><h3>Waiting for you <span class="count">${waiting.length}</span></h3>${waiting.map((r: any) => `<a class="li-row" href="#/ready/${e(r.id)}">${r.images?.[0] ? `<img class="pt" src="${e(r.images[0])}" alt="" width="40" height="50" loading="lazy">` : ''}<div class="grow"><b>${e(r.title)}</b><span>${e(r.label ?? '')}${r.when ? ` · ${e(r.when)}` : ''}</span></div><span class="btn sm primary">Review</span></a>`).join('')}</section>` : ''}
+    ${going.length ? `<section class="card"><h3>Going up on Instagram <span class="count soft">${going.length}</span></h3>${going.map((r: any) => `<div class="kit-row"><b>${e(r.title)}</b>${r.status === 'failed' ? `<p class="err-t">${ic('alert', 12)} ${e(r.error || 'Posting didn’t work.')}</p>` : ''}${postKit(r)}</div>`).join('')}</section>` : ''}
+    ${approved.length ? `<section class="card"><h3>${appHead} <span class="count soft">${approved.length}</span></h3>
+      <p class="muted sm-t">${appHelp}</p>
+      ${approved.map((r: any) => `<div class="kit-row"><b>${e(r.title)}</b>${isMissed(r) ? `<p class="muted sm-t">${ic('clock', 12)} Missed ${e(stamp(r.missed.at))}${r.missed.reason ? ` — ${e(r.missed.reason)}` : ''}</p>` : ''}${postKit(r)}</div>`).join('')}</section>` : ''}`;
 }
 
 // ---------------------------------------------------------------- Calendar
@@ -426,8 +494,10 @@ function slotDetail(s: any) {
     : imgs[slideIdx]
       ? `${imgs[slideIdx]}?download=${encodeURIComponent(`${(it.title || 'post').toLowerCase().replace(/[^\w]+/g, '-').slice(0, 40)}-${slideIdx + 1}.png`)}`
       : '';
+  const baked = !!it?.audio?.baked;
+  const legacySync = !!it?.audio?.download_url && !baked;
   const preview = it?.video
-    ? `<div class="sd-pv-wrap"><video src="${e(it.video)}" poster="${e(imgs[0] ?? '')}" controls muted playsinline loop preload="metadata"></video></div>`
+    ? `<div class="sd-pv-wrap"><video src="${e(it.video)}" poster="${e(imgs[0] ?? '')}" controls${baked ? '' : ' muted'} playsinline loop preload="metadata"${legacySync ? ' data-reel-sync="1"' : ''}></video>${legacySync ? `<audio data-reel-audio src="${e(it.audio.download_url)}" preload="metadata" loop></audio>` : ''}${it.audio?.title ? `<div class="mus-bar"><span>♪ <b>${e(it.audio.title)}</b>${it.audio.display_artist ? ` · ${e(it.audio.display_artist)}` : ''}</span></div>` : ''}</div>`
     : imgs.length
       ? `<div class="sd-pv-wrap"><a href="${it.status === 'ready' ? `#/ready/${e(it.id)}` : e(imgs[slideIdx])}" ${it.status === 'ready' ? '' : 'target="_blank" rel="noopener"'}><img src="${e(imgs[slideIdx])}" alt="Slide ${slideIdx + 1}"></a>
           ${imgs.length > 1 ? `<div class="sd-nav"><button class="btn sm ghost" data-act="socSdSlide" data-arg="-1" aria-label="Previous slide">${ic('chevron', 13, 'flip')}</button><span class="muted sm-t">${slideIdx + 1} / ${imgs.length}</span><button class="btn sm ghost" data-act="socSdSlide" data-arg="1" aria-label="Next slide">${ic('chevron', 13)}</button></div>` : ''}</div>`
@@ -447,7 +517,7 @@ function slotDetail(s: any) {
   const minor = [
     it?.text ? `<button class="btn sm ghost" data-act="copyCaption" data-arg="${e(it.id)}">${ic('copy')} Copy caption</button>` : '',
     dlCur && it?.status !== 'ready' ? `<a class="btn sm ghost" href="${e(dlCur)}" download>${ic('download')} ${it?.video ? 'Reel' : imgs.length > 1 ? `Slide ${slideIdx + 1}` : 'Image'}</a>` : '',
-    ['approved', 'scheduled', 'failed'].includes(it?.status) ? `<button class="btn sm ghost" data-act="socUnapprove" data-arg="${e(it.id)}">Take back</button>` : '',
+    ['approved', 'scheduled', 'failed'].includes(it?.status) ? takeBackBtn(it.id) : '',
     future && !skipped ? `<button class="btn sm ghost" data-act="socSkip" data-arg="${s.id}:1">${ic('skip')} Skip this day</button>` : '',
   ].filter(Boolean);
 
@@ -479,6 +549,8 @@ function slotDetail(s: any) {
         <label>Time<input class="in" type="time" value="${e(s.at)}" data-change="socSlotAt" data-arg="${s.id}" ${!editable ? 'disabled' : ''}></label>
         <label>What it’s for<select class="in" data-change="socSlotPurpose" data-arg="${s.id}" ${made || !editable ? 'disabled' : ''}>${opts(purposes, s.purpose)}</select></label>
         <label>Ends with<select class="in" data-change="socSlotEnding" data-arg="${s.id}" ${made || !editable || s.purpose === 'connect' || s.purpose === 'sell' ? 'disabled' : ''}>${opts(['sell', 'connect', 'show'].filter((x) => x !== s.purpose), s.ending, 'Nothing extra')}</select></label>
+        <label>Style<select class="in" data-change="socSlotStyle" data-arg="${s.id}" ${made || !editable ? 'disabled' : ''}>${styleSelectOpts(s.purpose, s.style || '')}</select></label>
+        <label>Direction / note<input class="in" value="${e(s.note || '')}" placeholder="e.g. upbeat vibe, mention ₹69 pack" data-change="socSlotNote" data-arg="${s.id}" ${made || !editable ? 'disabled' : ''}></label>
       </div>
       ${made && it.status === 'ready' ? '<p class="muted sm-t">To change what it’s for, discard the post in Ready for you first.</p>' : ''}
     </div>
@@ -499,7 +571,8 @@ function calendar() {
       <b class="cal-r">${ui.view === 'week' ? `${e(dayLabel(first, { day: 'numeric', month: 'short' }))} – ${e(dayLabel(addDays(first, 6), { day: 'numeric', month: 'short' }))}` : e(monthTitle())}</b>
       <button class="btn sm ghost cal-nav-b" data-act="socNav" data-arg="1" aria-label="Later"${atMax ? ' disabled' : ''}>${ic('chevron', 14)}</button>
       ${(ui.view === 'week' ? ui.week : ui.month) ? '<button class="btn sm ghost" data-act="socNav" data-arg="0">Today</button>' : ''}</div>
-      <form class="rv-add cal-add" data-form="socAdd"><input class="in" type="date" name="day" min="${addDays(d.today, 1)}" value="${addDays(d.today, 1)}" aria-label="Day"><select class="in" name="purpose" aria-label="What it’s for">${Object.keys(d.purposes).map((p) => `<option value="${p}">${e(pname(p))}</option>`).join('')}</select><button class="btn sm" type="submit">${ic('plus')} Add a post</button></form></div>`;
+      <div class="row wrap"><button class="btn sm primary" data-act="socOpenCreate">${ic('plus')} Create post</button>
+        <form class="rv-add cal-add" data-form="socAdd"><input class="in" type="date" name="day" min="${e(d.today)}" value="${e(d.today)}" aria-label="Day"><select class="in" name="purpose" aria-label="What it’s for">${Object.keys(d.purposes).map((p) => `<option value="${p}">${e(pname(p))}</option>`).join('')}</select><select class="in" name="style" aria-label="Style">${styleSelectOpts('', '', 'Style: Auto')}</select><button class="btn sm" type="submit">${ic('plus')} Add slot</button></form></div></div>`;
   let grid = '';
   if (ui.view === 'week') {
     grid = `<div class="wk">${[0, 1, 2, 3, 4, 5, 6].map((i) => {
@@ -655,6 +728,8 @@ function plan() {
         <button class="${p.by === 'me' ? 'on' : ''}" data-act="socPlan" data-arg="by:me"><b>I’ll set the mix</b><span>Choose how many posts of each kind a week.</span></button></div>
       ${p.by === 'flash' ? `<div class="goals">${Object.entries(d.goals).map(([id, g]: any) => `<button class="goal${p.goal === id ? ' on' : ''}" data-act="socPlan" data-arg="goal:${id}"><b>${e(g.name)}</b><span>${e(GOAL_SAYS[id] ?? g.d)}</span></button>`).join('')}</div>` : ''}
       <div class="pl-row"><label for="pw">Posts a week</label><input id="pw" type="range" min="1" max="${maxWeek}" value="${p.perWeek}" data-input="socPlanN" data-change="socPlanNSet" data-arg="perWeek"><output id="pw-o">${p.perWeek}</output></div>
+      <div class="pl-row"><label for="rt">Reels a week <span class="muted sm-t">Optional target</span></label>
+        <select id="rt" class="in" data-change="socPlanReels" aria-label="Reels a week"><option value="" ${p.reelsTarget == null ? 'selected' : ''}>Auto (Flash decides)</option>${Array.from({ length: p.perWeek + 1 }, (_, n) => `<option value="${n}" ${p.reelsTarget === n ? 'selected' : ''}>${n === 0 ? '0 (no Reels)' : `${n} Reel${n === 1 ? '' : 's'} a week`}</option>`).join('')}</select></div>
       ${p.by === 'me' ? `<div class="sliders">${keys.map((k) => `<div class="pl-row"><label for="c-${k}"><span class="dot p-${PC[k]}"></span>${e(pname(k))} <span class="muted sm-t">${e(d.purposes[k].does)}</span></label>
           <input id="c-${k}" type="range" min="0" max="${p.perWeek}" value="${p.counts?.[k] ?? 0}" data-input="socPlanN" data-change="socPlanNSet" data-arg="${k}"><output id="${k}-o">${p.counts?.[k] ?? 0} of ${p.perWeek}</output></div>`).join('')}</div>
         ${filled ? `<p class="muted sm-t">${filled} more a week to fill: Flash fills ${filled === 1 ? 'it' : 'them'} from the goal’s mix.</p>` : ''}` : ''}
@@ -745,12 +820,15 @@ function ideas() {
   const dropped = (S.ideas ?? []).filter((i: any) => i.status === 'dropped');
   const host = (u: string) => u.replace(/^https?:\/\/(www\.)?/, '').split(/[/?#]/)[0];
   const source = (ev: string) => !ev ? '' : /^https?:/.test(ev) ? `<a href="${e(ev)}" target="_blank" rel="noopener">${e(host(ev))}</a>` : e(ev.slice(0, 60));
-  const idea = (i: any) => `<div class="li-row idea ${i.status}">
+  const idea = (i: any) => {
+    const iStyle = d.ideaStyles?.[i.id] ?? '';
+    return `<div class="li-row idea ${i.status}">
       <button class="star ${i.status === 'liked' ? 'on' : ''}" data-act="likeIdea" data-arg="${i.id}" aria-label="${i.status === 'liked' ? 'Unstar' : 'Star: use this one first'}" ${i.status === 'dropped' ? 'disabled' : ''}>${ic('star', 15)}</button>
       <div class="grow"><b>${e(i.title)}</b>${i.angle ? `<span class="ir-clamp">${e(i.angle)}</span>` : ''}</div>
       ${pchip(i.purpose)}${i.source === 'you' ? '<span class="chip c-gray">yours</span>' : ''}
       ${i.status === 'dropped' ? `<button class="btn sm ghost" data-act="ideaBack" data-arg="${i.id}">Bring back</button>`
-        : `${busy('write_post') ? `<button class="btn sm" disabled><i class="rn-spin"></i> Making…</button>` : `<button class="btn sm" data-act="socMakeIdea" data-arg="${i.id}">Make it</button>`}<button class="btn sm ghost" data-act="dropIdea" data-arg="${i.id}" aria-label="Drop this idea">${ic('x')}</button>`}</div>`;
+        : `<select class="in sm-sel" data-change="socIdeaStyle" data-arg="${i.id}" aria-label="Style for ${e(i.title)}">${styleSelectOpts(i.purpose || '', iStyle, 'Style: Auto')}</select>${busy('write_post') ? `<button class="btn sm" disabled><i class="rn-spin"></i> Making…</button>` : `<button class="btn sm" data-act="socMakeIdea" data-arg="${i.id}">Make it</button>`}<button class="btn sm ghost" data-act="dropIdea" data-arg="${i.id}" aria-label="Drop this idea">${ic('x')}</button>`}</div>`;
+  };
 
   // One day in the next two weeks: the idea in a line, what it's based on (folded), and the one action that fits.
   const day = (s: any) => {
@@ -794,12 +872,13 @@ function ideas() {
   const openDoc = openId ? C.h.doc(openId) : null;
 
   return `${runsCard(['research', 'ideas', 'study'])}
-    <section class="card"><div class="sec-h"><div><h3>The next two weeks</h3><p class="muted sm-t">The idea for each planned day. Flash makes each post the day before.</p></div>${runBtn('ideas', 'Write ideas', 'sparkle', { off: noProfile() ? 'Create the business profile first' : '' })}</div>
+    <section class="card"><div class="sec-h"><div><h3>The next two weeks</h3><p class="muted sm-t">The idea for each planned day. Flash makes each post the day before.</p></div><div class="row wrap"><button class="btn sm primary" data-act="socOpenCreate">${ic('plus')} Create post</button>${runBtn('ideas', 'Write ideas', 'sparkle', { off: noProfile() ? 'Create the business profile first' : '' })}</div></div>
       ${soon.length ? `<div class="ir-days">${soon.map(day).join('')}</div>` : '<p class="oc-empty">Nothing planned yet. Set up the Plan and the calendar fills.</p>'}</section>
     <section class="card"><h3>Ideas on the list <span class="count soft">${list.length}</span></h3>
       <p class="muted sm-t">Your own ideas and starred ones go to the next day they fit.</p>
       <form class="rv-add" data-form="socIdea"><input class="in" name="title" placeholder="Add your own: “Behind the scenes at the studio”" autocomplete="off" aria-label="Your idea">
-        <select class="in" name="purpose" aria-label="What it’s for"><option value="">Any purpose</option>${Object.keys(d.purposes).map((p) => `<option value="${p}">${e(pname(p))}</option>`).join('')}</select><button class="btn sm" type="submit">${ic('plus')} Add</button></form>
+        <select class="in" name="purpose" aria-label="What it’s for"><option value="">Any purpose</option>${Object.keys(d.purposes).map((p) => `<option value="${p}">${e(pname(p))}</option>`).join('')}</select>
+        <select class="in" name="style" aria-label="Style">${styleSelectOpts('', '', 'Style: Auto')}</select><button class="btn sm" type="submit">${ic('plus')} Add</button></form>
       ${list.length ? list.map(idea).join('') : '<p class="oc-empty">No spare ideas. Flash writes an idea for each day on the calendar; add your own here.</p>'}
       ${dropped.length ? `<details class="dropped"><summary>Dropped (${dropped.length})</summary>${dropped.map(idea).join('')}</details>` : ''}</section>
     <section class="card"><div class="sec-h"><div><h3>What Flash found</h3><p class="muted sm-t">Each week Flash looks for moments coming up, what buyers say, trends and what competitors do. Ideas are built on these. Drop the ones that are wrong.${last ? ` Last research: ${e(stamp(last))}.` : ''}</p></div>${runBtn('research', 'Research now', 'search', { off: noProfile() ? 'Create the business profile first' : '' })}</div>
@@ -1021,7 +1100,7 @@ function setup() {
     <section class="card"><div class="sec-h"><h3>Video & audio (Reels)</h3>
         <label class="btn sm ph-up">${ic('upload', 13)} Upload track<input type="file" accept=".mp3,.m4a,.aac,.wav,audio/*" data-change="socUploadMusic"></label></div>
       <div class="li-row"><span class="${d.ffmpeg ? 'ok' : 'todo'}">${d.ffmpeg ? ic('check', 13) : ''}</span><div class="grow"><b>Video engine (ffmpeg)</b><span>${d.ffmpeg ? 'Installed: Reel styles can make MP4s' : 'Not found on this computer. Install ffmpeg to make Reels.'}</span></div></div>
-      <div class="li-row"><span class="${tracks.length ? 'ok' : 'todo'}">${tracks.length ? ic('check', 13) : ''}</span><div class="grow"><b>Background music</b><span>${tracks.length ? `${tracks.length} royalty-free track${tracks.length === 1 ? '' : 's'} for slideshow Reels` : 'No tracks yet: slideshow Reels are silent'}</span></div></div>
+      <div class="li-row"><span class="${d.igAudio || tracks.length ? 'ok' : 'todo'}">${d.igAudio || tracks.length ? ic('check', 13) : ''}</span><div class="grow"><b>Background music</b><span>${d.igAudio ? `Instagram Audio API connected — Reels auto-pick commercial-safe music.${tracks.length ? ` ${tracks.length} uploaded fallback track${tracks.length === 1 ? '' : 's'} for downloads.` : ''}` : tracks.length ? `${tracks.length} royalty-free track${tracks.length === 1 ? '' : 's'} for Reels` : 'Connect Unified Instagram login for Audio API, or upload a track below'}</span></div></div>
       ${tracks.length ? `<div class="mus-list">${tracks.map((tr) => `<div class="mus-row"><span class="grow">${e(tr)}</span><button class="btn sm ghost" data-act="socDelMusic" data-arg="${e(tr)}" aria-label="Remove ${e(tr)}">${ic('x', 12)}</button></div>`).join('')}</div>` : ''}
     </section>`;
 }
@@ -1048,14 +1127,16 @@ function postPreview(r: any, c: FlowCtx) {
     : `<div class="caption">${e(r.text ?? '').replace(/\n/g, '<br>')}</div>`;
   const posting = postOn(r);
   const thumbs = imgs.length > 1 ? `<div class="pv-thumbs">${imgs.map((u: string, idx: number) => `<button class="pv-th${idx === i ? ' on' : ''}" data-act="socSlide" data-arg="${idx}" aria-label="Show slide ${idx + 1}"><img src="${e(u)}" alt=""></button>`).join('')}</div>` : '';
-  const audioNote = r.video ? `<div class="reel-badge">${ic('play', 12)} ${r.seconds ? `${r.seconds}s Reel` : 'Reel'} · ${c.data?.music || r.style === 'green-screen-meme-reel' || r.style === 'tweet-reaction-reel' ? 'Audio included (unmute player to listen)' : 'Silent track (upload audio in Setup for sound)'}</div>` : '';
+  const audio = r.audio?.audio_id ? r.audio : null;
+  const legacySync = !!(audio?.download_url && !audio?.baked);
+  const audioNote = r.video ? `<div class="reel-badge">${ic('play', 12)} ${r.seconds ? `${r.seconds}s Reel` : 'Reel'} · ${audio ? `♪ ${e(audio.title)}${audio.display_artist ? ` — ${e(audio.display_artist)}` : ''}` : c.data?.music || r.style === 'green-screen-meme-reel' || r.style === 'tweet-reaction-reel' ? 'Audio included (unmute player to listen)' : 'Silent track (pick Instagram music or upload audio in Setup)'}</div>` : '';
   const redrawBanner = ui.rewriteBusy === r.id ? `<div class="pl-dirty" style="margin-bottom:10px"><i class="rn-spin"></i><div class="grow"><b>Redrawing slides with your words…</b> <span class="muted sm-t">Takes a few seconds.</span></div></div>` : '';
 
   return `${redrawBanner}<div class="post-ig">
     <div>
-      <div class="slide img">${r.video ? `<video src="${e(r.video)}" poster="${e(imgs[0] ?? '')}" controls muted playsinline loop preload="metadata" aria-label="The Reel${r.seconds ? `, ${e(r.seconds)} seconds` : ''}"></video>` : `<img src="${e(imgs[i] ?? '')}" alt="Slide ${i + 1} of ${imgs.length}">`}
+      <div class="slide img">${r.video ? `<video src="${e(r.video)}" poster="${e(imgs[0] ?? '')}" controls${audio?.baked ? '' : ' muted'} playsinline loop preload="metadata"${legacySync ? ' data-reel-sync="1"' : ''} aria-label="The Reel${r.seconds ? `, ${e(r.seconds)} seconds` : ''}"></video>${legacySync ? `<audio data-reel-audio src="${e(audio.download_url)}" preload="metadata" loop></audio>` : ''}` : `<img src="${e(imgs[i] ?? '')}" alt="Slide ${i + 1} of ${imgs.length}">`}
         ${!r.video && imgs.length > 1 ? `<div class="slide-n"><button data-act="slide" data-arg="-1" aria-label="Previous slide">${ic('chevron', 14, 'flip')}</button><span>${i + 1} / ${imgs.length}</span><button data-act="slide" data-arg="1" aria-label="Next slide">${ic('chevron', 14)}</button></div>` : ''}</div>
-      ${thumbs}${audioNote}
+      ${thumbs}${audioNote}${legacySync ? `<div class="mus-bar"><button class="btn sm ghost" data-act="socPreviewAudioToggle">${ic('play', 12)} Play / pause with music</button><span class="muted sm-t">${fmtDur(audio.duration_in_ms || 0)}</span></div>` : ''}
     </div>
     <div>${text}<p class="muted sm-t">${posting ? `${ic('send', 12)} When you approve it, FlashForward posts it on Instagram${c.h.conn('instagram_api')?.account ? ` (${e(c.h.conn('instagram_api').account)})` : ''} ${r.slot && r.when ? `at its time (${e(r.when.replace(/^Goes up /, ''))}), or at once if that’s passed` : 'within a minute'}.`
       : `${ic('download', 12)} After you approve it, download the ${r.video ? 'Reel' : 'slides'} and copy the caption from <a href="#/tool/social/overview">Social posts → Overview</a>.${c.h.conn('instagram_api')?.on && !posting ? ` Posting also needs <a href="#" data-act="connect" data-arg="imgbb">ImgBB</a>.` : ''}`}</p></div></div>`;
@@ -1080,17 +1161,41 @@ function setPath(obj: any, path: string, value: string) {
   for (const k of ks.slice(0, -1)) o = o[/^\d+$/.test(k) ? Number(k) : k];
   o[ks.at(-1)!] = value;
 }
+function clampScale(v: unknown): number {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return 1;
+  return Math.round(Math.min(1.5, Math.max(0.75, n)) * 100) / 100;
+}
 function review(r: any, c: ViewCtx) {
   C = c;
   syncBiz(c.S.business?.id);
   if (r.tool !== T || r.kind !== 'post' || !r.style) return null;
   const d = c.data;
-  if (!c.S.editing) { ui.editItem = ''; ui.edits = {}; }
-  else if (ui.editItem !== r.id) { ui.editItem = r.id; ui.edits = {}; }
+  const making = (d?.live ?? []).some((x: any) => x.step === 'write_post' && String(x.input?.replace ?? '') === r.id);
+  const busy = ui.rewriteBusy === r.id || ui.redoBusy === r.id || making || (ui.clipModal?.itemId === r.id && !!ui.clipModal?.busyClip);
+  const busyLabel = ui.rewriteBusy === r.id ? 'Redrawing slides with your edits… Approve & schedule and Discard stay paused until it finishes.'
+    : ui.clipModal?.itemId === r.id && ui.clipModal?.busyClip ? 'Swapping clip and rendering video… Approve & schedule and Discard stay paused until it finishes.'
+    : 'Making the updated version… Approve & schedule and Discard stay paused until it finishes.';
+  if (!c.S.editing) { ui.editItem = ''; ui.edits = {}; ui.textScale = 1; }
+  else if (ui.editItem !== r.id) { ui.editItem = r.id; ui.edits = {}; ui.textScale = clampScale(r.textScale); }
   if (c.S.editing) {
     const f = r.style === 'designed' ? [] : fields(r.content ?? {});
+    const scalePct = Math.round(ui.textScale * 100);
+    const presets: [number, string][] = [[0.85, 'Small'], [1, 'Normal'], [1.15, 'Large'], [1.3, 'XL']];
     return {
-      html: `<section class="rv-ed"><h4>Words on the slides</h4>${f.length ? f.map((x) => {
+      busy: ui.rewriteBusy === r.id,
+      busyLabel,
+      html: `<section class="rv-ed">
+        <div class="rv-fs">
+          <div class="rv-fh"><span>Slide text size</span><b class="rv-fs-val" id="soc-font-val">${scalePct}%</b></div>
+          <div class="rv-fs-bar">
+            <button type="button" class="btn sm" data-act="socEditFontStep" data-arg="-0.05" aria-label="Decrease text size"${scalePct <= 75 ? ' disabled' : ''}>A−</button>
+            <input type="range" class="rv-fs-range" id="soc-font-range" min="75" max="150" step="5" value="${scalePct}" data-input="socEditFontRange" aria-label="Slide text size percentage">
+            <button type="button" class="btn sm" data-act="socEditFontStep" data-arg="0.05" aria-label="Increase text size"${scalePct >= 150 ? ' disabled' : ''}>A+</button>
+          </div>
+          <div class="rv-fs-presets">${presets.map(([s, lbl]) => `<button type="button" class="btn sm${Math.abs(ui.textScale - s) < 0.01 ? ' primary' : ''}" data-act="socEditFontSet" data-arg="${s}">${lbl} (${Math.round(s * 100)}%)</button>`).join('')}</div>
+        </div>
+        <h4>Words on the slides</h4>${f.length ? f.map((x) => {
         const val = ui.edits[x.path] ?? x.value;
         const sIdx = slideIdxFor(x.path, r.content);
         const fid = `ed-${x.path.replace(/[^a-z0-9_-]/gi, '_')}`;
@@ -1098,18 +1203,19 @@ function review(r: any, c: ViewCtx) {
           ${x.long ? `<textarea class="ta" id="${fid}" rows="3" data-cpath="${e(x.path)}" data-slide-idx="${sIdx}" data-soft-max="${x.softMax}" data-input="socEditField">${e(val)}</textarea>`
             : `<input class="in" id="${fid}" data-cpath="${e(x.path)}" data-slide-idx="${sIdx}" data-soft-max="${x.softMax}" data-input="socEditField" value="${e(val)}">`}</label>`;
       }).join('')
-        : '<p class="muted sm-t">Slides designed freely by Flash can’t be edited word by word. Edit the caption above, or try another style.</p>'}
-        <p class="muted sm-t">${ic('refresh', 12)} Save redraws the slides with your words at once. Flash learns from what you changed.</p></section>`,
+        : '<p class="muted sm-t">Slides designed freely by Flash can’t be edited word by word. Edit the caption above, change text size, or try another style.</p>'}
+        <p class="muted sm-t">${ic('refresh', 12)} Save &amp; redraw renders the slides with your words and text size at once. Flash learns from what you changed.</p></section>`,
       save: () => {
         if (ui.rewriteBusy) return;
         const content = JSON.parse(JSON.stringify(r.content ?? {}));
         document.querySelectorAll<HTMLInputElement>('[data-cpath]').forEach((el) => setPath(content, el.dataset.cpath!, el.value));
         const caption = (document.getElementById('edit-text') as HTMLTextAreaElement | null)?.value ?? ui.captionDraft ?? r.text;
-        c.S.editing = false; ui.edits = {}; ui.editItem = ''; ui.captionItem = ''; ui.captionDraft = '';
+        const textScale = clampScale(ui.textScale);
+        c.S.editing = false; ui.edits = {}; ui.editItem = ''; ui.textScale = 1; ui.captionItem = ''; ui.captionDraft = '';
         ui.rewriteBusy = r.id;
         c.h.toast('Redrawing the slides…', 'refresh');
         c.h.render();
-        void c.h.call(T, 'rewrite', { item: r.id, content, caption }).then(async () => {
+        void c.h.call(T, 'rewrite', { item: r.id, content, caption, textScale }).then(async () => {
           ui.rewriteBusy = '';
           await c.h.refresh();
           c.h.toast('Saved and redrawn. Flash writes closer to this next time.', 'sparkle');
@@ -1122,7 +1228,6 @@ function review(r: any, c: ViewCtx) {
       },
     };
   }
-  const making = (d?.live ?? []).some((x: any) => x.step === 'write_post' && String(x.input?.replace ?? '') === r.id);
   const fit = (d?.styles ?? []).filter((s: any) => s.usable && s.id !== r.style && s.purposes.includes(r.purpose));
   const others = (d?.styles ?? []).filter((s: any) => s.usable && s.id !== r.style && !s.purposes.includes(r.purpose));
   const check = r.check;
@@ -1142,17 +1247,176 @@ function review(r: any, c: ViewCtx) {
       </div>
     </div></div>` : '';
 
+  const curStyle = (d?.styles ?? []).find((s: any) => s.id === r.style);
+  const canSwapClip = curStyle && (curStyle.maker === 'ugc-clip' || curStyle.maker === 'clip');
+  const canMusic = r.format === 'reel' && !!d?.igAudio;
+
   return {
+    busy,
+    busyLabel,
     html: `<section class="rv-chain">
       <div class="chain"><span><em>For</em>${pchip(r.purpose, r.ending)}</span><span><em>Idea</em><b>${e(r.hook ?? r.title)}</b></span><span><em>Style</em><b>${e(r.styleName)}</b></span></div>
       ${check ? `<p class="sm-t ${check.ok === false && !check.fixed ? 'err-t' : 'muted'}">${ic(check.ok ? 'check' : 'eye', 12)} ${check.ok === null ? e(check.problems?.[0] ?? 'Not checked.') : check.ok ? 'Flash looked over the slides: they read right.' : check.fixed ? `Flash fixed: ${e(check.problems.join(' '))}` : `Flash spotted: ${e(check.problems.join(' '))}`}</p>` : ''}
       ${making ? `<p class="sm-t"><i class="rn-spin"></i> Making it again. The new version replaces this one here.</p>` : `<div class="row wrap">
         <button class="btn sm" data-act="socOpenPicker" data-arg="${e(r.id)}" ${ui.redoBusy === r.id ? 'disabled' : ''}>${ui.redoBusy === r.id ? '<i class="rn-spin"></i> Remaking…' : `${ic('layers', 13)} Try another style…`}</button>
+        ${canMusic ? `<button class="btn sm" data-act="socOpenMusic" data-arg="${e(r.id)}">${ic('play', 12)} ${r.audio?.title ? 'Change music…' : 'Add music…'}</button>` : ''}
+        ${canSwapClip ? `<button class="btn sm" data-act="socOpenClips" data-arg="${e(`${r.id}|${curStyle.maker}`)}">${ic('refresh', 12)} Swap clip…</button>` : ''}
         ${r.purpose === 'connect' || r.purpose === 'sell' ? '' : `<label class="pick">${ic('target', 13)}<select class="in" data-change="socRedoEnding" data-arg="${e(r.id)}" aria-label="Ending" ${ui.redoBusy === r.id ? 'disabled' : ''}><option value="-" selected>Ends with: ${r.ending ? e(pname(r.ending)) : 'nothing extra'}</option>${['', 'sell', 'connect', 'show'].filter((x) => x !== r.ending && x !== r.purpose).map((x) => `<option value="${x}">${x ? `End with ${e(pname(x))}` : 'No ending'}</option>`).join('')}</select></label>`}
       </div>`}
-      ${picker}
+      ${picker}${musicModalHtml(r)}${clipModalHtml(r)}
     </section>`,
   };
+}
+
+function musicModalHtml(r?: any) {
+  const m = ui.musicModal;
+  if (!m || (r && m.itemId !== r.id)) return '';
+  const curId = r?.audio?.audio_id ?? '';
+  const moods = ['upbeat', 'chill', 'warm', 'energetic', 'festive', 'acoustic'];
+  return `<div class="soc-modal-wrap">
+    <div class="soc-modal-bg" data-act="socCloseModal"></div>
+    <div class="soc-modal" role="dialog" aria-modal="true">
+      <div class="soc-modal-h"><div class="grow"><h3>Choose Instagram music</h3><span class="muted sm-t">Commercial-safe tracks from Instagram’s library — mixed straight into your Reel.</span></div>
+        <button class="icon-btn" data-act="socCloseModal" aria-label="Close">${ic('x', 14)}</button></div>
+      <div class="soc-modal-b">
+        <div class="row wrap"><input class="in grow" id="soc-mus-q" value="${e(m.query)}" placeholder="Search mood or keyword (e.g. upbeat, chill, acoustic)" data-input="socMusicQuery">
+          <button class="btn sm primary" data-act="socMusicSearch" ${m.saving ? 'disabled' : ''}>${ic('search', 13)} Search</button>
+          ${curId ? `<button class="btn sm ghost" data-act="socSetAudio" data-arg="-1" ${m.saving ? 'disabled' : ''}>Remove music</button>` : ''}</div>
+        <div class="row wrap">${moods.map((md) => `<button class="btn sm ${m.query.toLowerCase() === md ? 'primary' : 'ghost'}" data-act="socMusicMood" data-arg="${md}" ${m.saving ? 'disabled' : ''}>${md}</button>`).join('')}</div>
+        ${m.loading ? '<p class="muted sm-t"><i class="rn-spin"></i> Searching Instagram’s library…</p>' : ''}
+        ${m.saving ? '<p class="muted sm-t"><i class="rn-spin"></i> Mixing track into your Reel…</p>' : ''}
+        ${m.error ? `<p class="err-t">${ic('alert', 13)} ${e(m.error)}</p>` : ''}
+        <div class="mus-pick-list">${m.tracks.map((tr: any, idx: number) => {
+          const playing = m.playingUrl === tr.download_url;
+          const active = curId === tr.audio_id;
+          return `<div class="mus-pick-row${active ? ' on' : ''}">
+            <button class="icon-btn" data-act="socMusicPlay" data-arg="${idx}" aria-label="${playing ? 'Pause' : 'Play'} ${e(tr.title)}">${ic(playing ? 'pause' : 'play', 13)}</button>
+            <div class="grow"><b>${e(tr.title)}</b><span class="muted sm-t">${e(tr.display_artist || 'Instrumental')} · ${fmtDur(tr.duration_in_ms || 0)}</span></div>
+            ${active ? '<span class="chip c-green">Selected</span>' : `<button class="btn sm" data-act="socSetAudio" data-arg="${idx}" ${m.saving ? 'disabled' : ''}>Use track</button>`}
+          </div>`;
+        }).join('') || (!m.loading ? '<p class="muted sm-t">No tracks found. Try another mood word.</p>' : '')}</div>
+      </div>
+    </div></div>`;
+}
+
+function clipModalHtml(r?: any) {
+  const m = ui.clipModal;
+  if (!m || (r && m.itemId !== r.id)) return '';
+  const curClip = String(r?.content?.clip ?? '');
+  const q = m.query.trim().toLowerCase();
+  const list = q ? m.clips.filter((c: any) => c.file.toLowerCase().includes(q) || c.mood.toLowerCase().includes(q) || c.desc.toLowerCase().includes(q)) : m.clips;
+  return `<div class="soc-modal-wrap">
+    <div class="soc-modal-bg" data-act="socCloseModal"></div>
+    <div class="soc-modal" role="dialog" aria-modal="true">
+      <div class="soc-modal-h"><div class="grow"><h3>Swap background clip</h3><span class="muted sm-t">Re-renders only the video in ~2 seconds, keeping your text and music.</span></div>
+        <button class="icon-btn" data-act="socCloseModal" aria-label="Close">${ic('x', 14)}</button></div>
+      <div class="soc-modal-b">
+        <input class="in" value="${e(m.query)}" placeholder="Filter by mood or description (e.g. walking, surprised, excited)" data-input="socClipQuery">
+        ${m.loading ? '<p class="muted sm-t"><i class="rn-spin"></i> Loading clips…</p>' : ''}
+        ${m.error ? `<p class="err-t">${ic('alert', 13)} ${e(m.error)}</p>` : ''}
+        ${m.busyClip ? `<p class="muted sm-t"><i class="rn-spin"></i> Re-rendering Reel with ${e(m.busyClip)}…</p>` : ''}
+        <div class="clip-pick-grid">${list.slice(0, 36).map((cl: any) => {
+          const active = curClip === cl.file;
+          const isVid = /\.(mp4|mov|webm|m4v)$/i.test(cl.file);
+          return `<div class="clip-pick${active ? ' on' : ''}">
+            ${cl.url ? (isVid ? `<video src="${e(cl.url)}" muted loop playsinline preload="none" data-pv></video>` : `<img src="${e(cl.url)}" alt="${e(cl.file)}" loading="lazy">`) : ''}
+            <div class="clip-pick-b"><b>${e(cl.mood)}</b><span class="muted sm-t">${e(cl.desc || cl.file)}</span>
+              ${active ? '<span class="chip c-green">Current</span>' : `<button class="btn sm" data-act="socSwapClip" data-arg="${e(cl.file)}" ${m.busyClip ? 'disabled' : ''}>Use clip</button>`}</div>
+          </div>`;
+        }).join('')}</div>
+      </div>
+    </div></div>`;
+}
+
+function createModalHtml() {
+  const m = ui.createModal;
+  if (!m) return '';
+  const d = C.data;
+  const purposes = Object.keys(d.purposes);
+  const savedIdeas = (C.S.ideas ?? []).filter((i: any) => i.status === 'new' || i.status === 'liked').slice(0, 20);
+  const selStyle = (d.styles ?? []).find((s: any) => s.id === m.style);
+  const isReel = m.style === '@reel' || selStyle?.kind === 'reel';
+  const showMusic = !!d.igAudio && (isReel || m.style === '');
+  const canSubmit = !m.busy && !m.suggesting && (m.ideaMode === 'list' ? m.ideaId > 0 : m.ideaTitle.trim().length > 0);
+
+  return `<div class="soc-modal-wrap">
+    <div class="soc-modal-bg" data-act="socCloseModal"></div>
+    <div class="soc-modal soc-modal-lg" role="dialog" aria-modal="true">
+      <div class="soc-modal-h"><div class="grow"><h3>Create a post</h3><span class="muted sm-t">Make a post for today or any day — independent of Flash’s weekly plan.</span></div>
+        <button class="icon-btn" data-act="socCloseModal" aria-label="Close">${ic('x', 14)}</button></div>
+      <div class="soc-modal-b">
+        <div class="brief-sec">
+          <h4>1. Idea</h4>
+          <div class="seg" role="tablist">
+            <button class="${m.ideaMode === 'own' ? 'on' : ''}" data-act="socCreateIdeaMode" data-arg="own">Write your own</button>
+            <button class="${m.ideaMode === 'list' ? 'on' : ''}" data-act="socCreateIdeaMode" data-arg="list">Saved ideas (${savedIdeas.length})</button>
+            <button class="${m.ideaMode === 'flash' ? 'on' : ''}" data-act="socCreateIdeaMode" data-arg="flash">Ask Flash for 3 ideas</button>
+          </div>
+          ${m.ideaMode === 'own' ? `
+            <input class="in" value="${e(m.ideaTitle)}" placeholder="What’s the post about? e.g. “₹69 weekend starter pack”" data-input="socCreateInput" data-arg="ideaTitle">
+            <input class="in" value="${e(m.ideaAngle)}" placeholder="Optional angle or direction (e.g. compare with subscription apps)" data-input="socCreateInput" data-arg="ideaAngle">`
+          : m.ideaMode === 'list' ? `
+            <div class="cr-ideas">${savedIdeas.length ? savedIdeas.map((i: any) => `<button class="cr-idea${m.ideaId === i.id ? ' on' : ''}" data-act="socCreatePickIdea" data-arg="${i.id}">
+              <div class="grow"><b>${e(i.title)}</b>${i.angle ? `<span class="muted sm-t">${e(i.angle)}</span>` : ''}</div>
+              ${pchip(i.purpose)}${d.ideaStyles?.[i.id] ? `<span class="chip c-purple">${e(styleBadge(d.ideaStyles[i.id]))}</span>` : ''}
+            </button>`).join('') : '<p class="muted sm-t">No saved ideas right now. Write your own or ask Flash.</p>'}</div>`
+          : `
+            <div class="row wrap"><input class="in grow" value="${e(m.topic)}" placeholder="Optional topic or angle (leave empty for Flash to pick from research)" data-input="socCreateInput" data-arg="topic">
+              <button class="btn sm primary" data-act="socCreateSuggest" ${m.suggesting ? 'disabled' : ''}>${m.suggesting ? '<i class="rn-spin"></i> Thinking…' : `${ic('sparkle', 13)} Get 3 ideas`}</button></div>
+            ${m.suggestions.length ? `<div class="cr-ideas">${m.suggestions.map((sg: any, idx: number) => `<button class="cr-idea${m.ideaTitle === sg.title ? ' on' : ''}" data-act="socCreatePickSug" data-arg="${idx}">
+              <div class="grow"><b>${e(sg.title)}</b>${sg.angle ? `<span class="muted sm-t">${e(sg.angle)}</span>` : ''}</div>
+              ${pchip(sg.purpose)}
+            </button>`).join('')}</div>` : ''}`}
+        </div>
+
+        <div class="brief-sec">
+          <h4>2. Purpose & style</h4>
+          <div class="sd-f two">
+            <label>What it’s for<select class="in" data-change="socCreateInput" data-arg="purpose">${purposes.map((p) => `<option value="${p}" ${m.purpose === p ? 'selected' : ''}>${e(pname(p))}</option>`).join('')}</select></label>
+            <label>Ends with<select class="in" data-change="socCreateInput" data-arg="ending" ${m.purpose === 'connect' || m.purpose === 'sell' ? 'disabled' : ''}>
+              <option value="" ${!m.ending ? 'selected' : ''}>Nothing extra</option>
+              ${['sell', 'connect', 'show'].filter((x) => x !== m.purpose).map((x) => `<option value="${x}" ${m.ending === x ? 'selected' : ''}>${e(pname(x))}</option>`).join('')}</select></label>
+            <label>Style<select class="in" data-change="socCreateInput" data-arg="style">${styleSelectOpts(m.purpose, m.style)}</select></label>
+            <label>Extra note (optional)<input class="in" value="${e(m.note)}" placeholder="e.g. punchy Hinglish, mention ₹69" data-input="socCreateInput" data-arg="note"></label>
+          </div>
+        </div>
+
+        ${showMusic ? `<div class="brief-sec">
+          <h4>3. Music (for Reels)</h4>
+          <div class="row wrap"><input class="in grow" value="${e(m.audioQuery)}" placeholder="Search mood (upbeat, chill, warm…)" data-input="socCreateInput" data-arg="audioQuery">
+            <button class="btn sm" data-act="socCreateAudioSearch" ${m.audioLoading ? 'disabled' : ''}>${m.audioLoading ? '<i class="rn-spin"></i>' : ic('search', 13)} Find tracks</button>
+            ${m.audio ? `<button class="btn sm ghost" data-act="socCreateAudioPick" data-arg="-1">Reset to Auto</button>` : ''}</div>
+          ${m.audio ? `<p class="sm-t">Selected: <b>♪ ${e(m.audio.title)}</b>${m.audio.display_artist ? ` · ${e(m.audio.display_artist)}` : ''}</p>` : '<p class="muted sm-t">Auto: Flash picks a mood-matched Instagram track when making a Reel.</p>'}
+          ${m.audioTracks.length ? `<div class="mus-pick-list">${m.audioTracks.slice(0, 5).map((tr: any, idx: number) => {
+            const sel = m.audio?.audio_id === tr.audio_id;
+            const playing = m.playingUrl === tr.download_url;
+            return `<div class="mus-pick-row${sel ? ' on' : ''}">
+              <button class="icon-btn" data-act="socCreateAudioPlay" data-arg="${idx}">${ic(playing ? 'pause' : 'play', 12)}</button>
+              <div class="grow"><b>${e(tr.title)}</b><span class="muted sm-t">${e(tr.display_artist || 'Instrumental')} · ${fmtDur(tr.duration_in_ms || 0)}</span></div>
+              ${sel ? '<span class="chip c-green">Selected</span>' : `<button class="btn sm ghost" data-act="socCreateAudioPick" data-arg="${idx}">Use</button>`}
+            </div>`;
+          }).join('')}</div>` : ''}
+        </div>` : ''}
+
+        <div class="brief-sec">
+          <h4>${showMusic ? '4.' : '3.'} When to publish</h4>
+          <div class="seg" role="tablist">
+            <button class="${m.when === 'now' ? 'on' : ''}" data-act="socCreateWhen" data-arg="now">Today (post after approval)</button>
+            <button class="${m.when === 'custom' ? 'on' : ''}" data-act="socCreateWhen" data-arg="custom">Pick day & time</button>
+            <button class="${m.when === 'plan' ? 'on' : ''}" data-act="socCreateWhen" data-arg="plan">Next open planned day</button>
+          </div>
+          ${m.when === 'custom' ? `<div class="sd-f two">
+            <label>Day<input class="in" type="date" min="${e(d.today)}" value="${e(m.day)}" data-change="socCreateInput" data-arg="day"></label>
+            <label>Time<input class="in" type="time" value="${e(m.at)}" data-change="socCreateInput" data-arg="at"></label>
+          </div>` : ''}
+        </div>
+
+        <div class="row wrap"><span class="grow"></span>
+          <button type="button" class="btn ghost" data-act="socCloseModal">Cancel</button>
+          <button type="button" class="btn primary" data-act="socCreateSubmit" data-arg="make" ${canSubmit ? '' : 'disabled'}>${m.busy ? '<i class="rn-spin"></i> Making…' : `${ic('sparkle')} Make post`}</button>
+        </div>
+      </div>
+    </div></div>`;
 }
 
 // ---------------------------------------------------------------- the page
@@ -1163,7 +1427,7 @@ function view(c: ViewCtx) {
   const page = c.tab === 'calendar' ? calendar() : c.tab === 'plan' ? plan() : c.tab === 'ideas' || c.tab === 'research' ? ideas()
     : c.tab === 'styles' ? styles() : c.tab === 'results' ? results() : c.tab === 'setup' ? setup() : overview();
   // Room at the end so the floating "Ask Flash" button never covers the last row.
-  return `${page}<div class="soc-end" aria-hidden="true"></div>`;
+  return `${page}${createModalHtml()}<div class="soc-end" aria-hidden="true"></div>`;
 }
 
 /** Posts a week changed: endings follow the preset they were on (or are capped), and your own mix is trimmed to fit. */
@@ -1174,7 +1438,45 @@ function setPerWeek(p: any, v: number, preset: string) {
   if (p.counts) { const { c } = counts({ ...p, by: 'me' }); p.counts = c; }
 }
 function slotOf(id: string) { return C.data?.slots?.find((s: any) => s.id === Number(id)); }
-const renderNow = () => C.h.render();
+function renderNow() {
+  const modalBody = typeof document !== 'undefined' ? document.querySelector<HTMLElement>('.soc-modal-b') : null;
+  const ideaList = typeof document !== 'undefined' ? document.querySelector<HTMLElement>('.cr-ideas') : null;
+  const drawerBody = typeof document !== 'undefined' ? document.querySelector<HTMLElement>('.sdr .rd-b') : null;
+  const content = typeof document !== 'undefined' ? document.querySelector<HTMLElement>('.content') : null;
+  const mTop = modalBody?.scrollTop ?? 0;
+  const iTop = ideaList?.scrollTop ?? 0;
+  const dTop = drawerBody?.scrollTop ?? 0;
+  const cTop = content?.scrollTop ?? 0;
+  const wTop = typeof window !== 'undefined' ? window.scrollY : 0;
+  const hadModal = !!modalBody;
+  C.h.render();
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => {
+      if (hadModal) {
+        const mb = document.querySelector<HTMLElement>('.soc-modal-b');
+        const il = document.querySelector<HTMLElement>('.cr-ideas');
+        if (mb) mb.scrollTop = mTop;
+        if (il) il.scrollTop = iTop;
+      }
+      const db = document.querySelector<HTMLElement>('.sdr .rd-b');
+      if (db && drawerBody) db.scrollTop = dTop;
+      const ct = document.querySelector<HTMLElement>('.content');
+      if (ct && content) ct.scrollTop = cTop;
+      if (typeof window !== 'undefined') window.scrollTo(0, wTop);
+    });
+  }
+}
+function runMusicModalSearch(query: string) {
+  if (!ui.musicModal) return;
+  const id = ui.musicModal.itemId;
+  ui.musicModal.query = query; ui.musicModal.loading = true; ui.musicModal.error = ''; renderNow();
+  void C.h.call(T, 'searchMusic', { query }).then((res) => {
+    if (ui.musicModal?.itemId !== id) return;
+    ui.musicModal.loading = false; ui.musicModal.tracks = res?.tracks ?? [];
+    if (res?.connected === false) ui.musicModal.error = 'Connect Instagram posting with Unified login to browse Instagram’s library.';
+    renderNow();
+  }).catch((er: any) => { if (ui.musicModal?.itemId === id) { ui.musicModal.loading = false; ui.musicModal.error = er.message; renderNow(); } });
+}
 
 register(T, {
   view,
@@ -1234,7 +1536,11 @@ register(T, {
     socSlotDay: (a, el) => { if ((el as HTMLInputElement).value) void call('slot', { id: Number(a), day: (el as HTMLInputElement).value }, 'Moved to the new day.'); },
     socSlotPurpose: (a, el) => { void call('slot', { id: Number(a), purpose: (el as HTMLSelectElement).value }, 'Changed. The day gets a new idea for it.'); },
     socSlotEnding: (a, el) => { void call('slot', { id: Number(a), ending: (el as HTMLSelectElement).value }, 'Changed.'); },
+    socSlotStyle: (a, el) => { void call('slot', { id: Number(a), style: (el as HTMLSelectElement).value }, 'Style preference saved.'); },
+    socSlotNote: (a, el) => { void call('slot', { id: Number(a), note: (el as HTMLInputElement).value }, 'Direction saved.'); },
     socSlotAt: (a, el) => { if ((el as HTMLInputElement).value) void call('slot', { id: Number(a), at: (el as HTMLInputElement).value }, 'Time changed.'); },
+    socIdeaStyle: (a, el) => { void call('ideaStyle', { id: Number(a), style: (el as HTMLSelectElement).value }, 'Style preference saved.'); },
+    socPlanReels: (_a, el) => { const v = (el as HTMLSelectElement).value; draft().reelsTarget = v === '' ? null : Number(v); renderNow(); },
     socSkip: (a) => { const [id, on] = a.split(':'); void call('slot', { id: Number(id), skip: on === '1' }, on === '1' ? 'Skipped. No post that day.' : 'Back on the calendar.'); },
     socDropNote: (a) => { void call('note', { id: Number(a), status: 'dropped' }, 'Dropped. Ideas won’t use it.'); },
     socStyle: (a, el) => { void call('style', { id: a, on: (el as HTMLInputElement).checked }, (el as HTMLInputElement).checked ? 'Flash can use it again.' : 'Flash won’t use it.'); },
@@ -1298,7 +1604,7 @@ register(T, {
     socPlanSave: () => {
       if (ui.savingPlan) return;
       const p = draft();
-      const body = { goal: p.goal, perWeek: p.perWeek, by: p.by, counts: p.by === 'me' ? p.counts : C.data.plan.counts, endings: p.endings, sellOn: p.sellOn, times: p.times, days: p.days };
+      const body = { goal: p.goal, perWeek: p.perWeek, by: p.by, counts: p.by === 'me' ? p.counts : C.data.plan.counts, endings: p.endings, sellOn: p.sellOn, times: p.times, days: p.days, reelsTarget: p.reelsTarget ?? null };
       ui.savingPlan = true; renderNow();
       void call('plan', body).then((r) => {
         ui.savingPlan = false;
@@ -1308,7 +1614,12 @@ register(T, {
         renderNow();
       });
     },
-    socUnapprove: (a) => { C.h.act('unapprove', a); },
+    socUnapprove: (a) => {
+      if (ui.unapproveBusy) return;
+      ui.unapproveBusy = a; renderNow();
+      void call('unapprove', { item: a }, 'Back in Ready for you. It won’t go out.')
+        .finally(() => { ui.unapproveBusy = ''; renderNow(); });
+    },
     socReschedule: (a) => {
       void call('reschedule', { item: a }).then((r) => {
         if (r?.slot) {
@@ -1333,9 +1644,159 @@ register(T, {
       const sm = Number(inp.dataset.softMax || 0);
       if (cc && sm) { cc.textContent = `${inp.value.length} / ~${sm}`; cc.classList.toggle('warn', inp.value.length > sm); }
     },
+    socEditFontRange: (_a, el) => {
+      ui.textScale = clampScale(Number((el as HTMLInputElement).value) / 100);
+      const val = document.getElementById('soc-font-val');
+      if (val) val.textContent = `${Math.round(ui.textScale * 100)}%`;
+      document.querySelectorAll<HTMLButtonElement>('.rv-fs-presets [data-act="socEditFontSet"]').forEach((btn) => {
+        btn.classList.toggle('primary', Math.abs(ui.textScale - Number(btn.dataset.arg)) < 0.01);
+      });
+    },
+    socEditFontStep: (a) => { ui.textScale = clampScale(ui.textScale + Number(a)); renderNow(); },
+    socEditFontSet: (a) => { ui.textScale = clampScale(a); renderNow(); },
     socOpenPicker: (a) => { ui.stylePickItem = a; ui.stylePickSel = ''; renderNow(); },
     socPickSel: (a) => { ui.stylePickSel = a; renderNow(); },
-    socCloseModal: () => { ui.stylePickItem = ''; ui.stylePickSel = ''; ui.styleModal = null; renderNow(); },
+    socCloseModal: () => { ui.stylePickItem = ''; ui.stylePickSel = ''; ui.styleModal = null; ui.musicModal = null; ui.clipModal = null; ui.createModal = null; stopPreviewAudio(); renderNow(); },
+    socOpenCreate: () => {
+      const p = C.data?.plan ?? {};
+      ui.createModal = {
+        ideaMode: 'own', ideaId: 0, ideaTitle: '', ideaAngle: '', topic: '', suggesting: false, suggestions: [],
+        purpose: Object.keys(C.data?.purposes ?? {})[0] ?? 'show', ending: '', style: '', note: '',
+        when: 'now', day: C.data?.today ?? '', at: p.times?.[0] ?? '19:30',
+        audio: null, audioQuery: 'upbeat', audioTracks: [], audioLoading: false, playingUrl: '', busy: false,
+      };
+      renderNow();
+    },
+    socCreateIdeaMode: (a) => { if (ui.createModal) { ui.createModal.ideaMode = a as any; renderNow(); } },
+    socCreatePickIdea: (a) => {
+      const m = ui.createModal; if (!m) return;
+      const id = Number(a);
+      const it = (C.S.ideas ?? []).find((x: any) => x.id === id);
+      m.ideaId = id;
+      if (it?.purpose) m.purpose = it.purpose;
+      if (C.data?.ideaStyles?.[id]) m.style = C.data.ideaStyles[id];
+      renderNow();
+    },
+    socCreatePickSug: (a) => {
+      const m = ui.createModal; const sg = m?.suggestions[Number(a)];
+      if (!m || !sg) return;
+      m.ideaTitle = sg.title; m.ideaAngle = sg.angle || ''; m.ideaId = 0;
+      if (sg.purpose) m.purpose = sg.purpose;
+      renderNow();
+    },
+    socCreateSuggest: () => {
+      const m = ui.createModal; if (!m || m.suggesting) return;
+      m.suggesting = true; renderNow();
+      void C.h.runStep(T, 'suggest_ideas', { purpose: m.purpose, style: m.style, topic: m.topic }).then(({ run }) => {
+        C.h.watchRun(run, (r) => {
+          if (!ui.createModal) return;
+          ui.createModal.suggesting = false;
+          if (r.status === 'done' && Array.isArray(r.output?.ideas)) ui.createModal.suggestions = r.output.ideas;
+          else if (r.status === 'failed') C.h.toast(`Couldn’t suggest ideas: ${e(r.error)}`, 'alert');
+          renderNow();
+        });
+      }).catch((er: any) => { if (ui.createModal) { ui.createModal.suggesting = false; C.h.toast(e(er.message), 'alert'); renderNow(); } });
+    },
+    socCreateInput: (a, el) => {
+      const m = ui.createModal as any; if (!m) return;
+      m[a] = (el as HTMLInputElement | HTMLSelectElement).value;
+      if (a === 'purpose' && (m.ending === m.purpose || m.purpose === 'connect' || m.purpose === 'sell')) m.ending = '';
+      if (['purpose', 'style'].includes(a)) renderNow();
+    },
+    socCreateWhen: (a) => { if (ui.createModal) { ui.createModal.when = a as any; renderNow(); } },
+    socCreateAudioSearch: () => {
+      const m = ui.createModal; if (!m) return;
+      m.audioLoading = true; renderNow();
+      void C.h.call(T, 'searchMusic', { query: m.audioQuery }).then((res) => {
+        if (!ui.createModal) return;
+        ui.createModal.audioLoading = false; ui.createModal.audioTracks = res?.tracks ?? []; renderNow();
+      }).catch((er: any) => { if (ui.createModal) { ui.createModal.audioLoading = false; C.h.toast(e(er.message), 'alert'); renderNow(); } });
+    },
+    socCreateAudioPlay: (a) => {
+      const m = ui.createModal; const tr = m?.audioTracks[Number(a)];
+      if (!m || !tr?.download_url) return;
+      const on = togglePreviewAudio(tr.download_url, () => { if (ui.createModal) { ui.createModal.playingUrl = ''; renderNow(); } });
+      m.playingUrl = on ? tr.download_url : ''; renderNow();
+    },
+    socCreateAudioPick: (a) => {
+      const m = ui.createModal; if (!m) return;
+      const idx = Number(a);
+      m.audio = idx < 0 ? null : (m.audioTracks[idx] ?? null);
+      renderNow();
+    },
+    socCreateSubmit: () => {
+      const m = ui.createModal; if (!m || m.busy) return;
+      const payload: Record<string, unknown> = {
+        ...(m.ideaMode === 'list' ? { ideaId: m.ideaId } : { ideaTitle: m.ideaTitle.trim(), ideaAngle: m.ideaAngle.trim() }),
+        purpose: m.purpose, ending: m.ending, style: m.style, note: m.note,
+        when: m.when, day: m.day, at: m.at,
+        ...(m.audio ? { audio: m.audio } : {}),
+      };
+      m.busy = true; stopPreviewAudio(); renderNow();
+      void C.h.call(T, 'create', payload).then(async (res) => {
+        ui.createModal = null;
+        await C.h.refresh(); renderNow();
+        C.h.watchRun(res.run, async (r) => {
+          await C.h.refresh();
+          if (r.status === 'done') C.h.toast(`${e(r.summary)}${r.output?.item ? ` <a href="#/ready/${e(r.output.item)}">Review it</a>` : ''}`, 'edit');
+          else if (r.status === 'failed') C.h.toast(`Didn’t work: ${e(r.error)}`, 'alert');
+          renderNow();
+        });
+      }).catch((er: any) => { if (ui.createModal) ui.createModal.busy = false; C.h.toast(e(er.message), 'alert'); renderNow(); });
+    },
+    socPreviewAudioToggle: (_a, el) => {
+      const wrap = el.closest('.post-ig, .sd-pv-wrap');
+      const v = wrap?.querySelector<HTMLVideoElement>('video');
+      const a = wrap?.querySelector<HTMLAudioElement>('audio[data-reel-audio]');
+      if (!v) return;
+      if (v.paused) { void v.play().catch(() => {}); if (a) void a.play().catch(() => {}); }
+      else { v.pause(); a?.pause(); }
+    },
+    socOpenMusic: (a) => {
+      const r = posts('ready').find((x: any) => x.id === a);
+      const q = String(r?.audio?.mood || 'upbeat');
+      ui.musicModal = { itemId: a, query: q, tracks: [], loading: true, error: '', playingUrl: '' };
+      runMusicModalSearch(q);
+    },
+    socMusicQuery: (_a, el) => { if (ui.musicModal) ui.musicModal.query = (el as HTMLInputElement).value; },
+    socMusicMood: (a) => runMusicModalSearch(a),
+    socMusicSearch: () => { if (ui.musicModal) runMusicModalSearch(ui.musicModal.query); },
+    socMusicPlay: (a) => {
+      const m = ui.musicModal; const tr = m?.tracks[Number(a)];
+      if (!m || !tr?.download_url) return;
+      const on = togglePreviewAudio(tr.download_url, () => { if (ui.musicModal) { ui.musicModal.playingUrl = ''; renderNow(); } });
+      m.playingUrl = on ? tr.download_url : '';
+      renderNow();
+    },
+    socSetAudio: (a) => {
+      const m = ui.musicModal; if (!m || m.saving) return;
+      const idx = Number(a);
+      const audio = idx < 0 ? null : m.tracks[idx];
+      stopPreviewAudio();
+      m.saving = true; m.error = ''; renderNow();
+      void call('setAudio', { item: m.itemId, audio }, audio ? `Music mixed: “${audio.title}”.` : 'Removed Instagram music.')
+        .then(() => { ui.musicModal = null; renderNow(); })
+        .catch((er: any) => { if (ui.musicModal) { ui.musicModal.saving = false; ui.musicModal.error = er?.message || 'Could not update music.'; renderNow(); } });
+    },
+    socOpenClips: (a) => {
+      const [itemId, maker] = String(a).split('|');
+      ui.clipModal = { itemId, maker, query: '', clips: [], loading: true, error: '', busyClip: '' };
+      renderNow();
+      void C.h.call(T, 'clips', { maker }).then((res) => {
+        if (ui.clipModal?.itemId !== itemId) return;
+        ui.clipModal.loading = false; ui.clipModal.clips = res?.clips ?? []; renderNow();
+      }).catch((er: any) => { if (ui.clipModal?.itemId === itemId) { ui.clipModal.loading = false; ui.clipModal.error = er.message; renderNow(); } });
+    },
+    socClipQuery: (_a, el) => { if (ui.clipModal) { ui.clipModal.query = (el as HTMLInputElement).value; renderNow(); } },
+    socSwapClip: (a) => {
+      const m = ui.clipModal; if (!m || m.busyClip) return;
+      m.busyClip = a; renderNow();
+      void call('swapClip', { item: m.itemId, clip: a }, 'Reel updated with the new clip.').then((r) => {
+        if (r) ui.clipModal = null;
+        else if (ui.clipModal) ui.clipModal.busyClip = '';
+        renderNow();
+      });
+    },
     socRedoConfirm: (a) => {
       const [id, styleId] = a.split('|');
       const name = C.data.styles.find((s: any) => s.id === styleId)?.name ?? styleId;
@@ -1421,13 +1882,13 @@ register(T, {
       const v = (n: string) => ((f.elements.namedItem(n) as HTMLInputElement | null)?.value ?? '').trim();
       const title = v('title'); if (!title) return;
       const slot = Number(v('slot')) || undefined;
-      void call('idea', { title, purpose: v('purpose') || undefined, slot }, slot ? 'Your idea is on that day. Flash makes the post from it.' : 'Added. It goes to the next day it fits.');
+      void call('idea', { title, purpose: v('purpose') || undefined, style: v('style') || undefined, slot }, slot ? 'Your idea is on that day. Flash makes the post from it.' : 'Added. It goes to the next day it fits.');
       f.reset();
     },
     socAdd: (f) => {
       const v = (n: string) => ((f.elements.namedItem(n) as HTMLInputElement | null)?.value ?? '').trim();
       if (!v('day')) { C.h.toast('Pick a day.', 'alert'); return; }
-      void call('addSlot', { day: v('day'), purpose: v('purpose') }, 'Added to the calendar.').then((r) => { if (r?.id) { ui.open = r.id; ui.sdSlide = 0; renderNow(); } });
+      void call('addSlot', { day: v('day'), purpose: v('purpose'), style: v('style') || undefined }, 'Added to the calendar.').then((r) => { if (r?.id) { ui.open = r.id; ui.sdSlide = 0; renderNow(); } });
     },
     socLessonAdd: (f) => {
       const inp = f.elements.namedItem('rule') as HTMLInputElement | null;

@@ -15,6 +15,7 @@ export const S: any = {
   // Businesses: the open one, all of them, and the switcher's state.
   business: null as any, businesses: [] as any[], menu: false, adding: false, addBusy: false, addErr: '', removeArm: false,
   ready: [] as any[], approved: [] as any[], discarded: [] as any[], tasks: [] as any[], activity: [] as any[],
+  laterItems: [] as any[], // approvals moved to a later day: back in Ready for you by themselves then
   tools: clone(D.TOOLS), biz: [] as any[], rivals: [] as any[],
   // Flash's work on the server that this tab is watching (by run id), and files being read right here.
   runs: {} as Record<number, any>, fileRuns: {} as Record<string, any>,
@@ -28,9 +29,10 @@ export const S: any = {
   prof: null as any,
   rereading: 0, // the run reading the website again from Your business
   // Social posts and connectors
-  ideas: [] as any[], docs: [] as any[], rivalPosts: [] as any[], followups: [] as any[], fuReply: 0, fuOpen: 0, connDefs: [] as any[], mods: {} as Record<string, any>, version: '', modules: [] as any[],
+  ideas: [] as any[], docs: [] as any[], rivalPosts: [] as any[], followups: [] as any[], fuReply: 0, fuOpen: 0, stopAsk: null as null | { run: number; x: number; top: number; bottom: number }, connDefs: [] as any[], mods: {} as Record<string, any>, version: '', modules: [] as any[],
   connPick: {} as Record<string, string>, connErr: {} as Record<string, string>, connBusy: '', docCache: {} as Record<number, any>, docLoading: 0,
-  fl: { msgs: [] as Msg[], typing: false, draft: '', stick: true },
+  // arm: Research / Ask for changes was pressed above the message box, so the next message goes to Flash as that.
+  fl: { msgs: [] as Msg[], typing: false, draft: '', stick: true, arm: '' as '' | 'RESEARCH' | 'CHANGE', later: false },
 };
 
 export const bizName = () => S.business?.name || 'your business';
@@ -64,7 +66,9 @@ export function ensureChat() {
     card: prof && prof.status !== 'done' ? { type: 'task', id: prof.id } : undefined }]);
 }
 
-export const openTasks = () => S.tasks.filter((t: any) => t.status !== 'done');
+/** Open tasks in Ready for you; one moved to later waits out of it until its day. */
+export const openTasks = () => S.tasks.filter((t: any) => t.status !== 'done' && !(t.later && new Date(t.later).getTime() > Date.now()));
+export const laterTasks = () => S.tasks.filter((t: any) => t.status !== 'done' && t.later && new Date(t.later).getTime() > Date.now());
 // One approval per task (decided 2026-11-30): the page fixes of one task share \`group\` and are reviewed together;
 // publishing still goes page by page. An item without a group is its own.
 export const gkey = (r: any) => String(r?.group || r?.id);

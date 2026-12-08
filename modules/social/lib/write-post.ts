@@ -11,6 +11,7 @@ import { PURPOSE, planOf } from './plan.ts';
 import * as data from './data.ts';
 import { clipStill } from './reel.ts';
 import { getStyle, clipPathFor, kitFor, layout, draw, drawReel, adPictureOf, adPrompt } from './styles.ts';
+import { pickIgAudio, bakeReelAudio, type IgAudioTrack } from './audio.ts';
 import { DAY, brief, work, lastJson } from './shared.ts';
 import { moveIdea, makePrompt, checkPrompt, resolveMake, brandLine } from './making.ts';
 import { noteChoice } from './lessons.ts';
@@ -41,17 +42,17 @@ export const writePost: Step = {
     // A follow-up on the owner's comment (src/followup.ts) passes what the new version must do differently.
     const direction = ctx.input.direction ? `\n\nThe owner commented on the last version of this post, and Flash decided the new one must: “${String(ctx.input.direction).slice(0, 800)}”. Follow it.` : '';
     const r = await work(ctx, { prompt: (await makePrompt(text, m, lib.map((x) => ({ name: basename(x.file), title: x.title })), ai, recent, brandLine(p))) + again + direction, tools: 'Read', files }, () => {}, out);
-    let post = lastJson(r.text);
+    const post = lastJson(r.text);
     if (!post?.content || !post?.caption) throw new Error(r.error || 'Claude didn’t write a post this time.');
-    let style = m.styles.find((s) => s.id === post.style) ?? (m.styles.length === 1 ? m.styles[0] : null);
+    const style = m.styles.find((s) => s.id === post.style) ?? (m.styles.length === 1 ? m.styles[0] : null);
     if (!style) throw new Error(`Claude picked a style that isn’t offered (“${String(post.style).slice(0, 40)}”).`);
     out.style = style.name;
 
-    // The idea, when the day had none: Flash wrote it along with the post.
-    let idea = m.idea;
+    // The idea, when the day had none (or when created directly without a saved idea yet).
+    let idea = m.idea?.id ? m.idea : null;
     if (!idea) {
-      const it = post.idea?.title ? post.idea : { title: post.title, angle: '', why: '' };
-      const id = await store.addIdea(bid, { ...it, purpose: m.purpose, ending: m.ending }, 'flash');
+      const it = post.idea?.title ? post.idea : m.idea?.title ? { title: m.idea.title, angle: m.idea.angle ?? '', why: '' } : { title: post.title, angle: '', why: '' };
+      const id = await store.addIdea(bid, { ...it, purpose: m.purpose, ending: m.ending }, m.idea?.source === 'you' ? 'you' : 'flash');
       idea = await store.getIdea(bid, id);
       if (m.slot) await data.setSlot(bid, m.slot.id, { idea_id: id, state: 'idea' });
     }
@@ -219,23 +220,42 @@ export const writePost: Step = {
       check.problems = [`Flash couldn’t look it over (${String(e.message).slice(0, 100)}). Check it yourself.`];
     }
 
-    // A Reel: the checked screens become the video, made here with ffmpeg (free).
-    let reel: { video: string; length: number; frames: string[] } | null = null;
+    // A Reel: the checked screens become the video, made here with ffmpeg (free), plus a commercial-safe IG track if connected.
+    let reel: { video: string; length: number; frames: string[]; hasAudio: boolean } | null = null;
+    let dryVideo = '';
+    let audio: IgAudioTrack | null = null;
     if (style.kind === 'reel') {
       out.stage = 'video'; out.items.push({ k: 'row', id: 'video', label: `Making the Reel from ${drawn.length} screens`, tool: 'Video', status: 'run' }); ctx.progress(out);
       try { reel = await drawReel(bid, style, finalContent, kit, drawn, `${dir}/reel.mp4`); } catch (e: any) { out.items.at(-1).status = 'err'; ctx.progress(out); throw e; }
+      dryVideo = reel.video;
+      const mood = String(post.music_mood ?? '').trim() || 'upbeat';
+      const picked = ctx.input.audio?.audio_id ? ctx.input.audio as IgAudioTrack
+        : ctx.input.audio === null ? null
+        : await pickIgAudio(bid, mood, id, ctx.signal).catch(() => null);
+      if (picked?.audio_id) {
+        const candidate: IgAudioTrack = { ...picked, mood: picked.mood || mood, audio_volume: Number(picked.audio_volume ?? 80), video_volume: reel.hasAudio ? 50 : 0 };
+        try {
+          const baked = await bakeReelAudio(bid, dryVideo, `${dir}/reel-mix.mp4`, candidate, ctx.signal);
+          reel.video = baked.video;
+          audio = baked.audio;
+        } catch (e: any) {
+          audio = candidate;
+          out.warn.push(`Couldn’t mix the music track (${String(e.message).slice(0, 100)}).`);
+        }
+      }
       out.items.at(-1).status = 'ok'; ctx.progress(out);
     }
 
     writeFile(bid, `${dir}/caption.txt`, `${caption}\n`);
-    writeFile(bid, `${dir}/post.json`, JSON.stringify({ idea, purpose: m.purpose, ending: m.ending, slot: m.slot, style: style.id, ...post, content: finalContent, caption, check, ...(reel ? { reel } : {}) }, null, 2));
+    writeFile(bid, `${dir}/post.json`, JSON.stringify({ idea, purpose: m.purpose, ending: m.ending, slot: m.slot, style: style.id, ...post, content: finalContent, caption, check, ...(reel ? { reel } : {}), ...(audio ? { audio } : {}) }, null, 2));
     const title = String(post.title || idea?.title || 'Post').slice(0, 120);
     const clip = (x: any, n: number) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
     await store.putItem(bid, {
       id, tool: 'social', kind: 'post', platform: 'Instagram', title,
       label: `${style.name} · ${PURPOSE[m.purpose].name}${m.ending ? ` + ${PURPOSE[m.ending].name}` : ''}`, format: reel ? 'reel' : drawn.length > 1 ? 'carousel' : 'single',
       text: caption, images: (reel?.frames ?? drawn).map((f) => mediaUrl(bid, f)), files: reel ? [reel.video] : drawn, folder: dir, idea: idea?.id ?? null, hook: idea?.title ?? title,
-      ...(reel ? { video: mediaUrl(bid, reel.video), seconds: reel.length } : {}),
+      ...(reel ? { video: mediaUrl(bid, reel.video), dryVideo, seconds: reel.length, hasClipAudio: reel.hasAudio } : {}),
+      ...(audio ? { audio } : {}),
       ai: !!out.ai, approve: 'Approve', why: Array.isArray(post.why) ? post.why.slice(0, 4) : [],
       warn: [...out.warn, ...(check.ok === false && !check.fixed ? check.problems : [])].join(' ') || undefined,
       purpose: m.purpose, ending: m.ending, slot: m.slot?.id ?? null, style: style.id, styleName: style.name, content: finalContent, assets, check, redo: true,

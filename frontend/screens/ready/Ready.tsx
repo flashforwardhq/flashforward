@@ -153,7 +153,7 @@ function FuDrawer({ shell }: { shell: Shell }) {
       <aside className="rdr" role="dialog" aria-modal="true" aria-labelledby="fu-t">
         <div className="rd-h"><div className="grow"><span className="muted sm-t">Update from Flash · {when(x.done_at ?? x.created_at)}</span><h2 id="fu-t">{x.title}</h2></div><button className="icon-btn" onClick={shell.on('fuClose')} aria-label="Close" autoFocus><Icon name="x" size={14} /></button></div>
         <div className="rd-b">
-          {fromChat(x) ? <Sec k="You asked" v={r.asked} /> : <Sec k="You said" v={`“${x.comment}”`} />}
+          {x.source === 'note' ? null : fromChat(x) ? <Sec k="You asked" v={r.asked} /> : <Sec k="You said" v={`“${x.comment}”`} />}
           <Sec k="What I checked" v={r.checked} /><Sec k={x.status === 'failed' ? 'What happened' : 'What I did'} v={r.did} />
           {acts.length ? <><p className="r-lbl">What changed</p><ul className="fu-acts">{acts.map((a: any, i: number) => <li key={i} className={a.failed ? 'bad' : ''}><Icon name={a.failed ? 'alert' : 'check'} size={12} /> {a.did}</li>)}</ul></> : null}
           {x.undone_at ? <p className="muted sm-t"><Icon name="refresh" size={12} /> You undid this. Everything Flash changed is back as it was.</p> : null}
@@ -217,6 +217,8 @@ function Review({ shell }: { shell: Shell }) {
   const mod = shell.modReview(r);
   const canEdit = !(r.kind === 'question' || r.noEdit || mod?.noEdit);
   const editing = S.editing && !simple;
+  const busy = !!mod?.busy;
+  const lockActions = S.editing || busy;
 
   let body: React.ReactNode, title: string, thumb: React.ReactNode = null;
   if (simple) {
@@ -253,15 +255,16 @@ function Review({ shell }: { shell: Shell }) {
         {!simple && r.when ? <div className="item-when"><Icon name="clock" size={13} /> {r.when}</div> : null}
         {body}
         {r.warn ? <div className="warn"><Icon name="alert" size={15} /><span>{r.warn}</span></div> : null}
+        {busy ? <div className="rv-busy"><span className="fu-spin" /><span>{mod?.busyLabel || 'Editing post… Approve and Discard stay paused until it finishes.'}</span></div> : null}
         <div className="actions">{editing
-          ? <><button className="btn primary" onClick={shell.on('saveEdit')}><Icon name="check" size={15} /> Save</button><button className="btn" onClick={shell.on('cancelEdit')}>Cancel</button></>
-          : <><button className="btn primary" onClick={shell.on('approve')}><Icon name="check" size={15} /> {simple ? groupApproveLabel(shell, g) : shell.approveLabel(r)}</button>
-            {r.redo ? <button className={`btn${S.fb === 'edit' ? ' on' : ''}`} onClick={shell.on('fbOpen', 'edit')}><Icon name="edit" size={15} /> Ask for edits</button>
-              : canEdit ? <button className="btn" onClick={shell.on('edit')}><Icon name="edit" size={15} /> Edit</button> : null}
-            <button className={`btn ghost danger${S.fb === 'discard' ? ' on' : ''}`} onClick={shell.on('fbOpen', 'discard')}><Icon name="x" size={15} /> Discard</button>
+          ? <><button className="btn primary" disabled={busy} onClick={shell.on('saveEdit')}><Icon name="check" size={15} /> {busy ? 'Saving…' : 'Save'}</button><button className="btn" disabled={busy} onClick={shell.on('cancelEdit')}>Cancel</button></>
+          : <><button className="btn primary" disabled={lockActions} onClick={shell.on('approve')}><Icon name="check" size={15} /> {busy ? 'Editing…' : simple ? groupApproveLabel(shell, g) : shell.approveLabel(r)}</button>
+            {canEdit ? <button className="btn edit-btn" disabled={lockActions} onClick={shell.on('edit')}><Icon name="edit" size={15} /> {r.kind === 'post' ? 'Edit post' : 'Edit'}</button> : null}
+            {r.redo ? <button className={`btn${S.fb === 'edit' ? ' on' : ''}`} disabled={lockActions} onClick={shell.on('fbOpen', 'edit')}><Icon name="sparkle" size={15} /> Ask for edits</button> : null}
+            <button className={`btn ghost danger${S.fb === 'discard' ? ' on' : ''}`} disabled={lockActions} onClick={shell.on('fbOpen', 'discard')}><Icon name="x" size={15} /> Discard</button>
             <span className="grow" /><button className="btn ghost" onClick={shell.on('askItem')}><Mark size={15} /> Ask Flash</button></>}</div>
         {simple ? null : <Html html={mod?.html ?? ''} />}
-        {editing || !S.fb ? null : <FeedbackForm shell={shell} r={r} g={g} canEdit={canEdit} />}
+        {editing || lockActions || !S.fb ? null : <FeedbackForm shell={shell} r={r} g={g} canEdit={canEdit} />}
         {!simple && r.why ? <details className="why"><summary><Icon name="sparkle" size={14} /> Why this?</summary><Why list={r.why} /></details> : null}
       </article>
     </div>
@@ -277,6 +280,9 @@ function ReadyDrawer({ shell }: { shell: Shell }) {
   if (!simpleKind(r)) return null;
   const g = shell.groupOf(r), s = sumOf(g);
   const mod = shell.modReview(r);
+  const canEdit = !(r.kind === 'question' || r.noEdit || mod?.noEdit);
+  const busy = !!mod?.busy;
+  const lockActions = S.editing || busy;
   const reasons = (x: any) => (Array.isArray(x.why) ? x.why : []).filter((w: any) => !(x.changes ?? []).some((c: any) => c.why === w.detail));
   const WhyList = ({ list }: { list: any[] }) => (list.length ? <div className="rd-why"><Why list={list} /></div> : null);
   let body: React.ReactNode;
@@ -306,7 +312,7 @@ function ReadyDrawer({ shell }: { shell: Shell }) {
   } else {
     body = <>
       <Preview shell={shell} r={r} />
-      {S.editing || r.noEdit || mod?.noEdit ? null : <div className="rd-pg-a"><button className="btn sm ghost" onClick={shell.on('rdEdit', r.id)}><Icon name="edit" size={13} /> Edit the words</button></div>}
+      {S.editing || !canEdit ? null : <div className="rd-pg-a"><button className="btn edit-btn" disabled={lockActions} onClick={shell.on('rdEdit', r.id)}><Icon name="edit" size={15} /> {busy ? 'Editing post…' : r.kind === 'post' ? 'Edit post' : 'Edit'}</button></div>}
       <Html html={mod?.html ?? ''} />
       {Array.isArray(r.why) && r.why.length ? <><p className="rd-l">How Flash made it</p><WhyList list={r.why} /></> : null}
     </>;
@@ -318,9 +324,9 @@ function ReadyDrawer({ shell }: { shell: Shell }) {
         <div className="rd-h"><div className="grow"><span className="muted sm-t">{qLabel(g)}</span><h2 id="rd-t">{s.headline}</h2></div><button className="icon-btn" onClick={shell.on('rdClose')} aria-label="Close" autoFocus><Icon name="x" size={14} /></button></div>
         <div className="rd-b">{body}</div>
         <div className="rd-f">{S.editing && r.kind !== 'fix'
-          ? <><button className="btn primary" onClick={shell.on('saveEdit')}><Icon name="check" size={14} /> Save &amp; redraw</button><button className="btn ghost" onClick={shell.on('cancelEdit')}>Cancel</button></>
-          : <><button className="btn ghost" onClick={shell.on('askItem')}><Mark size={15} /> Ask Flash</button><span className="grow" /><button className="btn ghost danger" onClick={shell.on('rdDiscard')}><Icon name="x" size={14} /> Discard{g.length > 1 ? ' all' : ''}</button>
-            <button className="btn primary" onClick={shell.on('approve')}><Icon name="check" size={14} /> {groupApproveLabel(shell, g)}</button></>}</div>
+          ? <><button className="btn primary" disabled={busy} onClick={shell.on('saveEdit')}><Icon name="check" size={14} /> {busy ? 'Saving…' : 'Save & redraw'}</button><button className="btn ghost" disabled={busy} onClick={shell.on('cancelEdit')}>Cancel</button></>
+          : <><button className="btn ghost" onClick={shell.on('askItem')}><Mark size={15} /> Ask Flash</button><span className="grow" />{canEdit && r.kind !== 'fix' ? <button className="btn edit-btn" disabled={lockActions} onClick={shell.on('rdEdit', r.id)}><Icon name="edit" size={14} /> Edit post</button> : null}<button className="btn ghost danger" disabled={lockActions} onClick={shell.on('rdDiscard')}><Icon name="x" size={14} /> Discard{g.length > 1 ? ' all' : ''}</button>
+            <button className="btn primary" disabled={lockActions} onClick={shell.on('approve')}><Icon name="check" size={14} /> {busy ? 'Editing…' : groupApproveLabel(shell, g)}</button></>}</div>
       </aside>
     </>
   );
@@ -358,7 +364,13 @@ export function Ready({ shell }: { shell: Shell }) {
   const approve = shell.toApprove();
   const showApprove = (f === 'all' || f === 'approve') && approve > 0;
   const counts: [string, number][] = [['all', n], ['approve', approve], ...(['fix', 'reply', 'answer', 'do', 'decide'] as const).map((k) => [k, tasks.filter((t: any) => t.kind === k).length] as [string, number])];
-  const done = S.tasks.filter((t: any) => t.status === 'done');
+  const done = S.tasks.filter((t: any) => t.status === 'done' && !t.discarded_at);
+  // Moved to later from a chat: out of Ready for you until their day; "Bring back now" any time.
+  const later = [...shell.laterTasks().map((t: any) => ({ what: 'tasks', id: t.id, title: t.title, label: D.KINDS[t.kind]?.label ?? 'Task', later: t.later, kind: t.kind })),
+    ...(S.laterItems ?? []).map((r: any) => ({ what: 'items', id: r.id, title: r.sum?.headline || r.title, label: r.label ?? r.kind, later: r.later, tool: r.tool }))]
+    .sort((a, b) => String(a.later).localeCompare(String(b.later)));
+  const discarded = [...S.discarded, ...S.tasks.filter((t: any) => t.status === 'done' && t.discarded_at).map((t: any) => ({ ...t, task: true, at: t.discarded_at }))]
+    .sort((a: any, b: any) => String(b.at ?? '').localeCompare(String(a.at ?? '')));
 
   return (
     <main className="content">
@@ -391,6 +403,18 @@ export function Ready({ shell }: { shell: Shell }) {
         ) : null}
         {!open.length && !showApprove && n ? <p className="muted">Nothing of this kind right now.</p> : null}
 
+        {later.length ? (
+          <section className="r-sec r-later">
+            <SecHead cls="ic-hist" icon={<Icon name="clock" size={17} />} title="Later" n={later.length} desc="Moved to a later day. Each comes back here by itself on its day." />
+            <div className="card oc-list">{later.map((x: any) => (
+              <div key={`${x.what}-${x.id}`} className="oc-row">
+                {x.what === 'tasks' ? <KindIcon kind={x.kind} size={14} /> : <ToolIcon shell={shell} id={x.tool} />}
+                <div className="grow"><b>{x.title}</b><span>{x.label} · comes back {shell.dayName(new Date(x.later).toLocaleDateString('en-CA'))}</span></div>
+                <button className="btn sm" onClick={shell.on('laterBack', `${x.what}|${x.id}`)}>Bring back now</button></div>
+            ))}</div>
+          </section>
+        ) : null}
+
         <section className="r-sec r-hist">
           <SecHead cls="ic-hist" icon={<Icon name="clock" size={17} />} title="History" desc="Everything you’ve approved, finished with Flash or discarded. All of it can be undone." />
           <div className="oc-cols three">
@@ -400,7 +424,9 @@ export function Ready({ shell }: { shell: Shell }) {
             <Col title="Done with Flash" icon="sparkle" list={done} empty="Tasks you finish with Flash show up here." row={(r) => <>
               <KindIcon kind={r.kind} size={14} /><div className="grow"><b>{r.title}</b><span>{D.KINDS[r.kind].label}{r.note ? ` · ${r.note}` : ''}</span></div>
               <a className="btn sm" href={`#/flash/${r.chat}`}>Open chat</a></>} />
-            <Col title="Discarded" icon="x" list={S.discarded} empty="Things you discard show up here. Flash learns from them." row={(r) => <>
+            <Col title="Discarded" icon="x" list={discarded} empty="Things you discard show up here. Flash learns from them." row={(r) => r.task ? <>
+              <KindIcon kind={r.kind} size={14} /><div className="grow"><b>{r.title}</b><span>{D.KINDS[r.kind]?.label ?? 'Task'} · discarded {when(r.at)}</span></div>
+              <button className="btn sm" onClick={shell.on('taskBack', r.id)}>Bring back</button></> : <>
               <ToolIcon shell={shell} id={r.tool} /><div className="grow"><b>{r.title}</b><span>{r.label ?? r.kind} · discarded {when(r.at)}</span></div>
               <button className="btn sm" onClick={shell.on('restore', r.id)}>Bring back</button></>} />
           </div>

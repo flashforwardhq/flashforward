@@ -20,6 +20,8 @@ const SOURCE: Record<string, string> = {
   edit: 'asked for edits and wrote',
   reply: 'replied to your update',
   answer: 'answered your question',
+  research: 'asked you to look into this and report back (look into it, then answer them; change nothing unless they asked for a change)',
+  change: 'asked for changes to this task and wrote',
 };
 
 /** The approval as the owner saw it, kept with the follow-up (the item may change or go later). */
@@ -40,6 +42,7 @@ export async function startFollowUp(bid: number, f: { tool: string; source: stri
   const heading = clip(f.heading || f.items[0]?.sum?.headline || String(f.items[0]?.title ?? '').replace(/^\/[^:\s]*:\s*/, ''), 90);
   const title = f.source === 'answer' ? `Acting on your answer${heading ? ` about “${heading}”` : ''}`
     : f.source === 'reply' ? `Looking into your reply${heading ? ` about “${heading}”` : ''}`
+      : f.source === 'research' ? `Researching${heading ? ` “${heading}”` : ' what you asked'}`
       : `Looking into what you said about “${heading || 'this'}”`;
   const id = await store.addFollowUp(bid, { tool: f.tool, parent_id: f.parent_id ?? null, source: f.source, comment: String(f.comment ?? '').trim().slice(0, 4000), items: f.items.map((i) => String(i.id)), context: { items: snapshot(f.items), heading, ...(f.ref ? { ref: f.ref } : {}) }, title });
   const { startNow } = await import('./heartbeat.ts'); // loaded late: the heartbeat imports the tools, which import this file
