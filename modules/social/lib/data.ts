@@ -5,9 +5,9 @@ import { PURPOSES, ENDINGS, weekPattern, mondayOf, addDays, ymd, weekNo, type Pl
 
 export type Slot = {
   id: number; day: string; at: string; purpose: Purpose; ending: Ending; state: 'open' | 'idea' | 'made' | 'skipped';
-  source: 'plan' | 'you'; idea_id: number | null; item_id: string | null; note: string;
+  source: 'plan' | 'you'; idea_id: number | null; item_id: string | null; note: string; style: string;
 };
-const SLOT_COLS = `id, to_char(day, 'YYYY-MM-DD') AS day, at, purpose, ending, state, source, idea_id, item_id, note`;
+const SLOT_COLS = `id, to_char(day, 'YYYY-MM-DD') AS day, at, purpose, ending, state, source, idea_id, item_id, note, style`;
 
 export const isPurpose = (x: unknown): x is Purpose => PURPOSES.includes(x as Purpose);
 export const isEnding = (x: unknown): x is Ending => x === '' || ENDINGS.includes(x as any);
@@ -20,16 +20,16 @@ export async function getSlot(bid: number, id: number): Promise<Slot | null> {
   const [r] = await q(`SELECT ${SLOT_COLS} FROM social_slots WHERE business_id = $1 AND id = $2`, [bid, id]);
   return r ?? null;
 }
-export async function setSlot(bid: number, id: number, f: Partial<Pick<Slot, 'purpose' | 'ending' | 'state' | 'idea_id' | 'item_id' | 'note' | 'at' | 'day'>>) {
+export async function setSlot(bid: number, id: number, f: Partial<Pick<Slot, 'purpose' | 'ending' | 'state' | 'idea_id' | 'item_id' | 'note' | 'style' | 'at' | 'day'>>) {
   const cols: string[] = []; const vals: unknown[] = [bid, id];
   for (const [k, v] of Object.entries(f)) { if (v === undefined) continue; vals.push(v); cols.push(`${k} = $${vals.length}`); }
   if (!cols.length) return false;
   const [r] = await q(`UPDATE social_slots SET ${cols.join(', ')}, updated_at = now() WHERE business_id = $1 AND id = $2 RETURNING id`, vals);
   return !!r;
 }
-export async function addSlot(bid: number, s: { day: string; at: string; purpose: Purpose; ending: Ending; source?: 'plan' | 'you'; note?: string }) {
-  const [r] = await q(`INSERT INTO social_slots (business_id, day, at, purpose, ending, source, note) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-    [bid, s.day, s.at, s.purpose, s.ending, s.source ?? 'plan', s.note ?? '']);
+export async function addSlot(bid: number, s: { day: string; at: string; purpose: Purpose; ending: Ending; source?: 'plan' | 'you'; note?: string; style?: string }) {
+  const [r] = await q(`INSERT INTO social_slots (business_id, day, at, purpose, ending, source, note, style) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+    [bid, s.day, s.at, s.purpose, s.ending, s.source ?? 'plan', s.note ?? '', s.style ?? '']);
   return r.id as number;
 }
 
@@ -81,9 +81,21 @@ export async function setIdeaPurpose(bid: number, id: number, f: { purpose?: Pur
   await q(`UPDATE ideas SET purpose = coalesce($3, purpose), ending = coalesce($4, ending), notes = coalesce($5, notes), updated_at = now() WHERE business_id = $1 AND id = $2`,
     [bid, id, f.purpose ?? null, f.ending ?? null, f.notes ?? null]);
 }
+export async function setIdeaStyle(bid: number, id: number, style: string) {
+  const [r] = await q(`UPDATE ideas SET style = $3, updated_at = now() WHERE business_id = $1 AND id = $2 RETURNING id`, [bid, id, style]);
+  return !!r;
+}
+export async function getIdeaStyle(bid: number, id: number): Promise<string> {
+  const [r] = await q<{ style: string }>(`SELECT style FROM ideas WHERE business_id = $1 AND id = $2`, [bid, id]);
+  return String(r?.style ?? '');
+}
+export async function ideaStylesMap(bid: number): Promise<Record<number, string>> {
+  const rows = await q<{ id: number; style: string }>(`SELECT id, style FROM ideas WHERE business_id = $1 AND style <> ''`, [bid]);
+  return Object.fromEntries(rows.map((r) => [r.id, r.style]));
+}
 /** Ideas waiting for a slot: starred first, then yours, then the newest. */
 export async function spareIdeas(bid: number, limit = 12) {
-  return q(`SELECT i.id, i.title, i.angle, i.why, i.purpose, i.ending, i.source, i.status FROM ideas i
+  return q(`SELECT i.id, i.title, i.angle, i.why, i.purpose, i.ending, i.style, i.source, i.status FROM ideas i
             WHERE i.business_id = $1 AND i.status IN ('new', 'liked') AND NOT EXISTS (SELECT 1 FROM social_slots s WHERE s.idea_id = i.id)
             ORDER BY (i.status = 'liked') DESC, (i.source = 'you') DESC, i.created_at DESC LIMIT $2`, [bid, limit]);
 }

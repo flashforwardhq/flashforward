@@ -217,6 +217,8 @@ function Review({ shell }: { shell: Shell }) {
   const mod = shell.modReview(r);
   const canEdit = !(r.kind === 'question' || r.noEdit || mod?.noEdit);
   const editing = S.editing && !simple;
+  const busy = !!mod?.busy;
+  const lockActions = S.editing || busy;
 
   let body: React.ReactNode, title: string, thumb: React.ReactNode = null;
   if (simple) {
@@ -253,15 +255,16 @@ function Review({ shell }: { shell: Shell }) {
         {!simple && r.when ? <div className="item-when"><Icon name="clock" size={13} /> {r.when}</div> : null}
         {body}
         {r.warn ? <div className="warn"><Icon name="alert" size={15} /><span>{r.warn}</span></div> : null}
+        {busy ? <div className="rv-busy"><span className="fu-spin" /><span>{mod?.busyLabel || 'Editing post… Approve and Discard stay paused until it finishes.'}</span></div> : null}
         <div className="actions">{editing
-          ? <><button className="btn primary" onClick={shell.on('saveEdit')}><Icon name="check" size={15} /> Save</button><button className="btn" onClick={shell.on('cancelEdit')}>Cancel</button></>
-          : <><button className="btn primary" onClick={shell.on('approve')}><Icon name="check" size={15} /> {simple ? groupApproveLabel(shell, g) : shell.approveLabel(r)}</button>
-            {r.redo ? <button className={`btn${S.fb === 'edit' ? ' on' : ''}`} onClick={shell.on('fbOpen', 'edit')}><Icon name="edit" size={15} /> Ask for edits</button>
-              : canEdit ? <button className="btn" onClick={shell.on('edit')}><Icon name="edit" size={15} /> Edit</button> : null}
-            <button className={`btn ghost danger${S.fb === 'discard' ? ' on' : ''}`} onClick={shell.on('fbOpen', 'discard')}><Icon name="x" size={15} /> Discard</button>
+          ? <><button className="btn primary" disabled={busy} onClick={shell.on('saveEdit')}><Icon name="check" size={15} /> {busy ? 'Saving…' : 'Save'}</button><button className="btn" disabled={busy} onClick={shell.on('cancelEdit')}>Cancel</button></>
+          : <><button className="btn primary" disabled={lockActions} onClick={shell.on('approve')}><Icon name="check" size={15} /> {busy ? 'Editing…' : simple ? groupApproveLabel(shell, g) : shell.approveLabel(r)}</button>
+            {canEdit ? <button className="btn edit-btn" disabled={lockActions} onClick={shell.on('edit')}><Icon name="edit" size={15} /> {r.kind === 'post' ? 'Edit post' : 'Edit'}</button> : null}
+            {r.redo ? <button className={`btn${S.fb === 'edit' ? ' on' : ''}`} disabled={lockActions} onClick={shell.on('fbOpen', 'edit')}><Icon name="sparkle" size={15} /> Ask for edits</button> : null}
+            <button className={`btn ghost danger${S.fb === 'discard' ? ' on' : ''}`} disabled={lockActions} onClick={shell.on('fbOpen', 'discard')}><Icon name="x" size={15} /> Discard</button>
             <span className="grow" /><button className="btn ghost" onClick={shell.on('askItem')}><Mark size={15} /> Ask Flash</button></>}</div>
         {simple ? null : <Html html={mod?.html ?? ''} />}
-        {editing || !S.fb ? null : <FeedbackForm shell={shell} r={r} g={g} canEdit={canEdit} />}
+        {editing || lockActions || !S.fb ? null : <FeedbackForm shell={shell} r={r} g={g} canEdit={canEdit} />}
         {!simple && r.why ? <details className="why"><summary><Icon name="sparkle" size={14} /> Why this?</summary><Why list={r.why} /></details> : null}
       </article>
     </div>
@@ -277,6 +280,9 @@ function ReadyDrawer({ shell }: { shell: Shell }) {
   if (!simpleKind(r)) return null;
   const g = shell.groupOf(r), s = sumOf(g);
   const mod = shell.modReview(r);
+  const canEdit = !(r.kind === 'question' || r.noEdit || mod?.noEdit);
+  const busy = !!mod?.busy;
+  const lockActions = S.editing || busy;
   const reasons = (x: any) => (Array.isArray(x.why) ? x.why : []).filter((w: any) => !(x.changes ?? []).some((c: any) => c.why === w.detail));
   const WhyList = ({ list }: { list: any[] }) => (list.length ? <div className="rd-why"><Why list={list} /></div> : null);
   let body: React.ReactNode;
@@ -306,7 +312,7 @@ function ReadyDrawer({ shell }: { shell: Shell }) {
   } else {
     body = <>
       <Preview shell={shell} r={r} />
-      {S.editing || r.noEdit || mod?.noEdit ? null : <div className="rd-pg-a"><button className="btn sm ghost" onClick={shell.on('rdEdit', r.id)}><Icon name="edit" size={13} /> Edit the words</button></div>}
+      {S.editing || !canEdit ? null : <div className="rd-pg-a"><button className="btn edit-btn" disabled={lockActions} onClick={shell.on('rdEdit', r.id)}><Icon name="edit" size={15} /> {busy ? 'Editing post…' : r.kind === 'post' ? 'Edit post' : 'Edit'}</button></div>}
       <Html html={mod?.html ?? ''} />
       {Array.isArray(r.why) && r.why.length ? <><p className="rd-l">How Flash made it</p><WhyList list={r.why} /></> : null}
     </>;
@@ -318,9 +324,9 @@ function ReadyDrawer({ shell }: { shell: Shell }) {
         <div className="rd-h"><div className="grow"><span className="muted sm-t">{qLabel(g)}</span><h2 id="rd-t">{s.headline}</h2></div><button className="icon-btn" onClick={shell.on('rdClose')} aria-label="Close" autoFocus><Icon name="x" size={14} /></button></div>
         <div className="rd-b">{body}</div>
         <div className="rd-f">{S.editing && r.kind !== 'fix'
-          ? <><button className="btn primary" onClick={shell.on('saveEdit')}><Icon name="check" size={14} /> Save &amp; redraw</button><button className="btn ghost" onClick={shell.on('cancelEdit')}>Cancel</button></>
-          : <><button className="btn ghost" onClick={shell.on('askItem')}><Mark size={15} /> Ask Flash</button><span className="grow" /><button className="btn ghost danger" onClick={shell.on('rdDiscard')}><Icon name="x" size={14} /> Discard{g.length > 1 ? ' all' : ''}</button>
-            <button className="btn primary" onClick={shell.on('approve')}><Icon name="check" size={14} /> {groupApproveLabel(shell, g)}</button></>}</div>
+          ? <><button className="btn primary" disabled={busy} onClick={shell.on('saveEdit')}><Icon name="check" size={14} /> {busy ? 'Saving…' : 'Save & redraw'}</button><button className="btn ghost" disabled={busy} onClick={shell.on('cancelEdit')}>Cancel</button></>
+          : <><button className="btn ghost" onClick={shell.on('askItem')}><Mark size={15} /> Ask Flash</button><span className="grow" />{canEdit && r.kind !== 'fix' ? <button className="btn edit-btn" disabled={lockActions} onClick={shell.on('rdEdit', r.id)}><Icon name="edit" size={14} /> Edit post</button> : null}<button className="btn ghost danger" disabled={lockActions} onClick={shell.on('rdDiscard')}><Icon name="x" size={14} /> Discard{g.length > 1 ? ' all' : ''}</button>
+            <button className="btn primary" disabled={lockActions} onClick={shell.on('approve')}><Icon name="check" size={14} /> {busy ? 'Editing…' : groupApproveLabel(shell, g)}</button></>}</div>
       </aside>
     </>
   );

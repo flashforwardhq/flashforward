@@ -11,3 +11,5 @@ export const ugcFiles = ugc.files;
 export const ugcPath = ugc.path;
 /** The list Flash reads when writing a UGC Reel: clips grouped by expression/setting, with descriptions. */
 export const ugcList = ugc.list;
+/** Full catalog of UGC clips with preview URLs and descriptions, for the dashboard picker. */
+export const ugcCatalog = ugc.catalog;

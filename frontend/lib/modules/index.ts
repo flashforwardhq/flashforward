@@ -55,6 +55,10 @@ export type Review = {
   html: string;
   /** Hide the dashboard's own Edit button. */
   noEdit?: boolean;
+  /** True while the item is actively being edited/redrawn by the module (pauses Approve / Discard). */
+  busy?: boolean;
+  /** Plain-language explanation shown while `busy` is true. */
+  busyLabel?: string;
   /** While editing (S.editing), the dashboard's Save calls this instead of saving the text itself. */
   save?: () => void;
 };

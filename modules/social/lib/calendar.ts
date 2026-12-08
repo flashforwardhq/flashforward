@@ -9,6 +9,7 @@ import { imageMaker, listPhotos } from '../../../src/media.ts';
 import { PURPOSE, GOALS, planOf, weekCounts, mixOf, weekPattern, ymd, dateOf, addDays, mondayOf, weekNo } from './plan.ts';
 import * as data from './data.ts';
 import { canVideo, listMusic } from './reel.ts';
+import { canIgAudio } from './audio.ts';
 import { listStyles, stylesStamp, MAKERS, WAITING, GROUPS } from './styles.ts';
 import { LESSONS } from './shared.ts';
 import { lessonsBody, lessonsParts } from './lessons.ts';
@@ -31,8 +32,8 @@ export async function socialState(bid: number) {
   if (!slots.some((s) => s.day > todayS) && b.settings.tools?.social !== false) {
     try { if (await data.ensureSlots(bid, p)) slots = await data.listSlots(bid, ymd(addDays(now, -45)), ymd(addDays(now, 95))); } catch (e: any) { console.error(`[social] planning the calendar: ${e.message}`); }
   }
-  const [items, ideas, notes, metrics, runs, docs] = await Promise.all([ store.listItems(bid), store.listIdeas(bid, 200),
-    data.listNotes(bid, 60), data.listMetrics(bid), liveRuns(bid), listDocs(bid, 'social', 80),
+  const [items, ideas, ideaStyles, notes, metrics, runs, docs, igAudio] = await Promise.all([ store.listItems(bid), store.listIdeas(bid, 200),
+    data.ideaStylesMap(bid), data.listNotes(bid, 60), data.listMetrics(bid), liveRuns(bid), listDocs(bid, 'social', 80), canIgAudio(bid),
   ]);
   const posts = items.filter((i) => i.tool === 'social' && i.kind === 'post');
   const byItem = new Map(posts.map((i) => [i.id, i]));
@@ -58,10 +59,11 @@ export async function socialState(bid: number) {
     id: i.id, status: i.status, title: i.title, images: i.images ?? [], permalink: i.permalink ?? '', style: i.style ?? '', styleName: i.styleName ?? '',
     purpose: i.purpose ?? '', ending: i.ending ?? '', format: i.format ?? '', text: i.text ?? '', video: i.video ?? '', seconds: i.seconds ?? null, when: i.when ?? '',
     run_at: i.run_at ?? null, done_at: i.done_at ?? null, error: i.error ?? '', missed: missedOf(i), check: i.check ?? null, slot: i.slot ?? null, igMedia: !!(i.ig as any)?.media,
+    audio: (i as any).audio ?? null,
   });
   const cal = slots.map((s) => ({
     ...s,
-    idea: s.idea_id && byIdea.get(s.idea_id) ? (({ id, title, angle, why, source, notes: n }) => ({ id, title, angle, why, source, notes: n }))(byIdea.get(s.idea_id)!) : null,
+    idea: s.idea_id && byIdea.get(s.idea_id) ? (({ id, title, angle, why, source, notes: n }) => ({ id, title, angle, why, source, notes: n, style: ideaStyles[id] ?? '' }))(byIdea.get(s.idea_id)!) : null,
     item: s.item_id && byItem.get(s.item_id) ? postView(byItem.get(s.item_id)!) : null,
     making: making.get(s.id) ?? null,
     held: held.get(making.get(s.id) ?? 0) ?? null,
@@ -100,7 +102,7 @@ export async function socialState(bid: number) {
   return {
     purposes: PURPOSE, goals: Object.fromEntries(Object.entries(GOALS).map(([k, g]) => [k, { name: g.name, d: g.d, mix: g.mix }])),
     plan: p, counts: weekCounts(p), mix: mixOf(p), pattern: weekPattern(p, weekNo(mondayOf(addDays(now, 7)))),
-    today: todayS, slots: cal, notes, styles, groups: GROUPS, live: runs.map((r) => ({ id: r.id, step: r.step, status: r.status, input: r.input ?? {} })),
+    today: todayS, slots: cal, notes, styles, groups: GROUPS, ideaStyles, igAudio, live: runs.map((r) => ({ id: r.id, step: r.step, status: r.status, input: r.input ?? {} })),
     posts: posts.filter((i) => ['posted', 'scheduled', 'failed', 'approved'].includes(i.status)).map((i) => ({ ...postView(i), metrics: m[i.id] ?? {} })),
     pictures: { photos: photos.length, list: photos.map((ph) => ({ file: ph.file, title: ph.title, src: ph.src, url: mediaUrl(bid, ph.file) })), maker: await imageMaker(bid) },
     lessons: readText(bid, LESSONS) || lessonsBody(lessonsParts(bid)),

@@ -17,6 +17,12 @@ import { clock, esc } from './util.ts';
 import { bringBack, confirmDo, dayFrom, readyDo, subjectOf } from './ready-chat.ts';
 // ---------------------------------------------------------------- actions
 export const current = () => S.ready.find((x: any) => x.id === S.sel) ?? S.ready[0];
+function reviewBusy(r: any, includeEditing = false) {
+  if (!r) return false;
+  if (includeEditing && S.editing) return true;
+  const t = tool(r.tool);
+  return !!(t && MODULES[r.tool]?.review?.(r, modCtx(t, 'review'))?.busy);
+}
 // Take an item out of the queue and keep the selection sensible.
 export function takeOut(id: string) {
   const i = S.ready.findIndex((x: any) => x.id === id);
@@ -152,17 +158,17 @@ export const ACT: Record<string, (arg: string, el: HTMLElement) => void> = {
 
   // Ready for you
   slide: (a) => { const r = current(); const n = (r.images ?? r.slides).length; S.slide = (S.slide + +a + n) % n; render(); },
-  approve: () => { const r = current(); if (simpleKind(r)) approveGroup(r); else approveItem(r.id); render(); },
+  approve: () => { const r = current(); if (!r || reviewBusy(r, true)) return; if (simpleKind(r)) approveGroup(r); else approveItem(r.id); render(); },
   rdShow: () => { S.drawer = true; render(); (document.querySelector('.rdr .icon-btn') as HTMLElement | null)?.focus(); },
   rdClose: () => { S.drawer = false; S.editing = false; render(); },
   rdOpen: (a) => { const g = groupOf(current()); const i = g.findIndex((x: any) => x.id === a); S.rdOpen[a] = !(S.rdOpen[a] ?? i === 0); render(); },
   rdTick: (a, el) => { S.leaveOut[a] = !(el as HTMLInputElement).checked; render(); },
-  rdEdit: (a) => { S.sel = a; S.editing = true; S.rdOpen[a] = true; render(); (document.getElementById('edit-text') as HTMLTextAreaElement | null)?.focus(); },
-  rdDiscard: () => { S.drawer = false; S.editing = false; S.fb = 'discard'; render(); (document.getElementById('fb-text') as HTMLTextAreaElement | null)?.focus(); },
-  approveId: (a) => { approveItem(a); render(); },
+  rdEdit: (a) => { const it = S.ready.find((x: any) => x.id === a) ?? current(); if (reviewBusy(it, false)) return; S.sel = a; S.editing = true; S.rdOpen[a] = true; render(); (document.getElementById('edit-text') as HTMLTextAreaElement | null)?.focus(); },
+  rdDiscard: () => { if (reviewBusy(current(), true)) return; S.drawer = false; S.editing = false; S.fb = 'discard'; render(); (document.getElementById('fb-text') as HTMLTextAreaElement | null)?.focus(); },
+  approveId: (a) => { const it = S.ready.find((x: any) => x.id === a); if (reviewBusy(it, false)) return; approveItem(a); render(); },
   approveAll: () => { const n = S.ready.length; [...S.ready].forEach((r: any) => approveItem(r.id, true)); toast(`Approved ${n}. You can undo any of them on <a href="#/ready">Ready for you</a>.`); push({ from: 'did', text: `Approved ${n} items` }); render(); },
-  discard: () => { discardItem(current().id); render(); },
-  fbOpen: (a) => { S.fb = a as any; S.editing = false; render(); (document.getElementById('fb-text') as HTMLTextAreaElement | null)?.focus(); },
+  discard: () => { if (reviewBusy(current(), true)) return; discardItem(current().id); render(); },
+  fbOpen: (a) => { if (a && reviewBusy(current(), true)) return; S.fb = a as any; S.editing = false; render(); (document.getElementById('fb-text') as HTMLTextAreaElement | null)?.focus(); },
   fuOpen: (a) => { S.fuOpen = Number(a) || 0; S.fuReply = 0; S.drawer = false; render(); },
   fuClose: () => { S.fuOpen = 0; S.fuReply = 0; render(); },
   // From a chat about an approval: the conversation goes to Flash as "Ask for edits" (a follow-up redrafts it).
@@ -227,7 +233,7 @@ export const ACT: Record<string, (arg: string, el: HTMLElement) => void> = {
   },
   unapprove: (a) => { unapproveItem(a); render(); },
   restore: (a) => { restoreItem(a); render(); },
-  edit: () => { S.editing = true; if (simpleKind(current())) { S.drawer = true; S.fb = ''; } render(); },
+  edit: () => { if (reviewBusy(current(), false)) return; S.editing = true; if (simpleKind(current())) { S.drawer = true; S.fb = ''; } render(); },
   cancelEdit: () => { S.editing = false; render(); },
   saveEdit: () => {
     const r = current();

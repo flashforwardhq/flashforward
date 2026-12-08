@@ -120,7 +120,13 @@ button { font: inherit; color: inherit; }
 .btn:hover { background: var(--surface-2); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 1px 0 var(--accent-press); }
 .btn.primary:hover { background: var(--accent-press); }
-.btn.primary:disabled { opacity: .45; cursor: not-allowed; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn:disabled:hover { background: var(--surface); }
+.btn.primary:disabled:hover { background: var(--accent); }
+.btn.ghost:disabled:hover { background: none; }
+.btn.edit-btn { border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong)); color: var(--accent); font-weight: 600; }
+.btn.edit-btn:hover { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); border-color: var(--accent); }
+.btn.edit-btn:disabled:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong)); }
 .btn.ghost { border-color: transparent; background: none; box-shadow: none; color: var(--text-2); }
 .btn.ghost:hover { background: var(--surface-3); }
 .btn.danger { color: var(--red-text); }
@@ -1240,7 +1246,8 @@ a.tl-b:hover { background: var(--surface-2); }
 /* "See exact changes →": a link under What changes, so the button row stays one line. */
 .r-link { display: inline-flex; align-items: center; gap: 5px; margin: 2px 0 6px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; font-weight: 560; cursor: pointer; align-self: flex-start; }
 .r-link:hover { text-decoration: underline; }
-.item .actions { flex-wrap: nowrap; }
+.item .actions { flex-wrap: wrap; }
+.rv-busy { display: flex; align-items: center; gap: 9px; padding: 9px 12px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); font-size: 13px; color: var(--text-2); margin-top: 6px; }
 @media (max-width: 760px) { .item .actions { flex-wrap: wrap; } }
 
 /* ---------------------------------------------------------------- Updates from Flash (follow-ups) */
