@@ -4,6 +4,10 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a style, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.2.1 (2026-12-09)
+
+- **Create post music search fix:** Fixed searching a second time inside the **Create a post** modal by reading the live `#soc-cr-mus-q` input value, supporting Enter-to-search, guarding concurrent/out-of-order requests with monotonic request IDs, stopping stale preview audio, showing mood chips, and displaying loading/error/empty-result states.
+
 ## 1.2.0 (2026-12-07)
 
 - **Instagram Audio API music for Reels:** `write_post` picks a mood-matched commercial-safe track via `/ig_audio` and mixes it straight into the MP4 with `ffmpeg` (`mixReelAudio` / `bakeReelAudio`, cached under `data/music-cache/`), **Ready for you** adds a **Change music…** picker (plus **Swap clip…** for clip Reels), and `publishReel` guarantees the track is mixed into the uploaded Reel video.

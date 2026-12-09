@@ -52,14 +52,14 @@ const ui = {
   stylePickItem: '',
   stylePickSel: '',
   styleModal: null as null | { id: string; images: string[]; loading: boolean; error: string },
-  musicModal: null as null | { itemId: string; query: string; tracks: any[]; loading: boolean; error: string; playingUrl: string; saving?: boolean },
+  musicModal: null as null | { itemId: string; query: string; tracks: any[]; loading: boolean; error: string; playingUrl: string; saving?: boolean; req?: number },
   clipModal: null as null | { itemId: string; maker: string; query: string; clips: any[]; loading: boolean; error: string; busyClip: string },
   createModal: null as null | {
     ideaMode: 'own' | 'list' | 'flash'; ideaId: number; ideaTitle: string; ideaAngle: string;
     topic: string; suggesting: boolean; suggestions: any[];
     purpose: string; ending: string; style: string; note: string;
     when: 'now' | 'custom' | 'plan'; day: string; at: string;
-    audio: any; audioQuery: string; audioTracks: any[]; audioLoading: boolean; playingUrl: string; busy: boolean;
+    audio: any; audioQuery: string; audioTracks: any[]; audioLoading: boolean; audioSearched: boolean; audioError: string; audioReq: number; playingUrl: string; busy: boolean;
   },
   docId: 0,
   lessonsEdit: null as string | null,
@@ -129,6 +129,17 @@ if (typeof document !== 'undefined') {
       ui.musicModal = null; ui.clipModal = null; ui.createModal = null;
       stopPreviewAudio();
       C?.h?.render();
+      return;
+    }
+    if (ev.key === 'Enter') {
+      const target = ev.target as HTMLInputElement | null;
+      if (target?.id === 'soc-cr-mus-q' && ui.createModal) {
+        ev.preventDefault();
+        runCreateAudioSearch(target.value);
+      } else if (target?.id === 'soc-mus-q' && ui.musicModal) {
+        ev.preventDefault();
+        runMusicModalSearch(target.value);
+      }
     }
   });
   // Keep a Reel's <video> and its attached IG Audio API <audio> track playing in sync.
@@ -1268,11 +1279,11 @@ function review(r: any, c: ViewCtx) {
   };
 }
 
+const AUDIO_MOOD_CHIPS = ['upbeat', 'chill', 'warm', 'energetic', 'festive', 'acoustic'];
 function musicModalHtml(r?: any) {
   const m = ui.musicModal;
   if (!m || (r && m.itemId !== r.id)) return '';
   const curId = r?.audio?.audio_id ?? '';
-  const moods = ['upbeat', 'chill', 'warm', 'energetic', 'festive', 'acoustic'];
   return `<div class="soc-modal-wrap">
     <div class="soc-modal-bg" data-act="socCloseModal"></div>
     <div class="soc-modal" role="dialog" aria-modal="true">
@@ -1282,7 +1293,7 @@ function musicModalHtml(r?: any) {
         <div class="row wrap"><input class="in grow" id="soc-mus-q" value="${e(m.query)}" placeholder="Search mood or keyword (e.g. upbeat, chill, acoustic)" data-input="socMusicQuery">
           <button class="btn sm primary" data-act="socMusicSearch" ${m.saving ? 'disabled' : ''}>${ic('search', 13)} Search</button>
           ${curId ? `<button class="btn sm ghost" data-act="socSetAudio" data-arg="-1" ${m.saving ? 'disabled' : ''}>Remove music</button>` : ''}</div>
-        <div class="row wrap">${moods.map((md) => `<button class="btn sm ${m.query.toLowerCase() === md ? 'primary' : 'ghost'}" data-act="socMusicMood" data-arg="${md}" ${m.saving ? 'disabled' : ''}>${md}</button>`).join('')}</div>
+        <div class="row wrap">${AUDIO_MOOD_CHIPS.map((md) => `<button class="btn sm ${m.query.toLowerCase() === md ? 'primary' : 'ghost'}" data-act="socMusicMood" data-arg="${md}" ${m.saving ? 'disabled' : ''}>${md}</button>`).join('')}</div>
         ${m.loading ? '<p class="muted sm-t"><i class="rn-spin"></i> Searching Instagram’s library…</p>' : ''}
         ${m.saving ? '<p class="muted sm-t"><i class="rn-spin"></i> Mixing track into your Reel…</p>' : ''}
         ${m.error ? `<p class="err-t">${ic('alert', 13)} ${e(m.error)}</p>` : ''}
@@ -1383,19 +1394,22 @@ function createModalHtml() {
 
         ${showMusic ? `<div class="brief-sec">
           <h4>3. Music (for Reels)</h4>
-          <div class="row wrap"><input class="in grow" value="${e(m.audioQuery)}" placeholder="Search mood (upbeat, chill, warm…)" data-input="socCreateInput" data-arg="audioQuery">
-            <button class="btn sm" data-act="socCreateAudioSearch" ${m.audioLoading ? 'disabled' : ''}>${m.audioLoading ? '<i class="rn-spin"></i>' : ic('search', 13)} Find tracks</button>
-            ${m.audio ? `<button class="btn sm ghost" data-act="socCreateAudioPick" data-arg="-1">Reset to Auto</button>` : ''}</div>
+          <div class="row wrap"><input class="in grow" id="soc-cr-mus-q" value="${e(m.audioQuery)}" placeholder="Search mood (upbeat, chill, warm…)" data-input="socCreateInput" data-arg="audioQuery">
+            <button type="button" class="btn sm" data-act="socCreateAudioSearch" ${m.audioLoading ? 'disabled' : ''}>${m.audioLoading ? '<i class="rn-spin"></i>' : ic('search', 13)} Find tracks</button>
+            ${m.audio ? `<button type="button" class="btn sm ghost" data-act="socCreateAudioPick" data-arg="-1">Reset to Auto</button>` : ''}</div>
+          <div class="row wrap">${AUDIO_MOOD_CHIPS.map((md) => `<button type="button" class="btn sm ${m.audioQuery.trim().toLowerCase() === md ? 'primary' : 'ghost'}" data-act="socCreateAudioMood" data-arg="${md}" ${m.audioLoading ? 'disabled' : ''}>${md}</button>`).join('')}</div>
           ${m.audio ? `<p class="sm-t">Selected: <b>♪ ${e(m.audio.title)}</b>${m.audio.display_artist ? ` · ${e(m.audio.display_artist)}` : ''}</p>` : '<p class="muted sm-t">Auto: Flash picks a mood-matched Instagram track when making a Reel.</p>'}
+          ${m.audioLoading ? '<p class="muted sm-t"><i class="rn-spin"></i> Searching Instagram’s library…</p>' : ''}
+          ${m.audioError ? `<p class="err-t">${ic('alert', 13)} ${e(m.audioError)}</p>` : ''}
           ${m.audioTracks.length ? `<div class="mus-pick-list">${m.audioTracks.slice(0, 5).map((tr: any, idx: number) => {
             const sel = m.audio?.audio_id === tr.audio_id;
             const playing = m.playingUrl === tr.download_url;
             return `<div class="mus-pick-row${sel ? ' on' : ''}">
-              <button class="icon-btn" data-act="socCreateAudioPlay" data-arg="${idx}">${ic(playing ? 'pause' : 'play', 12)}</button>
+              <button type="button" class="icon-btn" data-act="socCreateAudioPlay" data-arg="${idx}">${ic(playing ? 'pause' : 'play', 12)}</button>
               <div class="grow"><b>${e(tr.title)}</b><span class="muted sm-t">${e(tr.display_artist || 'Instrumental')} · ${fmtDur(tr.duration_in_ms || 0)}</span></div>
-              ${sel ? '<span class="chip c-green">Selected</span>' : `<button class="btn sm ghost" data-act="socCreateAudioPick" data-arg="${idx}">Use</button>`}
+              ${sel ? '<span class="chip c-green">Selected</span>' : `<button type="button" class="btn sm ghost" data-act="socCreateAudioPick" data-arg="${idx}">Use</button>`}
             </div>`;
-          }).join('')}</div>` : ''}
+          }).join('')}</div>` : (m.audioSearched && !m.audioLoading && !m.audioError ? '<p class="muted sm-t">No tracks found. Try another mood word.</p>' : '')}
         </div>` : ''}
 
         <div class="brief-sec">
@@ -1467,15 +1481,44 @@ function renderNow() {
   }
 }
 function runMusicModalSearch(query: string) {
-  if (!ui.musicModal) return;
-  const id = ui.musicModal.itemId;
-  ui.musicModal.query = query; ui.musicModal.loading = true; ui.musicModal.error = ''; renderNow();
+  const m = ui.musicModal; if (!m) return;
+  const id = m.itemId;
+  const req = (m.req = (m.req ?? 0) + 1);
+  stopPreviewAudio();
+  m.playingUrl = ''; m.query = query; m.loading = true; m.error = ''; renderNow();
   void C.h.call(T, 'searchMusic', { query }).then((res) => {
-    if (ui.musicModal?.itemId !== id) return;
+    if (ui.musicModal?.itemId !== id || ui.musicModal?.req !== req) return;
     ui.musicModal.loading = false; ui.musicModal.tracks = res?.tracks ?? [];
     if (res?.connected === false) ui.musicModal.error = 'Connect Instagram posting with Unified login to browse Instagram’s library.';
     renderNow();
-  }).catch((er: any) => { if (ui.musicModal?.itemId === id) { ui.musicModal.loading = false; ui.musicModal.error = er.message; renderNow(); } });
+  }).catch((er: any) => {
+    if (ui.musicModal?.itemId === id && ui.musicModal?.req === req) {
+      ui.musicModal.loading = false; ui.musicModal.error = er?.message || 'Couldn’t search music.'; renderNow();
+    }
+  });
+}
+function runCreateAudioSearch(query?: string) {
+  const m = ui.createModal; if (!m) return;
+  const domVal = typeof document !== 'undefined' ? (document.getElementById('soc-cr-mus-q') as HTMLInputElement | null)?.value : undefined;
+  const q = query !== undefined ? query : (domVal ?? m.audioQuery);
+  const req = (m.audioReq = (m.audioReq ?? 0) + 1);
+  stopPreviewAudio();
+  m.playingUrl = ''; m.audioQuery = q; m.audioLoading = true; m.audioError = ''; renderNow();
+  void C.h.call(T, 'searchMusic', { query: q }).then((res) => {
+    if (!ui.createModal || ui.createModal.audioReq !== req) return;
+    ui.createModal.audioLoading = false;
+    ui.createModal.audioSearched = true;
+    ui.createModal.audioTracks = res?.tracks ?? [];
+    if (res?.connected === false) ui.createModal.audioError = 'Connect Instagram posting with Unified login to browse Instagram’s library.';
+    renderNow();
+  }).catch((er: any) => {
+    if (ui.createModal && ui.createModal.audioReq === req) {
+      ui.createModal.audioLoading = false;
+      ui.createModal.audioSearched = true;
+      ui.createModal.audioError = er?.message || 'Couldn’t search music.';
+      renderNow();
+    }
+  });
 }
 
 register(T, {
@@ -1659,11 +1702,12 @@ register(T, {
     socCloseModal: () => { ui.stylePickItem = ''; ui.stylePickSel = ''; ui.styleModal = null; ui.musicModal = null; ui.clipModal = null; ui.createModal = null; stopPreviewAudio(); renderNow(); },
     socOpenCreate: () => {
       const p = C.data?.plan ?? {};
+      stopPreviewAudio();
       ui.createModal = {
         ideaMode: 'own', ideaId: 0, ideaTitle: '', ideaAngle: '', topic: '', suggesting: false, suggestions: [],
         purpose: Object.keys(C.data?.purposes ?? {})[0] ?? 'show', ending: '', style: '', note: '',
         when: 'now', day: C.data?.today ?? '', at: p.times?.[0] ?? '19:30',
-        audio: null, audioQuery: 'upbeat', audioTracks: [], audioLoading: false, playingUrl: '', busy: false,
+        audio: null, audioQuery: 'upbeat', audioTracks: [], audioLoading: false, audioSearched: false, audioError: '', audioReq: 0, playingUrl: '', busy: false,
       };
       renderNow();
     },
@@ -1704,14 +1748,8 @@ register(T, {
       if (['purpose', 'style'].includes(a)) renderNow();
     },
     socCreateWhen: (a) => { if (ui.createModal) { ui.createModal.when = a as any; renderNow(); } },
-    socCreateAudioSearch: () => {
-      const m = ui.createModal; if (!m) return;
-      m.audioLoading = true; renderNow();
-      void C.h.call(T, 'searchMusic', { query: m.audioQuery }).then((res) => {
-        if (!ui.createModal) return;
-        ui.createModal.audioLoading = false; ui.createModal.audioTracks = res?.tracks ?? []; renderNow();
-      }).catch((er: any) => { if (ui.createModal) { ui.createModal.audioLoading = false; C.h.toast(e(er.message), 'alert'); renderNow(); } });
-    },
+    socCreateAudioSearch: () => runCreateAudioSearch(),
+    socCreateAudioMood: (a) => runCreateAudioSearch(a),
     socCreateAudioPlay: (a) => {
       const m = ui.createModal; const tr = m?.audioTracks[Number(a)];
       if (!m || !tr?.download_url) return;
@@ -1760,7 +1798,11 @@ register(T, {
     },
     socMusicQuery: (_a, el) => { if (ui.musicModal) ui.musicModal.query = (el as HTMLInputElement).value; },
     socMusicMood: (a) => runMusicModalSearch(a),
-    socMusicSearch: () => { if (ui.musicModal) runMusicModalSearch(ui.musicModal.query); },
+    socMusicSearch: () => {
+      if (!ui.musicModal) return;
+      const domVal = typeof document !== 'undefined' ? (document.getElementById('soc-mus-q') as HTMLInputElement | null)?.value : undefined;
+      runMusicModalSearch(domVal ?? ui.musicModal.query);
+    },
     socMusicPlay: (a) => {
       const m = ui.musicModal; const tr = m?.tracks[Number(a)];
       if (!m || !tr?.download_url) return;
