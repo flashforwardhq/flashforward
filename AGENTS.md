@@ -198,6 +198,7 @@ src/browser.ts     fullBrowser(): the full browser for a step (whatever the owne
 src/doctor.ts      the safety net: every check of this Mac (`runDoctor`), the support report (`supportReport`, secrets
                    removed), errors kept for the next release (`noteProblem`, the `problems` table); "Ask Flash about this"
 src/chrome-doctor.ts  why a Chrome run failed, in plain words with what to do (`explainChrome`, `chromeMessage`); the
+                   Chrome chain, link by link with the next fix (`chromeChain`, `chainState`, 1.10.0); the
                    one Chrome check every Check Chrome button runs is `checkChromeNow` in src/agent-setup.ts
 src/profile.ts     the business profile interview (one turn at a time, structured answers)
 src/first-run.ts   firstRun(): a step that must finish once, tried each morning, then a Flash task

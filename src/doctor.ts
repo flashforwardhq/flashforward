@@ -18,7 +18,7 @@ import { q } from './db.ts';
 import { config } from './config.ts';
 import { APP_VERSION, MODULES } from './version.ts';
 import { AGENTS, savedAgent, versionOf, defaultAgent } from './agents.ts';
-import { chromePath, agentChrome } from './chrome.ts';
+import { chromePath, agentChrome, chromeProfile } from './chrome.ts';
 import { claudeExtension, claudeLinked } from './chrome-doctor.ts';
 
 // ---------------------------------------------------------------- the server's last warnings
@@ -120,6 +120,15 @@ export async function runDoctor(bid?: number | null): Promise<Check[]> {
   } else {
     const up = await agentChrome.alive();
     add({ id: 'agent_chrome', label: 'FlashForward’s Chrome window', status: up ? 'ok' : 'info', note: up ? 'open' : 'closed (it opens when Flash needs it)' });
+  }
+  // FlashForward's Chrome ports (app 1.10.0): a Chrome there that isn't FlashForward's (a hidden one a script left, another
+  // FlashForward copy's) means pages open where nobody sees them. The agent's Chrome, and SEO & AEO's debug Chrome.
+  const ports: [string, ReturnType<typeof chromeProfile>][] = [['FlashForward’s Chrome port', agentChrome],
+    ['Debug Chrome port', chromeProfile(Number(process.env.FF_DEBUG_CHROME_PORT || 9333), 'debug-chrome')]];
+  for (const [label, p] of ports) {
+    const why = await p.stranger();
+    add(why ? { id: `port_${new URL(p.base).port}`, label, status: 'fail', note: 'used by a Chrome that isn’t FlashForward’s', fix: why }
+      : { id: `port_${new URL(p.base).port}`, label, status: 'ok', note: `${new URL(p.base).port}, free or FlashForward’s` });
   }
   if (agent) add(agent.browser === 'connected' ? { id: 'browser', label: 'Chrome check', status: 'ok', note: 'passed' }
     : { id: 'browser', label: 'Chrome check', status: 'warn', note: agent.browser === 'skipped' ? 'put off (Set up later)' : 'not done yet', fix: 'Press Check Chrome in Settings → Agent and Chrome.' });

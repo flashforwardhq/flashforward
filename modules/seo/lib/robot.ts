@@ -43,13 +43,19 @@ export async function raiseRobot(bid: number, site: RobotSite, run?: number | nu
   if (!have || have.status === 'done') await store.setTask(bid, id, 'open');
 }
 
-/** "Open the window": the site's page in debug Chrome, in front, left open for the owner to solve the check. */
+const shown = new Map<RobotSite, string>(); // the tab "Open the window" opened last, per site (1.8.0)
+
+/** "Open the window": the site's page in debug Chrome, in front, left open for the owner to solve the check. Pressed
+ *  again, it replaces the tab it opened last time instead of adding another (only its own tab: never a job's). */
 export async function openRobot(bid: number, site: RobotSite) {
   const s = ROBOT_SITES[site];
   if (!s) throw new Error('Unknown site.');
   if (!(await dbg.alive())) await dbg.launch();
   const tab = await dbg.openTab(s.url, { front: true });
   tab.client.close(); // the tab stays open for the owner; only our connection to it closes
+  const before = shown.get(site);
+  shown.set(site, tab.id);
+  if (before && before !== tab.id) await dbg.closeTab(before);
   void bid;
   return { ok: true };
 }

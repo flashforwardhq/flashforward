@@ -4,6 +4,14 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a check, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.8.0 (2026-12-10)
+
+Needs app 1.10.0. "Get your computer ready" → **Flash can use the connected Chrome** shows the app's Chrome chain:
+each link of what Flash needs in Chrome, the first broken one open with what to do and a button where FlashForward can
+do it (Download Chrome, Open Chrome, Open Claude in Chrome's page, the command to copy), then this step's own check.
+A robot check's **Open the window**, pressed again, replaces the tab it opened last time instead of adding another.
+Also fixes 1.7.2 saying it works on app 1.8.0: it uses `chromeFailed`, added in app 1.9.0.
+
 ## 1.7.2 (2026-12-10)
 
 An error on a setup step (Check Chrome, debug Chrome, Search Console, Keyword Planner…) has **Ask Flash about this**

@@ -4,6 +4,38 @@ The app's own changes: the loop, approvals, connectors, the database and the das
 own changelog in its folder (`modules/<id>/CHANGELOG.md`). How versions work: [AGENTS.md → Versions](AGENTS.md#versions)
 and [RELEASING.md](RELEASING.md).
 
+## 1.10.0 (2026-12-10)
+
+**Onboarding, phase 3: the Chrome chain, and Edge told at the start** (owner's calls, 2026-12-10; Mac only):
+- **The Chrome chain.** What Flash needs to work in Chrome, one link at a time: Google Chrome is on this Mac; Claude
+  Code can use Chrome (an old one can't: `claude update`); Claude in Chrome is installed (named by the profile names you
+  gave them in Chrome, e.g. "Work"; with several, keep one open); Claude Code is linked to Chrome (`claude --chrome`);
+  Chrome is open; and the live check (Flash opens a page, types and clicks). The first broken link is open with what to
+  do, and a button where FlashForward can do it: **Download Chrome**, **Open Chrome**, **Open Claude in Chrome's page
+  in Chrome**, or the command to copy. The links after it wait (fixing it may change them). Every link but the last is
+  plain code, free and instant. On the first screen, in Settings → Agent and Chrome, and on SEO & AEO's "Get your
+  computer ready". Codex and Antigravity: Chrome, then the live check (Flash uses a Chrome window of its own).
+- **Edge.** Opened in Microsoft Edge, FlashForward says first that it works in Google Chrome: with no Chrome on this
+  Mac, **Download Chrome** then **Check again**; with Chrome, **Open FlashForward in Chrome** (the same page, nothing
+  lost). It doesn't go further in Edge.
+- The buttons only ever open fixed pages (Chrome, claude.com/chrome, FlashForward's own address), never an address
+  the page sends (`chromeAction` in `src/agent-setup.ts`; `chromeChain`, `chainState` in `src/chrome-doctor.ts`).
+- **Only FlashForward's own Chrome.** FlashForward took any Chrome answering on its port (9333 for debug Chrome, 9334
+  for its Chrome window) as its own. A hidden Chrome a script left running there ("headless", no window) got every
+  page FlashForward opened, so "Open Google so I can solve it" showed nothing, and Google took it for a robot. Now a
+  Chrome on the port is used only if it's FlashForward's (not headless, started with this copy's profile folder); a
+  stranger is never used, and it says plainly what it is and how to free the port (`kill <pid>` for a leftover;
+  `FF_DEBUG_CHROME_PORT` / `FF_AGENT_CHROME_PORT` in `.env` when another FlashForward copy holds it). `ff doctor` and
+  Settings → Help check both ports (`strangerChrome` in `src/chrome.ts`).
+- **In front, even minimised.** A page FlashForward opens for you to act on ("Open the window" for a robot check, a
+  Google sign-in) now comes to the front even when that Chrome's window was minimised: it's restored first. Checked on
+  this Mac from the dashboard in Chrome: debug Chrome starting, running behind, and minimised all came to the front.
+- **Never in front by itself.** FlashForward's Chromes start with no window (`--no-startup-window`): started with one,
+  Chrome jumped in front of what the owner was doing (even with `open -g`), once each time it started. Jobs open their
+  own window behind; only a page the owner must act on comes forward. Checked: starting debug Chrome and a job reading a
+  page left the app in front where it was.
+- Checked: the chain's every broken link, Edge detection, the fixed pages, and a stranger Chrome on the port (`test/chrome-doctor.test.ts`).
+
 ## 1.9.0 (2026-12-10)
 
 **Onboarding, phase 2: the safety net.** When an error nobody recognises reaches you, you're never stuck (owner's call,

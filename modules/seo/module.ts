@@ -39,6 +39,7 @@ import { relay } from '../../src/flash.ts';
 import { AGENTS, defaultAgent, savedAgent } from '../../src/agents.ts';
 import { agentChrome } from '../../src/chrome.ts';
 import { checkChromeNow, chromeFailed, withDownloadChallenge } from '../../src/agent-setup.ts';
+import { chainState, chromeChain } from '../../src/chrome-doctor.ts';
 import type { ThinkOptions, ThinkResult } from '../../src/brain.ts';
 import { startNow } from '../../src/heartbeat.ts';
 import * as store from '../../src/store.ts';
@@ -411,7 +412,7 @@ const everDone = async (bid: number, step: string) =>
 export const seo: Tool = {
   id: 'seo', name: 'SEO & AEO',
   // This module's version: bump it with every change here (AGENTS.md → Versions). Changes: CHANGELOG.md in this folder.
-  version: '1.7.2', requires: '1.8.0',
+  version: '1.8.0', requires: '1.10.0',
   steps: {
     google_download: {
       label: 'Checking Chrome downloads', manual: true, thinks: true, timeoutMs: 3 * 60_000,
@@ -1062,6 +1063,8 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
       firstPass: await passState(bid, site),
       stage: await S.stageOf(bid, site),
       computer: { extension: claudeExtension(), chrome: !!dbg.chromePath(), agent: agentId,
+        // The app's Chrome chain (app 1.10.0): what's missing for Flash to work in Chrome, and the next thing to fix.
+        chain: chromeChain(agentId, await chainState(agent?.browser === 'connected')),
         chromeProfile: agentId === 'claude' ? null : agentChrome.profileLabel(),
         download: site.checks.google_download?.revision === (agent?.revision ?? agentId) ? site.checks.google_download : null },
       pages: { count: pages.length, mapped: pages.filter((p: any) => p.file).length, list: pages.slice(0, 300).map((p: any) => ({ ...p, indexing: pageStatuses[idx.indexUrl(p.url) ?? ''] ?? null, change: changed[p.path.replace(/\/+$/, '') || '/'] ?? null, health: perPage[p.path] ?? (last ? { fail: 0, warn: 0 } : null), issues: results.filter((r: any) => r.page === p.path && r.status !== 'pass').map((r: any) => ({ check: r.check, label: CHECKS[r.check]?.label ?? r.check, status: r.status, detail: r.detail })) })) },

@@ -4,7 +4,10 @@ import { think } from './brain.ts';
 import { agentChrome } from './chrome.ts';
 import { config } from './config.ts';
 import { q } from './db.ts';
-import { chromeMessage, explainChrome, type ChromeOutcome } from './chrome-doctor.ts';
+import { chainState, chromeChain, chromeMessage, explainChrome, type ChromeOutcome } from './chrome-doctor.ts';
+import { chromePath } from './chrome.ts';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { noteProblem } from './doctor.ts';
 
 const browserChecks = new Map<string, string>();
@@ -23,7 +26,24 @@ export async function withDownloadChallenge<T>(check: (probe: { url: string; id:
 }
 
 export async function agentSetupState() {
-  return { agent: await savedAgent(), choices: agentChoices(), chromeProfile: agentChrome.profileLabel() };
+  const agent = await savedAgent();
+  // The Chrome chain (app 1.10.0): what Flash needs to work in Chrome, link by link, and the first one to fix.
+  const chain = agent ? chromeChain(agent.id, await chainState(agent.browser === 'connected')) : null;
+  return { agent, choices: agentChoices(), chromeProfile: agentChrome.profileLabel(), chrome: !!chromePath(), chain };
+}
+
+/**
+ * What the chain's buttons do for the owner (app 1.10.0, Mac): open Google Chrome, open Claude in Chrome's page in
+ * Chrome, or open FlashForward itself in Chrome (from Edge). Only these fixed pages: never an address the page sent.
+ */
+export async function chromeAction(action: string) {
+  if (!chromePath()) throw new Error('Google Chrome isn’t on this Mac. Download it from google.com/chrome, open it once, then try again.');
+  const url = action === 'open_extension' ? 'https://claude.com/chrome'
+    : action === 'open_in_chrome' ? `http://localhost:${config.port}/`
+    : action === 'open_chrome' ? '' : null;
+  if (url === null) throw new Error('Unknown action.');
+  await promisify(execFile)('open', ['-a', 'Google Chrome', ...(url ? [url] : [])], { timeout: 10_000 });
+  return { ok: true };
 }
 
 export async function connectAgent(id: unknown, signal: AbortSignal, rawModel?: unknown) {

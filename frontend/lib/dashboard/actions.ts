@@ -142,6 +142,10 @@ export const ACT: Record<string, (arg: string, el: HTMLElement) => void> = {
   // arg: JSON {place, message} (module pages build it with h.problem)
   askError: (a) => { let p: any; try { p = JSON.parse(a); } catch { p = { message: a }; } void askAboutError(String(p?.place ?? ''), String(p?.message ?? '')); },
   copyReport: () => { void copyReport(); },
+  // The Chrome chain on a module's card (app 1.10.0): open Chrome or Claude in Chrome's page, copy a command, look again.
+  chromeOpen: (a) => { if (a !== 'open_chrome' && a !== 'open_extension') return; void api.chromeAction(a).then(() => setTimeout(() => void refresh(), 1500)).catch((e) => toast(esc(e.message), 'alert')); },
+  chromeReload: () => { void refresh().then(() => toast('Looked again.', 'check')); },
+  copyText: (a) => { void navigator.clipboard?.writeText(a).then(() => toast('Copied.', 'copy')).catch(() => {}); },
   // Ready for you, from a chat (ready-chat.ts): Yes / No on what Flash proposed (a typed yes / no does the same).
   proposalConfirm: (a) => { void confirmProposal(Number(a)); },
   proposalDecline: (a) => { void declineProposal(Number(a)); },

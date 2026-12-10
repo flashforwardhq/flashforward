@@ -1,6 +1,6 @@
 // Local Chrome profiles controlled through the DevTools protocol.
-import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
+import { execFile, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { config, ROOT } from './config.ts';
@@ -14,6 +14,30 @@ export const chromePath = () => process.env.FF_CHROME || [
 ].find((p) => existsSync(p)) || '';
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+const sh = (cmd: string, args: string[]) => new Promise<string>((ok) => execFile(cmd, args, { timeout: 5000 }, (e, out) => ok(e ? '' : String(out))));
+const real = (p: string) => { try { return realpathSync(p); } catch { return p; } };
+
+/**
+ * Whose Chrome answers on this port (app 1.10.0)? FlashForward only ever uses its own: one it started, with its own
+ * profile folder, with windows. Anything else on the port (a hidden "headless" Chrome a script left running, another
+ * FlashForward copy's Chrome) is a stranger: pages opened there are never seen, and Google takes it for a robot.
+ * Returns '' when it's ours (or nothing answers, or it can't tell), else what it is, in plain words, with how to fix it.
+ * Exported for tests; `userAgent` and `commandLine` are what Chrome and macOS say about it.
+ */
+export function strangerChrome(port: number, profile: string, userAgent: string, commandLine: string, pid?: string) {
+  const close = pid ? ` Quit it, then try again: in Terminal, run kill ${pid} (it only closes that Chrome; your own Chrome and FlashForward's data aren't touched).` : ' Quit it (or restart this Mac), then try again.';
+  if (/HeadlessChrome/.test(userAgent)) return `Port ${port} is taken by a hidden Chrome with no window (“headless”) that another program started, not FlashForward. Pages opened there are never shown, so you’d never see them.${close}`;
+  let dir = commandLine.match(/--user-data-dir=(.+?)(?= --|$)/)?.[1]?.trim();
+  // A folder may have spaces and the last flag may be followed by a page ("… .prof about:blank"): drop trailing words
+  // until it's a folder that exists.
+  for (let d = dir; d && !existsSync(d) && d.includes(' ');) { d = d.slice(0, d.lastIndexOf(' ')); if (existsSync(d)) dir = d; }
+  if (!dir || real(dir) === real(profile) || dir === profile) return '';
+  const other = dir.match(/^(.*)\/data\/[^/]+$/)?.[1];
+  return other && existsSync(join(other, 'package.json'))
+    ? `Port ${port} is taken by the Chrome of another FlashForward copy (in ${other}), so this one can’t open its own. Quit that copy’s Chrome, or give this copy its own port in its .env file (${profile.endsWith('agent-chrome') ? `FF_AGENT_CHROME_PORT=${port + 100}` : `FF_DEBUG_CHROME_PORT=${port + 100}`}), then restart it.`
+    : `Port ${port} is taken by a Chrome another program started (its profile is ${dir}), not FlashForward’s.${close}`;
+}
 
 /** Talk to one tab over the DevTools protocol. */
 export async function cdp(wsUrl: string, onEvent?: (event: { method: string; params: any }) => void) {
@@ -91,11 +115,29 @@ export function chromeProfile(port: number, directory: string, downloadDir?: str
     }
   }
 
-  /** Chrome's version line if debug Chrome is running, else ''. */
+  let owned: { ws: string; why: string } | undefined;
+  /** '' if the Chrome on this port is FlashForward's own (or none answers), else why it isn't (app 1.10.0). Asked once
+   *  per Chrome that answers (its DevTools address changes when it restarts). */
+  async function stranger(v?: any): Promise<string> {
+    v ??= await fetch(`${BASE}/json/version`, { signal: AbortSignal.timeout(1500) }).then((r) => r.ok ? r.json() : null).catch(() => null);
+    if (!v?.webSocketDebuggerUrl) return '';
+    if (owned && owned.ws === v.webSocketDebuggerUrl) return owned.why;
+    let pid = '', cmd = '';
+    if (process.platform !== 'win32') {
+      pid = (await sh('lsof', ['-t', '-nP', `-iTCP:${port}`, '-sTCP:LISTEN'])).trim().split('\n')[0] ?? '';
+      if (/^\d+$/.test(pid)) cmd = (await sh('ps', ['-ww', '-o', 'command=', '-p', pid])).trim(); else pid = '';
+    }
+    owned = { ws: v.webSocketDebuggerUrl, why: strangerChrome(port, profile, String(v['User-Agent'] ?? ''), cmd, pid) };
+    return owned.why;
+  }
+
+  /** Chrome's version line if FlashForward's own Chrome is running on this port, else '' (a stranger there too). */
   async function alive(): Promise<string> {
     try {
       const r = await fetch(`${BASE}/json/version`, { signal: AbortSignal.timeout(1500) });
-      return r.ok ? String((await r.json() as any).Browser ?? 'Chrome') : '';
+      if (!r.ok) return '';
+      const v = await r.json() as any;
+      return (await stranger(v)) ? '' : String(v.Browser ?? 'Chrome');
     } catch { return ''; }
   }
 
@@ -150,16 +192,22 @@ export function chromeProfile(port: number, directory: string, downloadDir?: str
   async function start(): Promise<string> {
     const v = await alive();
     if (v) return v;
+    // Something else holds the port: starting ours would fail to open it. Say what, and how to free it.
+    const other = await stranger();
+    if (other) throw new Error(other);
     const bin = chromePath();
     if (!bin) throw new Error('Google Chrome isn’t installed. Install it from google.com/chrome, then try again.');
     mkdirSync(profile, { recursive: true });
-    // On macOS, start it with `open -g` so it opens behind what you're using instead of jumping in front.
+    // On macOS, start it with `open -g` (and no window, below) so it never jumps in front of what you're using.
     const app = process.platform === 'darwin' ? bin.match(/^(.*?\.app)\/Contents\/MacOS\//)?.[1] : undefined;
     const args = [`--remote-debugging-port=${port}`, '--remote-debugging-address=127.0.0.1', `--user-data-dir=${profile}`,
       ...(profileName ? [`--window-name=${profileLabel().name}`] : []),
       '--no-first-run', '--no-default-browser-check', '--window-size=1280,900',
       // Jobs work in background tabs: keep those running at full speed, not slowed down like a tab you aren't looking at.
-      '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', 'about:blank'];
+      '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
+      // No window at start (app 1.10.0): a Chrome that opens with a window comes in front of what the owner is doing,
+      // even started with `open -g`. Jobs open their own window behind; a page the owner must act on comes forward.
+      '--no-startup-window'];
     const child = app ? spawn('open', ['-g', '-n', '-a', app, '--args', ...args], { detached: true, stdio: 'ignore' })
       : spawn(bin, args, { detached: true, stdio: 'ignore' });
     let launchError: Error | undefined;
@@ -197,12 +245,23 @@ export function chromeProfile(port: number, directory: string, downloadDir?: str
   async function openTab(url = 'about:blank', { front = false } = {}) {
     const version = await fetch(`${BASE}/json/version`, { signal: AbortSignal.timeout(5000) }).then((r) => r.json()).catch(() => null) as { webSocketDebuggerUrl?: string } | null;
     if (!version?.webSocketDebuggerUrl) throw new Error('Chrome couldn’t open a tab (it isn’t answering).');
+    const other = await stranger(version); // never a tab in a Chrome that isn't FlashForward's (app 1.10.0)
+    if (other) throw new Error(other);
     const browser = await cdp(version.webSocketDebuggerUrl);
     let id: string;
     try {
       const make = (newWindow: boolean) => browser.send('Target.createTarget', { url, background: !front, newWindow });
       // In front: the existing window, or a new one when Chrome (on macOS, running with no window) has none.
       id = (await (front ? make(false).catch((e: Error) => { if (/no browser is open/i.test(e.message)) return make(true); throw e; }) : make(true))).result.targetId;
+      // A minimised window is restored first (app 1.10.0): brought forward while minimised, macOS restores it but leaves
+      // it behind the app the owner is in. Restored first, it comes to the front like any other window.
+      if (front) {
+        const win = (await browser.send('Browser.getWindowForTarget', { targetId: id }).catch(() => null))?.result;
+        if (win?.bounds?.windowState === 'minimized') {
+          await browser.send('Browser.setWindowBounds', { windowId: win.windowId, bounds: { windowState: 'normal' } }).catch(() => {});
+          await sleep(400);
+        }
+      }
     } finally { browser.close(); }
     const tab = { id, webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/page/${id}` };
     try {
@@ -270,7 +329,7 @@ export function chromeProfile(port: number, directory: string, downloadDir?: str
     }
   }
 
-  return { base: BASE, alive, launch, openTab, closeTab, closeOpenedBy, readPage, profileLabel, show, listTabs };
+  return { base: BASE, alive, stranger, launch, openTab, closeTab, closeOpenedBy, readPage, profileLabel, show, listTabs };
 }
 
 export const agentDownloads = join(ROOT, 'data', 'agent-downloads');

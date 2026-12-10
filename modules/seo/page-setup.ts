@@ -121,11 +121,33 @@ function plannerSetup(t: any, d: any, busy: boolean) {
     + (pending && !busy ? `<details><summary>Use an open Planner link</summary><form class="cn-f" data-form="mod:seoPlannerCheck" data-arg="${esc(t.id)}"><input class="in" name="url" type="url" required aria-label="Keyword Planner link" placeholder="Paste the Keyword Planner URL"><button class="btn sm" type="submit">Check link</button></form></details>` : '');
 }
 
+/** The Chrome chain on this card: the same links as Settings → Agent and Chrome (app 1.10.0, src/chrome-doctor.ts). Its
+ *  last link here is this step's own check (Flash opens google.com and reads it), which also passes the app's check. */
+function chainHTML(chain: any[], t: any, busy: boolean, d: any) {
+  const first = chain.findIndex((l) => !l.ok);
+  const mine = d?.site?.checks?.claude_chrome?.ok;
+  const cmd = (text: string) => `<span class="chain-cmd"><code>${esc(text)}</code><button class="btn sm ghost" data-act="copyText" data-arg="${esc(text)}">${icon('copy', 12)} Copy</button></span>`;
+  const fix = (l: any) => {
+    const act = l.action === 'download_chrome' ? `<a class="btn sm primary" href="https://www.google.com/chrome/" target="_blank" rel="noopener noreferrer">Download Chrome</a>`
+      : l.action === 'open_chrome' ? btn('chromeOpen', 'open_chrome', 'Open Chrome')
+      : l.action === 'open_extension' ? btn('chromeOpen', 'open_extension', 'Open Claude in Chrome’s page in Chrome')
+      : l.action === 'copy_link_command' ? cmd('claude --chrome')
+      : l.action === 'update_claude' ? cmd('claude update') : '';
+    const go = l.action === 'check' ? btn('seoRunStep', `${t.id}|claude_chrome`, busy ? 'Checking…' : 'Check Chrome', true, busy) : btn('chromeReload', '', 'Check again', false, busy);
+    return `<div class="chain-fix"><p class="sm-t">${esc(l.say)} ${esc(l.fix)}</p><div class="row">${act} ${go}</div></div>`;
+  };
+  const items = chain.map((l, i) => `<li class="${l.ok ? 'chain-ok' : l.ok === false ? 'chain-broken' : 'chain-wait'}"><span class="chain-mark" aria-hidden="true">${l.ok ? icon('check', 12) : l.ok === false ? '!' : i + 1}</span><div><b>${esc(l.label)}</b>${l.ok && l.fix ? `<div class="muted sm-t">${esc(l.fix)}</div>` : ''}${i === first ? fix(l) : ''}</div></li>`).join('');
+  return `<div class="cchain"><ol class="chain-links">${items}</ol></div>`
+    + (first < 0 && !mine ? p('Last: Flash opens google.com in a tab of its own to check it can read pages here. It only reads.') + btn('seoRunStep', `${t.id}|claude_chrome`, busy ? 'Checking…' : 'Check Chrome', true, busy) : '');
+}
+
 function body(t: any, step: string, d: any): string {
   const busy = !!liveRun(step) || W.busy === step;
   const site = d?.site ?? {};
   switch (step) {
     case 'claude_chrome': {
+      // The app's Chrome chain (app 1.10.0): link by link, the first broken one open with its fix.
+      if (Array.isArray(d?.computer?.chain)) return chainHTML(d.computer.chain, t, busy, d) + err('claude_chrome', d) + runBox('claude_chrome');
       const ext = d?.computer?.extension ?? [];
       const agent = d?.computer?.agent;
       return (agent === 'codex' || agent === 'agy'

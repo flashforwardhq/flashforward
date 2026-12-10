@@ -9,7 +9,7 @@ import { connect, close } from './db.ts';
 import * as store from './store.ts';
 import * as heartbeat from './heartbeat.ts';
 import { defaultAgent, resolvedModel, savedAgent, versionOf } from './agents.ts';
-import { agentSetupState, browserChallenge, configureBrowser, connectAgent, isDownloadChallenge, setAgentModel } from './agent-setup.ts';
+import { agentSetupState, browserChallenge, chromeAction, configureBrowser, connectAgent, isDownloadChallenge, setAgentModel } from './agent-setup.ts';
 import { agentChrome } from './chrome.ts';
 import { profileTurn } from './profile.ts';
 import { APP_VERSION, MODULES } from './version.ts';
@@ -121,6 +121,7 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
       const ctl = new AbortController();
       res.once('close', () => ctl.abort());
       try {
+        if (['open_chrome', 'open_extension', 'open_in_chrome'].includes(String(b.action))) { await chromeAction(String(b.action)); return json(res, 200, await agentSetupState()); }
         if (b.action === 'connect') await connectAgent(b.id, ctl.signal, b.model);
         else if (b.action === 'model') await setAgentModel(b.model, b.revision);
         else await configureBrowser(String(b.action ?? ''), b.revision, ctl.signal);

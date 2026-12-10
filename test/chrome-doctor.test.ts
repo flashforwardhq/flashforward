@@ -103,3 +103,61 @@ test('“Set up later” is only “not yet”: a check from anywhere that passe
   assert.equal((await setup.checkChromeNow(new AbortController().signal)).browser, 'connected');
   assert.equal((await agents.savedAgent())?.browser, 'connected', 'every Chrome job works from now on');
 });
+
+// ---------------------------------------------------------------- phase 3 (app 1.10.0): the Chrome chain and Edge
+test('the chain stops at the first broken link, says what to do, and doesn’t judge the links after it', async () => {
+  const { chromeChain } = await import('../src/chrome-doctor.ts');
+  const all = { chrome: true, extension: ['Profile 1'], linked: true, running: true, cliChrome: true, connected: true, names: { 'Profile 1': 'Work' } };
+  const first = (s: any) => { const c = chromeChain('claude', s); const i = c.findIndex((l) => !l.ok); return { c, i, l: c[i] }; };
+  assert.deepEqual(chromeChain('claude', all).map((l) => l.id), ['chrome', 'cli', 'extension', 'linked', 'running', 'live']);
+  assert.ok(chromeChain('claude', all).every((l) => l.ok), 'all set');
+  assert.match(chromeChain('claude', all)[2].say, /“Work”/, 'the profile by the name the owner gave it');
+  let f = first({ ...all, chrome: false });
+  assert.equal(f.l.id, 'chrome'); assert.equal(f.l.action, 'download_chrome'); assert.match(f.l.say, /not Edge or Safari/);
+  assert.ok(f.c.slice(1).every((l) => l.ok === null && !l.say), 'nothing after it is judged');
+  assert.equal(first({ ...all, cliChrome: false }).l.action, 'update_claude');
+  assert.equal(first({ ...all, extension: [] }).l.action, 'open_extension');
+  assert.equal(first({ ...all, linked: false }).l.action, 'copy_link_command');
+  f = first({ ...all, running: false });
+  assert.equal(f.l.action, 'open_chrome'); assert.match(f.l.fix, /Open Chrome in “Work”/);
+  assert.equal(first({ ...all, connected: false }).l.action, 'check');
+  const two = chromeChain('claude', { ...all, extension: ['Profile 1', 'Profile 8'], names: { 'Profile 1': 'Work', 'Profile 8': 'Home' } });
+  assert.match(two[2].say, /profiles “Work” and “Home”/); assert.match(two[2].fix, /keep one open/);
+  assert.deepEqual(chromeChain('codex', { ...all, connected: false }).map((l) => l.id), ['chrome', 'live'], 'Codex uses FlashForward’s own Chrome window');
+});
+
+test('Edge is told FlashForward works in Chrome; the buttons only ever open fixed pages', async () => {
+  const { isEdge } = await import('../frontend/lib/browser.ts');
+  assert.equal(isEdge('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.2903.86'), true);
+  assert.equal(isEdge('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'), false);
+  assert.equal(isEdge('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15'), false);
+  await assert.rejects(setup.chromeAction('open_url'), /Unknown action|isn’t on this Mac/);
+  const src = (await import('node:fs')).readFileSync(new URL('../src/agent-setup.ts', import.meta.url), 'utf8');
+  assert.match(src, /action === 'open_extension' \? 'https:\/\/claude\.com\/chrome'/);
+  assert.match(src, /action === 'open_in_chrome' \? `http:\/\/localhost:\$\{config\.port\}\/`/, 'only FlashForward’s own address');
+});
+
+test('the setup state carries the chain once an agent is chosen', async () => {
+  assert.equal((await setup.agentSetupState()).chain, null, 'no agent yet: nothing to check');
+  await save('skipped');
+  const s = await setup.agentSetupState();
+  assert.equal(s.chain?.at(-1)?.id, 'live');
+  assert.equal(typeof s.chrome, 'boolean');
+});
+
+test('FlashForward never uses a Chrome on its port that isn’t its own (a hidden one, another copy’s)', async () => {
+  const { strangerChrome } = await import('../src/chrome.ts');
+  const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
+  const mine = '/Users/x/flash forward/data/debug-chrome';
+  const ua = 'Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/158.0.0.0 Safari/537.36';
+  const cmd = (dir: string, more = ' --no-first-run') => `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --remote-debugging-port=9333 --user-data-dir=${dir}${more}`;
+  assert.equal(strangerChrome(9333, mine, ua, cmd(mine)), '', 'its own, even with a space in the folder');
+  assert.equal(strangerChrome(9333, mine, ua, ''), '', 'can’t tell: trust it');
+  assert.match(strangerChrome(9333, mine, ua.replace('Chrome/', 'HeadlessChrome/'), cmd('/tmp/x', ' about:blank'), '79807'), /hidden Chrome with no window.*kill 79807/);
+  const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'ffcopy-')); fs.writeFileSync(path.join(copy, 'package.json'), '{}');
+  const prof = path.join(copy, 'a script', '.prof'); fs.mkdirSync(prof, { recursive: true });
+  assert.ok(strangerChrome(9333, mine, ua, cmd(prof, ' about:blank')).includes(`another program started (its profile is ${prof})`), 'the folder, without the page after it');
+  assert.match(strangerChrome(9333, mine, ua, cmd(path.join(copy, 'data', 'debug-chrome'))), /another FlashForward copy.*FF_DEBUG_CHROME_PORT=9433/);
+  assert.match(strangerChrome(9334, '/Users/x/ff/data/agent-chrome', ua, cmd(path.join(copy, 'data', 'agent-chrome'))), /FF_AGENT_CHROME_PORT=9434/);
+  fs.rmSync(copy, { recursive: true, force: true });
+});

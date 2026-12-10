@@ -3,9 +3,11 @@
 // "successfully" even when Claude in Chrome isn't there, and the reason (the Chrome tool's own error, Claude's reply,
 // Claude Code's report of the Chrome connection) was thrown away. Now brain.ts keeps it, and this turns it into one
 // sentence and a fix. An error we don't recognise still shows its own words: an error is never empty. Mac only.
-import { existsSync, readdirSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { chromePath } from './chrome.ts';
 import type { AgentId } from './agents.ts';
 
@@ -69,4 +71,73 @@ export function explainChrome(r: ChromeOutcome, agent: AgentId, local = { chrome
 /** One message for the owner: what's wrong, what to do, and the words it came from. Never empty. */
 export function chromeMessage(w: ChromeWhy) {
   return `${w.say} ${w.fix}${w.raw ? ` (Details: “${w.raw}”)` : w.code === 'unknown' ? ' (Nothing came back from Chrome: it may not have opened at all.)' : ''}`;
+}
+
+// ---------------------------------------------------------------- the Chrome chain (app 1.10.0, onboarding phase 3)
+// What Flash needs to work in Chrome, one link at a time, in order. The first broken link is what the owner fixes next,
+// with a button where FlashForward can do it for them (open Chrome, open the extension's page). Every link but the last
+// is plain code, free and instant; the last is the live check (an agent run), only when the owner presses it.
+
+/** Chrome profile folders ("Profile 8") with the names the owner gave them ("Work"), as Chrome shows them. */
+export function profileNames(): Record<string, string> {
+  try {
+    const cache = JSON.parse(readFileSync(join(CHROME_DIR, 'Local State'), 'utf8'))?.profile?.info_cache ?? {};
+    return Object.fromEntries(Object.entries(cache).map(([dir, v]: [string, any]) => [dir, typeof v?.name === 'string' && v.name.trim() ? v.name.trim() : dir]));
+  } catch { return {}; }
+}
+const run = (cmd: string, args: string[]) => promisify(execFile)(cmd, args, { timeout: 8000 }).then((r) => String(r.stdout)).catch(() => null);
+/** Is Google Chrome open? Claude in Chrome only answers while it is. */
+export const chromeRunning = async () => (await run('pgrep', ['-x', 'Google Chrome'])) !== null;
+let cliChrome: { at: number; ok: boolean } | null = null;
+/** Does this Claude Code have Claude in Chrome (`--chrome`)? An old one doesn't. Asked once every 10 minutes. */
+export async function claudeHasChrome() {
+  if (cliChrome && Date.now() - cliChrome.at < 10 * 60_000) return cliChrome.ok;
+  const help = await run('claude', ['--help']);
+  cliChrome = { at: Date.now(), ok: help === null ? true : /--chrome\b/.test(help) }; // can't tell: don't block on it
+  return cliChrome.ok;
+}
+
+export type ChainAction = 'download_chrome' | 'open_chrome' | 'open_extension' | 'copy_link_command' | 'update_claude' | 'check';
+export type ChainLink = { id: string; label: string; ok: boolean | null; say: string; fix: string; action?: ChainAction };
+export type ChainState = { chrome: boolean; extension: string[]; linked: boolean; running: boolean; cliChrome: boolean; connected: boolean; names: Record<string, string> };
+
+/** This Mac's state for the chain (tests pass their own). */
+export async function chainState(connected: boolean): Promise<ChainState> {
+  const [running, cli] = await Promise.all([chromeRunning(), claudeHasChrome()]);
+  return { chrome: !!chromePath(), extension: claudeExtension(), linked: claudeLinked(), running, cliChrome: cli, connected, names: profileNames() };
+}
+
+const list = (xs: string[]) => xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`;
+
+/**
+ * The links, in order. `ok: null` is a link not looked at yet because one before it is broken. For Codex and
+ * Antigravity Flash works in a Chrome window of FlashForward's own, so only Chrome and the live check matter.
+ */
+export function chromeChain(agent: AgentId, s: ChainState): ChainLink[] {
+  const links: ChainLink[] = [];
+  const chrome: ChainLink = s.chrome
+    ? { id: 'chrome', label: 'Google Chrome is on this Mac', ok: true, say: 'Installed.', fix: '' }
+    : { id: 'chrome', label: 'Google Chrome is on this Mac', ok: false, say: 'Google Chrome isn’t on this Mac. FlashForward works in Chrome (not Edge or Safari).', fix: 'Download it, open it once, then press Check again.', action: 'download_chrome' };
+  links.push(chrome);
+  if (agent === 'claude') {
+    const where = s.extension.map((d) => `“${s.names[d] ?? d}”`);
+    links.push(s.cliChrome
+      ? { id: 'cli', label: 'Claude Code can use Chrome', ok: true, say: 'Yes.', fix: '' }
+      : { id: 'cli', label: 'Claude Code can use Chrome', ok: false, say: 'This Claude Code is too old for Claude in Chrome.', fix: 'Open Terminal and run claude update, then press Check again.', action: 'update_claude' });
+    links.push(s.extension.length
+      ? { id: 'extension', label: 'Claude in Chrome is installed', ok: true, say: `In your Chrome profile${where.length > 1 ? 's' : ''} ${list(where)}.`, fix: where.length > 1 ? 'Flash uses whichever of these is open: keep one open and signed in.' : '' }
+      : { id: 'extension', label: 'Claude in Chrome is installed', ok: false, say: 'Claude in Chrome isn’t installed in Chrome.', fix: 'Open its page in Chrome, press Add to Chrome, click its icon in the toolbar and sign in with the same Claude account as Claude Code. Then press Check again.', action: 'open_extension' });
+    links.push(s.linked
+      ? { id: 'linked', label: 'Claude Code is linked to Chrome', ok: true, say: 'Yes.', fix: '' }
+      : { id: 'linked', label: 'Claude Code is linked to Chrome', ok: false, say: 'Claude Code isn’t linked to Chrome yet.', fix: 'Open Terminal, run claude --chrome once and follow what it asks, then press Check again.', action: 'copy_link_command' });
+    links.push(s.running
+      ? { id: 'running', label: 'Chrome is open', ok: true, say: 'Yes.', fix: '' }
+      : { id: 'running', label: 'Chrome is open', ok: false, say: 'Chrome isn’t open, and Claude in Chrome only answers while it is.', fix: `Open Chrome${where.length ? ` in ${where.length > 1 ? 'one of ' : ''}${list(where)}` : ''}, then press Check again.`, action: 'open_chrome' });
+  }
+  links.push(s.connected
+    ? { id: 'live', label: 'Flash can open a page, type and click', ok: true, say: 'Checked.', fix: '' }
+    : { id: 'live', label: 'Flash can open a page, type and click', ok: false, say: 'Not checked yet.', fix: 'Press Check Chrome: Flash opens a test page in Chrome, types and clicks (about a minute).', action: 'check' });
+  // Everything after the first broken link isn't looked at: fixing that one may change the rest.
+  const first = links.findIndex((l) => !l.ok);
+  return first < 0 ? links : links.map((l, i) => i > first ? { ...l, ok: null, say: '', fix: '' } : l);
 }
