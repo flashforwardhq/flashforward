@@ -13,6 +13,7 @@ import { loadDoc, md } from './social.ts';
 import { S, chat, conn, newChat, openChat, openTasks, render, toast } from './store.ts';
 import type { Msg } from './store.ts';
 import { clock, esc } from './util.ts';
+import { proposeIn } from './ready-chat.ts';
 // ---------------------------------------------------------------- tasks done together in a Flash chat
 export function startTask(id: string) {
   const t = S.tasks.find((x: any) => x.id === id);
@@ -30,7 +31,7 @@ export function taskOpen(t: any) {
   if (t.flow === 'retry_step') { retryOpen(t); return; }
   const f = flowOf(t);
   if (f) { f.flow.open(t, f.ctx); return; }
-  push({ from: 'flash', time: clock(), text: `**${esc(t.title)}**${t.sub ? `\n\n${esc(t.sub)}` : ''}\n\nTell me when it’s done, or ask me about it.`, chips: ['It’s done'] });
+  push({ from: 'flash', time: clock(), text: `**${esc(t.title)}**${t.sub ? `\n\n${esc(t.sub)}` : ''}\n\nTell me when it’s done, ask me about it, or tell me to do it another day.`, chips: ['It’s done'] });
 }
 export function doneTask(t: any, note: string, text: string, card?: any) {
   t.status = 'done'; t.note = note; t.at = clock();
@@ -46,7 +47,8 @@ export function taskStep(t: any, raw: string) {
   if (t.flow === 'retry_step') { retryStep(t, raw); return; }
   const f = flowOf(t);
   if (f) { if (!f.flow.say?.(t, raw, f.ctx)) void ask(chat()); return; }
-  if (/^it.s done|^done/.test(x)) { doneTask(t, 'Done.', 'Thanks. Marked as done.'); return; }
+  // A task of the core's own: "it's done" is proposed like everything else, and closes once the owner says yes.
+  if (/^it.s done|^done/.test(x)) { const c = S.chats.find((y: any) => y.id === t.chat); if (c) void proposeIn(c, [{ do: 'done' }], 'Mark this task done'); return; }
   void ask(chat());
 }
 
@@ -132,7 +134,7 @@ export async function refresh() {
     const st = await api.loadState();
     if (st.business.id !== S.business?.id) return;
     S.business = st.business; S.biz = st.biz; S.rivals = st.rivals; S.activity = st.activity;
-    S.ready = st.ready; S.laterItems = st.laterItems ?? []; S.approved = st.approved; S.discarded = st.discarded;
+    S.ready = st.ready; S.laterItems = st.laterItems ?? []; S.withFlashItems = st.withFlashItems ?? []; S.busy = st.busy ?? []; S.approved = st.approved; S.discarded = st.discarded;
     S.ideas = st.ideas ?? []; S.docs = st.docs ?? []; S.rivalPosts = st.rivalPosts ?? []; S.followups = st.followups ?? []; S.connDefs = st.connDefs ?? S.connDefs; S.mods = st.mods ?? {}; S.version = st.version ?? ''; S.modules = st.modules ?? [];
     S.conns = connsFrom(st);
     mergeTasks(st.tasks);
@@ -175,6 +177,7 @@ export function helpers(): Helpers {
     askFlash: (title, text) => { newChat(title, [{ from: 'flash', time: clock(), text }]); S.dock = true; render(); (document.getElementById('dock-in') as HTMLInputElement | null)?.focus(); },
     tell: (t, text, card, chips) => { tpush(t, { from: 'flash', time: clock(), text, card, chips }); render(); },
     did: (t, text) => { tpush(t, { from: 'did', text }); render(); },
+    propose: (t, steps, sayIt) => { const c = S.chats.find((x: any) => x.id === t?.chat); if (c) void proposeIn(c, steps, sayIt); },
     finish: (t, note, text) => {
       if (t.chat && t.chat === S.chatId) doneTask(t, note, text);
       else { t.status = 'done'; t.note = note; tpush(t, { from: 'did', text: `Done · ${t.title}` }, { from: 'flash', time: clock(), text }); }

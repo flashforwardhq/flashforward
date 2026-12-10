@@ -12,6 +12,7 @@ import { RunCard } from '../../components/RunCard.tsx';
 import { RivalRow } from '../../components/RivalRow.tsx';
 import type { Shell } from '../../lib/use-shell.ts';
 import { stamp } from '../../lib/format.ts';
+import { stepLabel, type Step } from '../../lib/ready-kinds.ts';
 
 const MODES: [string, string, string][] = [
   ['ask', 'Ask me first', 'Every change waits for your Allow.'],
@@ -19,32 +20,26 @@ const MODES: [string, string, string][] = [
   ['all', 'Allow everything', 'Nothing asks. Flash only does what you agreed here.'],
 ];
 
-/** Above the message box in a chat opened from Ready for you: move it later, discard it, ask for changes, research.
- *  The same work from words: Flash proposes it with a card you confirm (lib/dashboard/ready-chat.ts). */
-function ReadyBar({ shell, sub, talked }: { shell: Shell; sub: any; talked: boolean }) {
-  const fl = shell.S.fl;
-  const isTask = sub.kind === 'task';
-  const dated = !isTask && sub.it.tool === 'social' && sub.it.kind === 'post' && sub.it.slot;
-  const tomorrow = new Date(Date.now() + 864e5).toLocaleDateString('en-CA');
+/** What Flash will do about the task or approval this chat is about, once the owner says yes (app 1.4.0): inside Flash's
+ *  message, with Yes / No (a typed yes / no does the same). Nothing runs before that (lib/dashboard/ready-chat.ts). */
+function Proposal({ shell, c }: { shell: Shell; c: any }) {
+  const st: string = c.state ?? 'open';
+  const head: Record<string, [string, string]> = {
+    open: ['Here’s what I’ll do', 'sparkle'], running: ['Doing it…', 'refresh'], done: ['Done', 'check'],
+    declined: ['Not done: you said no', 'x'], replaced: ['Replaced by a newer proposal', 'x'], failed: ['Didn’t go through', 'alert'],
+  };
+  const [title, ic] = head[st] ?? head.open;
+  const steps: Step[] = Array.isArray(c.steps) ? c.steps : [];
   return (
-    <div className="ready-bar">
-      {fl.arm ? <span className="rb-arm"><Icon name={fl.arm === 'RESEARCH' ? 'search' : 'edit'} size={13} /> {fl.arm === 'RESEARCH' ? 'Type what Flash should look into, then send.' : 'Type what should change, then send.'}
-        <button className="btn sm ghost" onClick={shell.on('readyArm', fl.arm)}>Cancel</button></span> : <>
-        <div className="rb-later">
-          <button className={`btn sm ghost${fl.later ? ' on' : ''}`} onClick={shell.on('readyMenu')} aria-haspopup="menu" aria-expanded={fl.later}><Icon name="clock" size={13} /> {dated ? 'Move to another day' : 'Later'}</button>
-          {fl.later ? <div className="rb-menu" role="menu">
-            {dated ? null : <>
-              <button role="menuitem" onClick={shell.on('readyLater', 'tomorrow')}>Tomorrow</button>
-              <button role="menuitem" onClick={shell.on('readyLater', 'week')}>In a week</button>
-              <button role="menuitem" onClick={shell.on('readyLater', 'month')}>In a month</button></>}
-            <label className="rb-pick">{dated ? 'Day' : 'Pick a day'}<input type="date" min={tomorrow} onChange={shell.on('readyLater')} aria-label="Pick a day" /></label>
-          </div> : null}
-        </div>
-        <button className="btn sm ghost" onClick={shell.on('readyArm', 'CHANGE')} data-hint={isTask ? 'Tell Flash how this task should change' : talked ? 'Send what you settled on here as changes' : 'Tell Flash what to change'}><Icon name="edit" size={13} /> Ask for changes</button>
-        <button className="btn sm ghost" onClick={shell.on('readyArm', 'RESEARCH')} data-hint="Flash looks into it and writes back here"><Icon name="search" size={13} /> Research</button>
-        <span className="grow" />
-        <button className="btn sm ghost danger" onClick={shell.on('readyDiscard')}><Icon name="x" size={13} /> Discard</button>
-      </>}
+    <div className={`fc proposal pr-${st}`}>
+      <div className="pr-h"><Icon name={ic} size={14} /><b>{title}</b></div>
+      {c.say ? <p className="pr-say">{c.say}</p> : null}
+      {steps.length ? <ul className="pr-steps">{steps.map((x, i) => <li key={i}>{stepLabel(x)}</li>)}</ul> : null}
+      {st === 'failed' && c.error ? <p className="pr-note">{c.error}</p> : null}
+      {st === 'open' ? <div className="pr-acts">
+        <button className="btn sm primary" onClick={shell.on('proposalConfirm', String(c.id))}><Icon name="check" size={13} /> Yes, do it</button>
+        <button className="btn sm" onClick={shell.on('proposalDecline', String(c.id))}>No</button>
+        <span className="muted sm-t">or type yes / no, or what to change</span></div> : null}
     </div>
   );
 }
@@ -93,6 +88,7 @@ function Card({ shell, c }: { shell: Shell; c: any }) {
   if (c.type === 'approveAll') {
     return <div className="fc">{S.ready.length ? <button className="btn primary" onClick={shell.on('approveAll')}><Icon name="check" size={14} /> Approve all {shell.groupHeads().length}</button> : <div className="fc-done"><Icon name="check" size={14} /> All done</div>}</div>;
   }
+  if (c.type === 'proposal') return <Proposal shell={shell} c={c} />;
   if (c.type === 'link') return <div className="fc"><a className="btn sm" href={c.href}>{c.label} <Icon name="arrow" size={13} /></a></div>;
   return <Html html={shell.cardHTML(c)} />;
 }
@@ -129,12 +125,7 @@ function Convo({ shell, where }: { shell: Shell; where: 'page' | 'dock' }) {
   });
   const prof = shell.profChat();
   const ph = where === 'page' && prof && S.prof.phase === 'site' ? 'yourwebsite.com' : where === 'page' && prof && S.prof.phase === 'ask' ? 'Type your answer…'
-    : fl.arm === 'RESEARCH' ? 'What should Flash find out?' : fl.arm === 'CHANGE' ? 'What should change?'
     : where === 'dock' ? `Ask Flash about ${shell.pageName().split(' · ')[0]}…` : 'Ask Flash anything…';
-  // A chat about an approval (Ask Flash on it): once you've talked it through, send what you settled on as edits.
-  // Opened from Ready for you (a task, or an approval still waiting): Later, Discard, Ask for changes, Research.
-  const sub = shell.readySubject();
-  const talked = fl.msgs.some((m: any) => m.from === 'you');
   // A Flash task whose chat works in a folder (publishing blocked): how much Claude Code may do without asking.
   const cardsOk = !agent || agent === 'claude';
   const mode = fl.msgs[0]?.mode ?? (cardsOk ? 'auto' : 'all');
@@ -146,7 +137,6 @@ function Convo({ shell, where }: { shell: Shell; where: 'page' | 'dock' }) {
         {fl.typing ? <div className="msg flash"><Mark size={26} className="av-flash" /><div className="m-body"><div className="bubble typing"><i /><i /><i /></div>{fl.doing ? <div className="m-doing">{fl.doing}</div> : null}</div></div> : null}
       </div>
       <div className="composer">
-        {sub ? <ReadyBar shell={shell} sub={sub} talked={talked} /> : null}
         {shell.workTask() ? (
           <div className="chat-mode"><span className="muted sm-t">Flash can</span>
             {MODES.map(([k, l, tip]) => {

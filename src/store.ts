@@ -330,9 +330,16 @@ export async function patchFollowUp(bid: number, id: number, p: Partial<Pick<Fol
   for (const [k, v] of Object.entries(p)) { if (v === undefined) continue; vals.push(k === 'result' ? JSON.stringify(v) : v); sets.push(`${k} = $${vals.length}`); }
   if (sets.length) await q(`UPDATE followups SET ${sets.join(', ')} WHERE business_id = $1 AND id = $2`, vals);
 }
+/** Follow-ups Flash is working on right now: waiting for, or in, a run that is queued or running. A task or an approval
+ *  with one of these (`with_flash`) is out of Ready for you until it ends (app 1.5.0). */
+export async function busyFollowUps(bid: number): Promise<number[]> {
+  const rows = await q(`SELECT f.id FROM followups f JOIN runs r ON r.id = f.run_id
+                        WHERE f.business_id = $1 AND f.status IN ('waiting', 'working') AND r.status IN ('queued', 'running')`, [bid]);
+  return rows.map((r) => Number(r.id));
+}
 /** For Ready for you: what Flash is working on, and its updates the owner hasn't marked read (or from the last 3 days). */
 export async function listFollowUps(bid: number) {
-  const rows = await q(`SELECT id, tool, parent_id, source, comment, items, title, status, run_id, result, seen, undone_at, created_at, done_at FROM followups
+  const rows = await q(`SELECT id, tool, parent_id, source, comment, items, title, status, run_id, result, seen, undone_at, created_at, done_at, context->'via' AS via FROM followups
                         WHERE business_id = $1 AND (status IN ('waiting', 'working') OR NOT seen OR created_at > now() - interval '3 days')
                         ORDER BY created_at DESC LIMIT 40`, [bid]);
   return rows.map((r) => ({ ...r, id: Number(r.id), parent_id: r.parent_id ? Number(r.parent_id) : null, run_id: r.run_id ? Number(r.run_id) : null }));
@@ -431,9 +438,21 @@ export async function listChats(bid: number) {
   return q(`SELECT id, title, msgs, updated_at FROM chats WHERE business_id = $1 ORDER BY updated_at DESC LIMIT 50`, [bid]);
 }
 export async function putChat(bid: number, id: string, title: string, msgs: unknown[]) {
+  // Messages the server wrote into the chat (Flash reporting back, app 1.5.0: `srv`) are kept even when the tab that
+  // saves the chat hasn't seen them yet.
+  const [have] = await q(`SELECT msgs FROM chats WHERE business_id = $1 AND id = $2`, [bid, id]);
+  const mine = new Set((msgs as any[]).map((m) => m?.srv).filter(Boolean));
+  const keep = ((have?.msgs ?? []) as any[]).filter((m) => m?.srv && !mine.has(m.srv));
   await q(`INSERT INTO chats (id, business_id, title, msgs) VALUES ($1, $2, $3, $4)
            ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, msgs = EXCLUDED.msgs, updated_at = now()
-           WHERE chats.business_id = EXCLUDED.business_id`, [id, bid, title.slice(0, 120), JSON.stringify(msgs)]);
+           WHERE chats.business_id = EXCLUDED.business_id`, [id, bid, title.slice(0, 120), JSON.stringify([...msgs, ...keep])]);
+}
+/** Flash writes into a chat by itself (a follow-up reporting back, app 1.5.0). `msg.srv` is its id, so it's added once. */
+export async function appendChatMsg(bid: number, id: string, msg: { srv: string; [k: string]: unknown }) {
+  const [r] = await q(`UPDATE chats SET msgs = msgs || $3::jsonb, updated_at = now()
+                       WHERE business_id = $1 AND id = $2 AND NOT msgs @> $4::jsonb RETURNING id`,
+  [bid, id, JSON.stringify([msg]), JSON.stringify([{ srv: msg.srv }])]);
+  return !!r;
 }
 
 // ---------------------------------------------------------------- Activity (the runs table)
@@ -459,13 +478,18 @@ export async function state(bid: number) {
     listItems(bid, 'ready'), listItems(bid, 'history'), listTasks(bid), getBusiness(bid), listConnectors(bid), activity(bid, 30), listChats(bid), listCompetitors(bid),
     listIdeas(bid), listDocs(bid), listCompetitorPosts(bid, 40), listFollowUps(bid),
   ]);
+  const busy = await busyFollowUps(bid);
+  // With Flash (app 1.5.0): an approval Flash is looking into waits out of Ready for you, and comes back when it's done.
+  const withFlash = (i: Item) => busy.includes(Number((i as any).with_flash));
   // Approvals moved to later wait out of Ready for you (\`later\`), and come back by themselves on the day.
   const now = Date.now();
   const away = (i: Item) => !!i.later && new Date(String(i.later)).getTime() > now;
   return {
     business,
-    ready: ready.filter((i) => !away(i)),
-    laterItems: ready.filter(away),
+    // Back from Flash with what it found (app 1.5.0): first in the list, newest first.
+    ready: ready.filter((i) => !away(i) && !withFlash(i)).sort((a, b) => String((b as any).flash_note?.at ?? '').localeCompare(String((a as any).flash_note?.at ?? ''))),
+    laterItems: ready.filter((i) => away(i) && !withFlash(i)),
+    withFlashItems: ready.filter(withFlash), busy,
     approved: history.filter((i) => DONE.includes(i.status)),
     discarded: history.filter((i) => i.status === 'discarded'),
     tasks, biz, conns, settings: business.settings, activity: runs, chats, rivals, ideas, docs, rivalPosts, followups,

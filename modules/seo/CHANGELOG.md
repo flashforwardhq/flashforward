@@ -4,6 +4,19 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a check, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.4.0 (2026-12-09)
+
+For FlashForward `1.4.0` (it uses the app's new ready hooks: `seoReady` in `module.ts`). Answering Flash's questions works again: on 9 Dec an
+answer to a trust question couldn't be saved (the app's changelog has the cause).
+
+- **Your answer is saved once you say yes.** In a Flash asks you or trust (E-E-A-T) task, Flash proposes what it will
+  save ("Save as your answer: …"), and **Yes** (or typing yes) saves it to Your business and closes the task
+  (`ready.seo_ask.save` / `ready.seo_trust.save`, the same `answerTask` / `answerTrust` as before). "Use your
+  suggestion" and the choices propose it the same way.
+- **"It's done"** in a task only you can do proposes marking it done on the Game plan (`ready.seo_task.done`).
+- The flows no longer handle Save / Change it themselves (`page-tasks.ts`), and "Not now" says to tell Flash a day
+  instead of pointing at a Later button that's gone.
+
 ## 1.3.0 (2026-12-06)
 
 For FlashForward `1.3.0` (it uses the app's `agentLimit`). A directory batch never just disappears after your OK (the owner's ask of 2026-12-06: on

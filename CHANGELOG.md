@@ -4,6 +4,72 @@ The app's own changes: the loop, approvals, connectors, the database and the das
 own changelog in its folder (`modules/<id>/CHANGELOG.md`). How versions work: [AGENTS.md → Versions](AGENTS.md#versions)
 and [RELEASING.md](RELEASING.md).
 
+## 1.5.0 (2026-12-09)
+
+**Ready for you → With Flash: push back, leave, and the answer comes back to Ready for you.** When you push back from a
+chat (look into this first, I don't like it, make it shorter), the task or approval leaves Ready for you while Flash
+works, and waits in a new **With Flash** section (what Flash is doing, Open chat, Stop). When Flash is done it comes back
+by itself:
+- **an approval** comes back as one to decide on, with what Flash found written on it, first in the list: a new version,
+  or (new: `KEEP`) the version you saw, put back with Flash's reasons why it still recommends it. The approval is the
+  report, so there's no separate update in Updates from Flash (owner's call, 2026-12-09). In History, an approval sent
+  back for changes says "sent back to Flash for a new version", not "discarded";
+- **a task** comes back to answer, with "Flash looked into it" on its card, and Flash's report in Updates from Flash;
+- in both cases the report is also written into the chat it started from, even if the tab was closed (the server writes
+  it; a tab saving the chat can't drop it), and reading it in the chat marks it read in Updates from Flash too;
+- if Flash comes back with a question, you answer in the chat and, once you say yes, it goes back to Flash in the same
+  thread;
+- Stop brings it back as it was; a job that fails still says so in the chat and on the task;
+- you asked Flash only to look into an approval and it made a new version anyway: the old one is retired the way
+  "change it" retires one, so you never get both (this could already happen in 1.4.0);
+- Flash's report counts as read in Updates from Flash only once its chat is on screen, never because the dashboard opened
+  that chat in the background when it loaded;
+- an approval Flash keeps is brought back the same way as Bring back, so its module hears it.
+How: follow-ups started from a chat remember the chat and what they're about (`context.via`); the task or approvals keep
+`with_flash` (the follow-up) and `flash_note` (what it found) in their payload, so no migration. `state()` adds
+`withFlashItems` and `busy`. Checked by `test/ready-withflash.test.ts` (10 tests, the follow-up run with a stand-in for the
+agent) and two new cases in `npm run eval:ready` (answering Flash's question, answering the task after its findings).
+Core only; no module changes.
+
+## 1.4.0 (2026-12-09)
+
+**Ready for you, for every module: you type, Flash proposes, you say yes.** Fixes the owner's report of 9 Dec: answering
+a question task ("Who should be credited on Pillar's guides and comparisons?") and pressing **Save this answer** started
+a "changes" job instead, so the answer was never saved, the task stayed open and the Save / Change it chips vanished. The
+cause: the bar above the message box (Later · Ask for changes · Research · Discard, app 1.2.0) showed on every chat
+from Ready for you, and its "Ask for changes" / "Research" set one global armed mode (`S.fl.arm`) that switching chats
+didn't clear and that `say()` checked before the task's own flow, so any chip, Save included, went to a follow-up that
+can't close a task. Flash's chat instructions also offered `DO: CHANGE` on question tasks, a second way to the same end.
+
+- **No bar and no armed mode.** In a chat opened from Ready for you you just type. Flash reads it and, when it calls for
+  doing something, proposes it inside its message: **Here's what I'll do: … OK?**, with **Yes, do it** / **No**, or a
+  typed yes / no (owner's call, 2026-12-09: Flash always confirms first, whatever it is). Conversation needs no
+  confirm. A plain "yes" answers the open proposal at once; "yes, but…" goes to Flash, which proposes again.
+- **What Flash can propose depends on the item** (`frontend/lib/ready-kinds.ts`, from the task's `kind`):
+  a question for you (*Tell me*): save your answer and close it; a task you do (*Do with me*): mark it done; an
+  approval (*Your OK*): approve, or make a new version with your changes. On everything: look into something first
+  (a follow-up that reports back in the chat), move it to another day, discard it with your reason. Essentials (the
+  business profile, a connector a tool can't run without, a task raised with `essential: true`) can't be discarded,
+  only moved later.
+- **The server keeps and runs proposals** (`src/ready.ts`, table `ready_proposals`): one open proposal per chat (a newer
+  one replaces it), and a yes runs it once, only if it's still the latest, the item still waits and every step is
+  still allowed. Flash's reply ends with one `PROPOSE {…}` line, never shown, in place of the `ANSWER:` and `DO:` lines.
+  Routes: `POST /proposals/new` (a shortcut such as "Use your suggestion"), `/proposals/<id>/confirm`, `/decline`.
+- **Module contract (additive):** ready hooks by task flow, `save(bid, task, answer)` and `done(bid, task)`
+  (`ReadyHookMap` in `src/ready-hooks.ts`; a module exports its map and `src/tools/index.ts` lists it in `READY`, so the
+  frozen `src/tools/types.ts` is unchanged), and the dashboard helper `h.propose(task, steps, say)`. `Flow.heard` is
+  deprecated and no longer called: a module's question task uses its `save` hook instead.
+- **Safety checks on the server:** a "change" follow-up on a question task is refused (400) with a plain message, and
+  discarding an essential task is refused (409). An answer an older version noted but never saved (`t.pending`) comes
+  back as a proposal when its chat opens.
+- No general page suggestions in a task's chat or a chat about an approval.
+- Tests: `test/ready-kinds.test.ts` (each kind's steps, reading PROPOSE, yes / no), `test/ready-proposals.test.ts` (the
+  9 Dec case end to end, proposals per chat, refusals, later, discard, done, approve, research).
+- **`npm run eval:ready`**: does Flash understand what you type? 39 real kinds of message (an answer, a question back,
+  Hinglish, "next Monday", "skip it, we're moving hosts", "ship it", "yes" to Flash's own suggestion…) go to your own
+  agent with the app's instructions, and its proposal is checked (`test/ready-eval/cases.ts`, `scripts/eval-ready.ts`).
+  One call per case on your subscription, so it isn't part of `npm test`. On Claude Code, 2026-12-09: 38 of 39 on the full run; the miss was the check's own wording ("competing sites" for "competitors"), fixed, and that case passed on its own.
+
 ## 1.3.0 (2026-12-06)
 
 - **`agentLimit(error)`** (`src/agents.ts`, added to the module contract): tells an agent running out of its plan's

@@ -52,6 +52,7 @@ import { runFirstReport } from './lib/first-report.ts';
 import { secretOf, disconnect } from '../../src/connectors.ts';
 import { today, isoWeek } from '../../src/files.ts';
 import type { Tool, StepContext } from '../../src/tools/types.ts';
+import type { ReadyHookMap } from '../../src/ready-hooks.ts';
 import * as S from './lib/store.ts';
 import { syncSetup, claudeExtension } from './lib/setup.ts';
 import { siteUrl, readHome, sitemapUrls, fileFor, readFolder, readGithub, platformFromFiles } from './lib/site.ts';
@@ -405,7 +406,7 @@ const everDone = async (bid: number, step: string) =>
 export const seo: Tool = {
   id: 'seo', name: 'SEO & AEO',
   // This module's version: bump it with every change here (AGENTS.md → Versions). Changes: CHANGELOG.md in this folder.
-  version: '1.3.0', requires: '1.3.0',
+  version: '1.4.0', requires: '1.4.0',
   steps: {
     google_download: {
       label: 'Checking Chrome downloads', manual: true, thinks: true, timeoutMs: 3 * 60_000,
@@ -1583,6 +1584,31 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
     },
     async addBacklinkDir(bid, body) {
       return { id: await bl.addCustomDirectory(bid, body) };
+    },
+  },
+};
+
+// Ready for you, from a chat (app 1.4.0): the owner's answer or "it's done", after they said yes to Flash's proposal.
+// The core closes the task (src/ready.ts); these do SEO's part, through the same routes the pages use.
+export const seoReady: ReadyHookMap = {
+  seo_ask: {
+    async save(bid, t, answer) {
+      const r: any = await seo.routes!.answerTask(bid, { id: t.seoTask, answer });
+      return r?.followup
+        ? { note: 'You asked Flash back; it looks into it and updates you', text: 'That’s a question back, so I haven’t saved it as your answer. I’m looking into it now and I’ll come back with what I found and what I recommend, in Updates from Flash.' }
+        : { note: `Answered: ${answer.slice(0, 200)}`, text: 'Saved in Your business. I’m picking the task up again now; any change to your site comes back to Ready for you for your OK.' };
+    },
+  },
+  seo_trust: {
+    async save(bid, t, answer) {
+      await seo.routes!.answerTrust(bid, { key: t.trustKey, answer });
+      return { note: `Answered: ${answer.slice(0, 200)}`, text: 'Saved in Your business. Flash uses it in every draft from now on; any change to your site still comes to Ready for you for your OK.' };
+    },
+  },
+  seo_task: {
+    async done(bid, t) {
+      await seo.routes!.taskDone(bid, { id: t.seoTask });
+      return { note: 'Done by you', text: 'Marked done on the Game plan. The next audit checks it.' };
     },
   },
 };

@@ -60,6 +60,10 @@ export const later = (what: 'tasks' | 'items', id: string, until: string | null)
 export const reopenTask = (id: string) => call(b(`/tasks/${encodeURIComponent(id)}`), { status: 'open', note: '' });
 export const discardTask = (id: string, why = '') => call(b(`/tasks/${encodeURIComponent(id)}/discard`), { why });
 export const newFollowUp = (body: { source: 'research' | 'change'; text: string; task?: string; item?: string }): Promise<{ id: number; run: number | null }> => call(b('/followups/new'), body);
+/** Ready for you, from a chat (app 1.4.0): a shortcut becomes a proposal; the owner's yes runs it, no drops it. */
+export const newProposal = (body: { chat: string; task?: string; item?: string; items?: string[]; say: string; steps: unknown[] }) => call(b('/proposals/new'), body);
+export const confirmProposal = (id: number) => call(b(`/proposals/${id}/confirm`), {});
+export const declineProposal = (id: number) => call(b(`/proposals/${id}/decline`), {});
 /** Where Flash's replies stream from (NDJSON). */
 export const chatPath = () => b('/chat');
 

@@ -192,6 +192,19 @@ function FeedbackForm({ shell, r, g, canEdit }: { shell: Shell; r: any; g: any[]
   );
 }
 
+/** What Flash found when it looked into this (app 1.5.0): written on the approval it came back with. */
+function FlashNote({ n }: { n: any }) {
+  if (!n) return null;
+  return (
+    <div className="r-back">
+      <p className="r-back-h"><Mark size={14} /> {n.ok === false ? 'Flash couldn’t finish looking into it' : n.kept ? 'Flash looked into it and still recommends this' : 'Flash looked into it'}</p>
+      {n.checked ? <p><b>What it checked:</b> {n.checked}</p> : null}
+      {n.kept ? <p><b>Why it still recommends this:</b> {n.kept}</p> : n.did ? <p><b>What it did:</b> {n.did}</p> : null}
+      {n.question ? <p><b>It asks:</b> {n.question}</p> : null}
+    </div>
+  );
+}
+
 function QueueItem({ shell, x, on }: { shell: Shell; x: any; on: boolean }) {
   const gx = shell.groupOf(x);
   const simple = simpleKind(x);
@@ -252,6 +265,7 @@ function Review({ shell }: { shell: Shell }) {
       <article className="card item">
         <div className="item-h"><span className={`chip c-${t?.color ?? 'gray'}`}>{t?.name ?? r.tool}</span><span className="muted">{simple ? qLabel(g) : `${r.label}${r.format ? ` · ${r.format}` : ''}`}</span><span className="grow" /><span className="muted sm-t">{ups.length + idx + 1} of {total}</span></div>
         {thumb}<h2 className="item-t">{title}</h2>
+        <FlashNote n={r.flash_note} />
         {!simple && r.when ? <div className="item-when"><Icon name="clock" size={13} /> {r.when}</div> : null}
         {body}
         {r.warn ? <div className="warn"><Icon name="alert" size={15} /><span>{r.warn}</span></div> : null}
@@ -369,6 +383,7 @@ export function Ready({ shell }: { shell: Shell }) {
   const later = [...shell.laterTasks().map((t: any) => ({ what: 'tasks', id: t.id, title: t.title, label: D.KINDS[t.kind]?.label ?? 'Task', later: t.later, kind: t.kind })),
     ...(S.laterItems ?? []).map((r: any) => ({ what: 'items', id: r.id, title: r.sum?.headline || r.title, label: r.label ?? r.kind, later: r.later, tool: r.tool }))]
     .sort((a, b) => String(a.later).localeCompare(String(b.later)));
+  const withFlash = shell.busyFollowUps();
   const discarded = [...S.discarded, ...S.tasks.filter((t: any) => t.status === 'done' && t.discarded_at).map((t: any) => ({ ...t, task: true, at: t.discarded_at }))]
     .sort((a: any, b: any) => String(b.at ?? '').localeCompare(String(a.at ?? '')));
 
@@ -390,6 +405,7 @@ export function Ready({ shell }: { shell: Shell }) {
                 <div className="t-top"><KindIcon kind={t.kind} /><span className={`k-l t-${D.KINDS[t.kind].color}`}>{D.KINDS[t.kind].label}</span><span className="grow" />{t.mins ? <span className="muted sm-t"><Icon name="clock" size={12} /> {t.mins} min</span> : null}</div>
                 <b>{t.title}</b>{t.sub ? <span className="t-sub">{t.sub}</span> : null}
                 {t.unblocks ? <span className="t-unb"><Icon name="arrow" size={12} /> {t.unblocks}</span> : null}
+                {t.flash_note ? <span className="t-back"><Mark size={12} /> {t.flash_note.ok ? 'Flash looked into it · see what it found' : 'Flash couldn’t finish looking into it'}</span> : null}
                 <span className="t-go"><Mark size={16} /> {t.status === 'doing' ? `Continue with Flash${t.steps ? ` · ${t.step} of ${t.steps}` : ''}` : 'Start with Flash'} <Icon name="chevron" size={14} /></span></a>
             ))}</div>
           </section>
@@ -402,6 +418,19 @@ export function Ready({ shell }: { shell: Shell }) {
           </section>
         ) : null}
         {!open.length && !showApprove && n ? <p className="muted">Nothing of this kind right now.</p> : null}
+
+        {withFlash.length ? (
+          <section className="r-sec r-withflash">
+            <SecHead cls="ic-flash" icon={<Mark size={18} />} title="With Flash" n={withFlash.length} desc="Flash is working on what you asked. Each comes back to Ready for you by itself with what it found." />
+            <div className="card oc-list">{withFlash.map((f: any) => (
+              <div key={f.id} className="oc-row">
+                <span className="fu-spin" />
+                <div className="grow"><b>{f.title}</b><span>You said: “{String(f.comment ?? '').slice(0, 140)}”</span></div>
+                {f.via?.chat ? <a className="btn sm" href={`#/flash/${f.via.chat}`}>Open chat</a> : null}
+                {f.run_id ? <button className="btn sm ghost" onClick={shell.on('stopNow', f.run_id)}>Stop</button> : null}</div>
+            ))}</div>
+          </section>
+        ) : null}
 
         {later.length ? (
           <section className="r-sec r-later">
@@ -427,7 +456,7 @@ export function Ready({ shell }: { shell: Shell }) {
             <Col title="Discarded" icon="x" list={discarded} empty="Things you discard show up here. Flash learns from them." row={(r) => r.task ? <>
               <KindIcon kind={r.kind} size={14} /><div className="grow"><b>{r.title}</b><span>{D.KINDS[r.kind]?.label ?? 'Task'} · discarded {when(r.at)}</span></div>
               <button className="btn sm" onClick={shell.on('taskBack', r.id)}>Bring back</button></> : <>
-              <ToolIcon shell={shell} id={r.tool} /><div className="grow"><b>{r.title}</b><span>{r.label ?? r.kind} · discarded {when(r.at)}</span></div>
+              <ToolIcon shell={shell} id={r.tool} /><div className="grow"><b>{r.title}</b><span>{r.label ?? r.kind} · {r.feedback?.kind === 'edit' ? `sent back to Flash for a new version ${when(r.at)}` : `discarded ${when(r.at)}`}</span></div>
               <button className="btn sm" onClick={shell.on('restore', r.id)}>Bring back</button></>} />
           </div>
         </section>

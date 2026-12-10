@@ -36,15 +36,19 @@ function snapshot(items: any[]) {
   }));
 }
 
+/** Where a follow-up started from a chat (app 1.5.0): the chat Flash writes back into, and the task or approvals that
+ *  wait under With Flash meanwhile and come back with what it found. */
+export type FollowUpVia = { chat?: string; task?: string; items?: string[] };
+
 /** Start a follow-up now (the owner asked: it runs at once, past the daily budget). Returns its id. */
 /** `ref` points at work that isn't an approval (SEO & AEO: the Game plan task a question was for). */
-export async function startFollowUp(bid: number, f: { tool: string; source: string; comment: string; items: any[]; parent_id?: number | null; heading?: string; ref?: unknown }) {
+export async function startFollowUp(bid: number, f: { tool: string; source: string; comment: string; items: any[]; parent_id?: number | null; heading?: string; ref?: unknown; via?: FollowUpVia }) {
   const heading = clip(f.heading || f.items[0]?.sum?.headline || String(f.items[0]?.title ?? '').replace(/^\/[^:\s]*:\s*/, ''), 90);
   const title = f.source === 'answer' ? `Acting on your answer${heading ? ` about “${heading}”` : ''}`
     : f.source === 'reply' ? `Looking into your reply${heading ? ` about “${heading}”` : ''}`
       : f.source === 'research' ? `Researching${heading ? ` “${heading}”` : ' what you asked'}`
       : `Looking into what you said about “${heading || 'this'}”`;
-  const id = await store.addFollowUp(bid, { tool: f.tool, parent_id: f.parent_id ?? null, source: f.source, comment: String(f.comment ?? '').trim().slice(0, 4000), items: f.items.map((i) => String(i.id)), context: { items: snapshot(f.items), heading, ...(f.ref ? { ref: f.ref } : {}) }, title });
+  const id = await store.addFollowUp(bid, { tool: f.tool, parent_id: f.parent_id ?? null, source: f.source, comment: String(f.comment ?? '').trim().slice(0, 4000), items: f.items.map((i) => String(i.id)), context: { items: snapshot(f.items), heading, ...(f.ref ? { ref: f.ref } : {}), ...(f.via ? { via: f.via } : {}) }, title });
   const { startNow } = await import('./heartbeat.ts'); // loaded late: the heartbeat imports the tools, which import this file
   const run = await startNow(bid, 'core', 'follow_up', { id }, title);
   await store.patchFollowUp(bid, id, { run_id: run });
@@ -77,6 +81,8 @@ export async function runFollowUp(ctx: StepContext) {
   const dirs = hooks?.dirs ? await hooks.dirs(bid).catch(() => [] as string[]) : [];
   await hooks?.started?.(bid, { id: f.id, title: f.title, comment: f.comment, items, ref: f.context?.ref }).catch(() => {});
   const before = await thread(bid, f);
+  // Approvals the owner sent back for changes: Flash may keep them as they were, with its reasons (KEEP, app 1.5.0).
+  const sentBack = items.some((i) => i.status === 'discarded' && i.feedback?.kind === 'edit');
   const facts = await store.factsText(bid);
   const business = await store.getBusinessRow(bid);
 
@@ -109,6 +115,7 @@ ${facts.slice(0, 5000) || '(none yet)'}
 ${hooks?.actions ?? ''}
 FACT {"section": "about|sell|buyers|voice|proof|channels", "text": "<a fact the owner just told you, in their words>"}
 RULE {"text": "<a standing rule from the owner, e.g. 'Never hide pages from Google without asking'>"}  (all of Flash's work follows these)
+${sentBack ? `KEEP {"why": "<why you still recommend the version they saw, from what you found, 1–3 sentences>"}  (when, after looking into it, you think the version the owner saw is right as it is: it goes back to Ready for you as it was, with your reasons on it, for them to decide. Use it instead of a new draft, never with one)\n` : ''}
 ASK {"q": "<one question only the owner can answer>", "recommend": "<what you'd do and why, from what you found, 1–2 sentences>", "choices": ["<short answer>", "…"]}
    When you start a new draft (a redo or remake), that draft is your report: put anything the owner should know (what you
    found that differs from what they said, a fact to confirm) at the end of its instructions as "Tell the owner: …",
@@ -133,7 +140,9 @@ like a colleague, in plain words, no code words or file names in the UPDATE.`,
   if (!upd) {
     const why = r.error || 'Claude didn’t finish.';
     await hooks?.finished?.(bid, { id: f.id, title: title || f.title }, { ok: false, short: why }).catch(() => {});
-    await store.patchFollowUp(bid, f.id, { status: 'failed', done_at: new Date().toISOString() as any, result: { asked: '', checked: '', did: `I couldn’t finish looking into this: ${why} Reply to try again.` } });
+    const failed = { asked: '', checked: '', did: `I couldn’t finish looking into this: ${why} Reply to try again.` };
+    await store.patchFollowUp(bid, f.id, { status: 'failed', done_at: new Date().toISOString() as any, result: failed });
+    await reportBack(bid, f, failed, false).catch(() => {});
     throw new Error(why);
   }
 
@@ -150,6 +159,22 @@ like a colleague, in plain words, no code words or file names in the UPDATE.`,
         done.push({ did: a.k === 'RULE' ? `Saved a rule: “${text}”` : `Saved in Your business: “${text}”`, undo: { core: 'fact', section, text } });
         continue;
       }
+      if (a.k === 'KEEP' && sentBack) {
+        const why = clip(a.o.why, 700);
+        let n = 0;
+        for (const i of items) {
+          if (i.status !== 'discarded' || i.feedback?.kind !== 'edit') continue;
+          const r = await store.moveItem(bid, i.id, 'restore');
+          if (!r.item) continue;
+          n++;
+          await store.patchItem(bid, i.id, { feedback: null });
+          // The same as Bring back in Ready for you: its module hears it (Social posts gives the post its day back).
+          const { afterMove } = await import('./approvals.ts');
+          await afterMove(bid, r.item, 'restore');
+        }
+        if (n) done.push({ did: `Kept the version you saw and put it back in Ready for you, with my reasons: ${why}`, draft: true, kept: why });
+        continue;
+      }
       if (!hooks) continue;
       const res = await hooks.act(bid, items, a, f.comment, f.context?.ref);
       if (res) done.push({ did: res.did, undo: res.undo ?? null, link: res.link, tool: f.tool, ...(res.draft && { draft: true }) });
@@ -160,8 +185,60 @@ like a colleague, in plain words, no code words or file names in the UPDATE.`,
   const drafted = done.some((d) => d.draft) && !question;
   const result = { short: clip(upd.short, 120), asked: clip(upd.asked, 400), checked: clip(upd.checked, 700), did: clip(upd.did, 500), question, actions: done };
   await hooks?.finished?.(bid, { id: f.id, title: title || f.title }, { ok: true, short: result.short || result.did }).catch(() => {});
-  await store.patchFollowUp(bid, f.id, { status: 'done', result, done_at: new Date().toISOString() as any, ...(title && { title }), ...(drafted && { seen: true }) });
+  // An approval Flash looked into comes back with the findings written on it: it is the report (owner's call,
+  // 2026-12-09), so no separate update, unless Flash asks something.
+  const onItem = await reportBack(bid, { ...f, title: title || f.title }, result, true).catch(() => false);
+  await store.patchFollowUp(bid, f.id, { status: 'done', result, done_at: new Date().toISOString() as any, ...(title && { title }), ...((drafted || (onItem && !question)) && { seen: true }) });
   return { summary: `Update for you: ${result.did || title}`, output: { ...out, result } };
+}
+
+/** A follow-up started from a chat has ended (app 1.5.0): write what Flash found on the task or the approvals it was
+ *  about (they come back to Ready for you, at the top), and into the chat it started from. Returns true when the
+ *  findings are on an approval that is waiting for the owner again. */
+async function reportBack(bid: number, f: store.FollowUp, r: { short?: string; checked?: string; did?: string; question?: any; actions?: any[] }, ok: boolean) {
+  const via = (f.context?.via ?? null) as FollowUpVia | null;
+  if (!via) return false;
+  const at = new Date().toISOString();
+  const kept = (r.actions ?? []).find((a) => a.kept)?.kept as string | undefined;
+  const redrafting = (r.actions ?? []).some((a) => a.draft && !a.kept);
+  const note = { fu: f.id, at, ok, short: r.short ?? '', checked: r.checked ?? '', did: r.did ?? '', ...(kept && { kept }), ...(r.question?.q && { question: r.question.q }) };
+  let onItem = false;
+  let taskBack = false;
+  if (via.task) {
+    await store.patchTask(bid, via.task, { flash_note: note });
+    taskBack = (await store.listTasks(bid)).some((t: any) => t.id === via.task && t.status !== 'done');
+  }
+  for (const id of via.items ?? []) {
+    const it = await store.getItem(bid, id);
+    if (it?.status !== 'ready') continue;
+    if (redrafting) {
+      // Flash made a new version of an approval it was only asked to look into: the old one is retired the way "change
+      // it" retires one (sent back for a new version), so the owner never gets both.
+      const r = await store.moveItem(bid, id, 'discard');
+      if (!r.item) continue;
+      const fb = { kind: 'edit', text: `Flash made a new version after looking into it: ${f.comment}`.slice(0, 4000), next: 'redo', at };
+      await store.patchItem(bid, id, { feedback: fb });
+      const { decided } = await import('./approvals.ts');
+      await decided(bid, { ...r.item, feedback: fb }, 'edit');
+      continue;
+    }
+    await store.patchItem(bid, id, { flash_note: note }); onItem = true;
+  }
+  if (via.chat) {
+    const lines = [
+      ok ? '**I’m back with what I found.**' : '**I couldn’t finish looking into it.**',
+      r.checked ? `**What I checked:** ${r.checked}` : '',
+      kept ? `**I still recommend the version you saw:** ${kept}\n\nIt’s back in Ready for you for your OK.` : '',
+      r.did && !kept ? `**What I did:** ${r.did}` : '',
+      redrafting ? 'The new version comes back to Ready for you for your OK, with what I found on it.' : '',
+      onItem && !kept && !redrafting ? 'It’s back in Ready for you with this written on it.' : '',
+      taskBack ? 'The task is back in Ready for you.' : '',
+      r.question?.q ? `**One question for you:** ${r.question.q}${r.question.recommend ? `\n\nWhat I’d do: ${r.question.recommend}` : ''}\n\nAnswer here and I’ll carry on.` : '',
+    ].filter(Boolean);
+    const time = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    await store.appendChatMsg(bid, via.chat, { srv: `fu-${f.id}`, fu: f.id, from: 'flash', time, text: lines.join('\n\n') });
+  }
+  return onItem;
 }
 
 /** Put back what Flash did by itself in this follow-up (newest first). New drafts in Ready for you can be discarded there. */

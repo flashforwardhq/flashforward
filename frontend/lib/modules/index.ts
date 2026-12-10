@@ -48,6 +48,9 @@ export type Helpers = {
   finish: (task: any, note: string, text: string) => void;
   /** Save where a Flash task is (on the task's payload), so a reload continues from there. */
   saveTask: (task: any, patch: Record<string, unknown>) => void;
+  /** Ready for you (app 1.4.0): propose steps for a Flash task in its chat ("Use your suggestion", a choice, "It's
+   *  done"). Flash shows "Here's what I'll do… OK?" and nothing runs before the owner says yes (lib/ready-kinds.ts). */
+  propose: (task: any, steps: import('../ready-kinds.ts').Step[], say: string) => void;
   go: (hash: string) => void;
 };
 /** What a module adds to an approval in Ready for you, below its preview. */
@@ -85,8 +88,8 @@ export type Flow = {
   open: (task: any, c: FlowCtx) => void;
   say?: (task: any, text: string, c: FlowCtx) => boolean;
   restore?: (task: any, c: FlowCtx) => void;
-  /** Flash (Claude) read the conversation and thinks the owner has answered the task's question: `answer` is that answer,
-   *  complete, in the owner's words. The flow shows it for the owner to confirm; nothing is saved before they click. */
+  /** @deprecated since app 1.4.0, and no longer called. Flash now proposes saving the owner's answer and the owner says
+   *  yes first; give the task's tool a `ready.save` hook (src/tools/types.ts) instead. Kept so older modules still build. */
   heard?: (task: any, answer: string, c: FlowCtx) => void;
 };
 /** What a module's React page gets: the same as `view` (c.S, c.data, c.tab, c.h…). It draws again whenever the

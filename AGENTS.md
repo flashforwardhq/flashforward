@@ -34,7 +34,7 @@ Everything the app lists, counts or decides on is in Postgres (with no `DATABASE
 | Ready for you → approvals | Finished work waiting for the user's OK, then its delivery | `items` |
 | Ready for you → Flash tasks | Things to do together with Flash: answer, do, fix, reply, decide | `tasks` |
 | Flash chats → Allow / Deny cards | When a Flash task's chat works in a folder (publishing blocked), Claude Code's permission prompts come to the chat; the owner's answer goes back (`src/permits.ts`, `src/permit-mcp.ts`, official `@modelcontextprotocol/sdk`). These runs drop `--safe-mode` (it disables `--mcp-config`) and use `--strict-mcp-config --setting-sources project --disable-slash-commands` instead | `permits` |
-| Ready for you → Updates from Flash | A comment the owner left (discard or edits with words, a reply, an answer) worked as a task: Flash decides what it asks for, acts, and reports back (`src/followup.ts`) | `followups` |
+| Ready for you → Updates from Flash | A comment the owner left (discard or edits with words, a reply, an answer) worked as a task: Flash decides what it asks for, acts, and reports back (`src/followup.ts`). One started from a chat puts its task or approval under **With Flash** until it's done, then brings it back with the findings on it and in the chat (`context.via`, `with_flash`, `flash_note`) | `followups` |
 | Businesses | Everything below belongs to one business; the dashboard's switcher picks which | `businesses` |
 | Your business | Facts about the business that every tool writes from | `facts` |
 | Competitors | Found by Flash on the web (`found`), then kept, added by the user, or dropped | `competitors` |
@@ -359,6 +359,8 @@ is skipped with the reason, never loaded, and its queued runs wait for it (`src/
 **The contract** (what a module may rely on, and what 1.x keeps working):
 - `src/tools/types.ts`: `Tool`, `Step`, `StepContext`, `Planned`, `Need`, the hooks (`state`, `routes`, `feedback`,
   `followUp`, `workChats`, `approved` (with `now` / `retry`), `decided`, `plan`, `expect`);
+- `src/ready-hooks.ts` (1.4.0): `ReadyHookMap`, how a module's Flash tasks are finished from a chat (`save`, `done`), listed
+  in `READY` in `src/tools/index.ts`;
 - `frontend/lib/modules/index.ts` (was `web/src/modules/index.ts`): `register()`, the view helpers (`c.h`), `ui` pages;
 - the core helpers modules import: `db.ts` (`q`, `tx`), `store.ts`, `files.ts`, `config.ts`, `flash.ts` (`relay` and the
   prompts' helpers), `connectors.ts`, `heartbeat.ts` (`startNow`, `enqueue`), `media.ts`, `usage.ts`, `wake.ts`, `followup.ts`;

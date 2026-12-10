@@ -6,6 +6,7 @@ import { watchIg } from './connect.ts';
 import { profRestore, profTask } from './profile.ts';
 import { rivalsRestore } from './rivals.ts';
 import { flowOf } from './tasks.ts';
+import { restorePending } from './ready-chat.ts';
 import { clock, clone, esc, rid } from './util.ts';
 // ---------------------------------------------------------------- state
 export type Msg = { mode?: 'ask' | 'auto' | 'all'; from: 'flash' | 'you' | 'did'; text?: string; time?: string; card?: any; chips?: string[]; item?: string; items?: string[]; sent?: boolean; ran?: string[] };
@@ -16,6 +17,8 @@ export const S: any = {
   business: null as any, businesses: [] as any[], menu: false, adding: false, addBusy: false, addErr: '', removeArm: false,
   ready: [] as any[], approved: [] as any[], discarded: [] as any[], tasks: [] as any[], activity: [] as any[],
   laterItems: [] as any[], // approvals moved to a later day: back in Ready for you by themselves then
+  withFlashItems: [] as any[], // approvals Flash is looking into (app 1.5.0): back in Ready for you when it's done
+  busy: [] as number[], // follow-ups Flash is working on right now
   tools: clone(D.TOOLS), biz: [] as any[], rivals: [] as any[],
   // Flash's work on the server that this tab is watching (by run id), and files being read right here.
   runs: {} as Record<number, any>, fileRuns: {} as Record<string, any>,
@@ -31,8 +34,8 @@ export const S: any = {
   // Social posts and connectors
   ideas: [] as any[], docs: [] as any[], rivalPosts: [] as any[], followups: [] as any[], fuReply: 0, fuOpen: 0, stopAsk: null as null | { run: number; x: number; top: number; bottom: number }, connDefs: [] as any[], mods: {} as Record<string, any>, version: '', modules: [] as any[],
   connPick: {} as Record<string, string>, connErr: {} as Record<string, string>, connBusy: '', docCache: {} as Record<number, any>, docLoading: 0,
-  // arm: Research / Ask for changes was pressed above the message box, so the next message goes to Flash as that.
-  fl: { msgs: [] as Msg[], typing: false, draft: '', stick: true, arm: '' as '' | 'RESEARCH' | 'CHANGE', later: false },
+  // The open chat. Ready for you has no mode of its own here (app 1.4.0): Flash proposes, the owner says yes.
+  fl: { msgs: [] as Msg[], typing: false, draft: '', stick: true, doing: '' },
 };
 
 export const bizName = () => S.business?.name || 'your business';
@@ -48,6 +51,8 @@ export function openChat(id: string) {
   if (t?.flow === 'connect' && t.run && t.status !== 'done') watchIg(t, t.run);
   const f = t && flowOf(t);
   if (f && t.status !== 'done') f.flow.restore?.(t, f.ctx);
+  // An answer an older version noted but never saved: back as a proposal to say yes to.
+  if (t?.pending && t.status !== 'done') void restorePending(t);
 }
 export function newChat(title = 'New chat', msgs?: Msg[]) {
   const c = { id: rid('c'), title, when: 'Now', msgs: msgs ?? [{ from: 'flash', time: clock(), text: `New chat. I know what’s in Your business for ${bizName()}. What should we do?` }] };
@@ -67,7 +72,30 @@ export function ensureChat() {
 }
 
 /** Open tasks in Ready for you; one moved to later waits out of it until its day. */
-export const openTasks = () => S.tasks.filter((t: any) => t.status !== 'done' && !(t.later && new Date(t.later).getTime() > Date.now()));
+const withFlash = (t: any) => !!t.with_flash && S.busy.includes(Number(t.with_flash));
+export const openTasks = () => S.tasks.filter((t: any) => t.status !== 'done' && !(t.later && new Date(t.later).getTime() > Date.now()) && !withFlash(t));
+/** What Flash is working on for the owner right now (With Flash in Ready for you): its follow-ups, newest first. */
+export const busyFollowUps = () => S.followups.filter((f: any) => S.busy.includes(f.id));
+/** Messages Flash wrote into chats by itself (reporting back, app 1.5.0) that this page hasn't got yet. */
+export function mergeServerMsgs(chats: any[]) {
+  let n = 0;
+  for (const sc of chats ?? []) {
+    const srv = (sc.msgs ?? []).filter((m: any) => m?.srv);
+    if (!srv.length) continue;
+    const c = S.chats.find((x: any) => x.id === sc.id);
+    if (!c) { S.chats.unshift({ id: sc.id, title: sc.title, msgs: sc.msgs, updated_at: sc.updated_at }); n++; continue; }
+    for (const m of srv) if (!c.msgs.some((x: any) => x.srv === m.srv)) { c.msgs.push(m); n++; if (c.id === S.chatId) S.fl.stick = true; }
+  }
+  return n;
+}
+/** Reading Flash's report in the chat counts as reading it in Updates from Flash: only once the chat is on screen
+ *  (the Flash page or the dock), never for a chat opened in the background when the dashboard loads. */
+export function seenInChat(c: any) {
+  for (const m of c?.msgs ?? []) {
+    const f = m?.fu && S.followups.find((x: any) => x.id === m.fu);
+    if (f && !f.seen) { f.seen = true; void api.followUp(f.id, 'seen').catch(() => {}); }
+  }
+}
 export const laterTasks = () => S.tasks.filter((t: any) => t.status !== 'done' && t.later && new Date(t.later).getTime() > Date.now());
 // One approval per task (decided 2026-11-30): the page fixes of one task share \`group\` and are reviewed together;
 // publishing still goes page by page. An item without a group is its own.
@@ -115,5 +143,6 @@ export function render() {
   drawn++;
   for (const fn of listeners) fn();
   S.fl.stick = false;
+  if (S.chatId && (S.route === 'flash' || S.dock) && !document.hidden) seenInChat(S.chats.find((c: any) => c.id === S.chatId));
   if (S.business && !down) api.sync(S);
 }
