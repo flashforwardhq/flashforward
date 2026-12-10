@@ -193,6 +193,8 @@ src/brain.ts       runs the chosen agent isolated (Claude Code: `claude -p --saf
                    (and records what each call used); src/agents.ts and src/other-agents.ts for Codex and Antigravity
 src/agent-setup.ts the agent choice and its check; src/chrome.ts, chrome-session.ts, chrome-mcp.ts: FlashForward's Chrome
 src/browser.ts     fullBrowser(): the full browser for a step (whatever the owner is logged in to) and the rules for what needs their OK
+src/chrome-doctor.ts  why a Chrome run failed, in plain words with what to do (`explainChrome`, `chromeMessage`); the
+                   one Chrome check every Check Chrome button runs is `checkChromeNow` in src/agent-setup.ts
 src/profile.ts     the business profile interview (one turn at a time, structured answers)
 src/first-run.ts   firstRun(): a step that must finish once, tried each morning, then a Flash task
 src/usage.ts       usage: the label each call is recorded under (set around every run), recording, the Usage page's numbers
@@ -391,7 +393,7 @@ is skipped with the reason, never loaded, and its queued runs wait for it (`src/
   `FollowUpDrafts`), listed in `READY` and `FOLLOWUP_DRAFTS` in `src/tools/index.ts`; the dashboard helper
   `h.check(task)` for a task's own check button;
 - `frontend/lib/modules/index.ts` (was `web/src/modules/index.ts`): `register()`, the view helpers (`c.h`), `ui` pages;
-- the core helpers modules import: `db.ts` (`q`, `tx`), `store.ts`, `files.ts`, `config.ts`, `flash.ts` (`relay` and the
+- the core helpers modules import: `chrome-doctor.ts` and `agent-setup.ts`'s `checkChromeNow` (1.8.0), `db.ts` (`q`, `tx`), `store.ts`, `files.ts`, `config.ts`, `flash.ts` (`relay` and the
   prompts' helpers), `connectors.ts`, `heartbeat.ts` (`startNow`, `enqueue`), `media.ts`, `usage.ts`, `wake.ts`, `followup.ts`;
 - the core tables a module reads (`businesses`, `items`, `tasks`, `runs`, `facts`, `competitors`, `documents`).
 Adding to any of these is a core minor. Changing or removing one waits for 2.0: until then, keep the old one working

@@ -38,8 +38,9 @@ import { basename } from 'node:path';
 import { relay } from '../../src/flash.ts';
 import { AGENTS, defaultAgent, savedAgent } from '../../src/agents.ts';
 import { agentChrome } from '../../src/chrome.ts';
-import { withDownloadChallenge } from '../../src/agent-setup.ts';
-import type { ThinkOptions } from '../../src/brain.ts';
+import { checkChromeNow, withDownloadChallenge } from '../../src/agent-setup.ts';
+import type { ThinkOptions, ThinkResult } from '../../src/brain.ts';
+import { chromeMessage, explainChrome } from '../../src/chrome-doctor.ts';
 import { startNow } from '../../src/heartbeat.ts';
 import * as store from '../../src/store.ts';
 import { runSummarize, unsummed } from './lib/summary.ts';
@@ -125,7 +126,10 @@ async function work(ctx: StepContext, o: Pick<ThinkOptions, 'prompt' | 'chrome' 
   ctx.progress(out);
   return r;
 }
-const chromeDown = (err: string) => `Flash couldn’t use the connected browser. Check Settings → Agent and Chrome. ${err}`.trim();
+/** Why a Chrome run failed, in plain words with what to do (app 1.8.0, src/chrome-doctor.ts): never "check the setup". */
+const chromeDown = async (r: Pick<ThinkResult, 'error' | 'text' | 'chrome'>) => chromeMessage(explainChrome(r, (await savedAgent())?.id ?? defaultAgent()));
+/** A Chrome run that ended without its answer line: a Chrome tool failing is the reason, else `fallback`. */
+const noAnswer = async (r: ThinkResult, fallback: string) => r.ok && !r.chrome?.errors?.length ? fallback : chromeDown(r);
 const openTab = 'Open a tab of your own (tabs_context_mcp with createIfEmpty true, then tabs_create_mcp).';
 
 async function checkGoogleDownloads(ctx: StepContext, force = false) {
@@ -188,7 +192,7 @@ Report ready only after seeing Discover new keywords or Get search volume and fo
 Return one line: PLANNER {"status":"ready|choose_account|signed_out|needs_browser","tab":"<numeric tab id>","url":"<current Planner URL if ready>","name":"<account name as shown>","picked":"<customer ID if you clicked its row>","choices":[{"id":"000-000-0000","name":"<visible account name>","manager":false}]}.
 ${DATA}`,
   }, (key, value) => { if (key === 'PLANNER') result = value; }, { items: [] });
-  if (!result && !r.ok) throw new Error(chromeDown(r.error));
+  if (!result && !r.ok) throw new Error(await chromeDown(r));
   const tab = /^\d+$/.test(String(result?.tab ?? '')) ? String(result.tab) : retained || undefined;
   if (result?.status === 'ready' && typeof result.name === 'string') {
     const candidate = accountFromUrl(result.url, result.name);
@@ -270,7 +274,7 @@ Write one line: KP {"downloaded": true or false, "note": "<anything wrong, under
 Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write nothing else.`,
   }, (k, o) => { if (k === 'KP') out.kp = o; }, out);
   const file = r.ok ? await dl.newDownload(since, /\.csv$/i, new Set(), 20_000, r.downloadDir) : null;
-  if (!file) throw new Error(r.ok ? `Flash couldn't find the Keyword Planner export${out.kp?.note ? ` (${out.kp.note})` : ''}. ${r.downloadDir ? 'Try again in FlashForward Chrome.' : 'Check your Chrome Downloads settings and allow FlashForward to read the download folder.'}` : chromeDown(r.error));
+  if (!file) throw new Error(r.ok ? `Flash couldn't find the Keyword Planner export${out.kp?.note ? ` (${out.kp.note})` : ''}. ${r.downloadDir ? 'Try again in FlashForward Chrome.' : 'Check your Chrome Downloads settings and allow FlashForward to read the download folder.'}` : await chromeDown(r));
   const text = dl.readText(file);
   const tbl = dl.table(dl.parseCsv(text, text.includes('\t') ? '\t' : ','), [/^Keyword$/i, /^Avg\. monthly searches$/i]);
   for (const x of tbl) {
@@ -408,7 +412,7 @@ const everDone = async (bid: number, step: string) =>
 export const seo: Tool = {
   id: 'seo', name: 'SEO & AEO',
   // This module's version: bump it with every change here (AGENTS.md → Versions). Changes: CHANGELOG.md in this folder.
-  version: '1.7.0', requires: '1.7.0',
+  version: '1.7.1', requires: '1.8.0',
   steps: {
     google_download: {
       label: 'Checking Chrome downloads', manual: true, thinks: true, timeoutMs: 3 * 60_000,
@@ -428,12 +432,13 @@ export const seo: Tool = {
         const bid = ctx.business!;
         const agent = (await savedAgent())?.id ?? defaultAgent();
         const profiles = agent === 'claude' ? claudeExtension() : [];
-        if (agent === 'claude' && !profiles.length) {
-          const note = 'The Claude extension isn’t installed in Chrome on this computer.';
-          await S.setCheck(bid, 'claude_chrome', { ok: false, note, installed: false, agent });
-          throw new Error(`${note} Install it from claude.com/chrome, sign in, then check again.`);
-        }
         const out: any = { items: [] };
+        // Chrome put off at the start ("Set up later") is only "not yet" (app 1.8.0): this runs the one Chrome check,
+        // which marks it connected when it passes. Before, every Chrome job (this one too) was refused while skipped.
+        try { await checkChromeNow(ctx.signal); } catch (e: any) {
+          await S.setCheck(bid, 'claude_chrome', { ok: false, note: e.message, installed: agent !== 'claude' || !!profiles.length, agent });
+          throw e;
+        }
         let page: any = null;
         const r = await work(ctx, {
           chrome: READ_ONLY_CHROME,
@@ -443,9 +448,9 @@ CHROME {"ok": true, "title": "<the page's title>"}
 Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write nothing else.`,
         }, (k, o) => { if (k === 'CHROME') page = o; }, out);
         if (!page?.ok) {
-          const note = chromeDown(r.error);
+          const note = await chromeDown(r);
           await S.setCheck(bid, 'claude_chrome', { ok: false, note, installed: agent !== 'claude' || !!profiles.length, agent });
-          throw new Error(r.ok ? note : chromeDown(r.error));
+          throw new Error(note);
         }
         await S.setCheck(bid, 'claude_chrome', { ok: true, note: `Works in Chrome with ${AGENTS[agent].name}`, installed: true, agent });
         await syncSetup(bid);
@@ -489,7 +494,7 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
         const bid = ctx.business!;
         const [business, site, agent] = await Promise.all([store.getBusinessRow(bid), S.getSite(bid), savedAgent()]);
         if (!business) throw new Error('Choose a business first.');
-        if (agent && agent.browser !== 'connected') throw new Error('Connect Chrome in Settings → Agent and Chrome, then try again.');
+        if (agent && agent.browser !== 'connected') await checkChromeNow(ctx.signal); // put off at the start: check it now (app 1.8.0)
         const profile = (agent?.id ?? defaultAgent()) === 'claude' ? 'claude' : 'dedicated';
         const previous = site.checks.planner;
         const pending = previous?.profile === profile && !previous.ok ? previous : undefined;
@@ -611,7 +616,7 @@ Write one line:
 INDEX {"found": true or false, "logged_in": true or false, "exported": true or false, "note": "<anything wrong, under 15 words>"}
 Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write nothing else.`,
         }, (k, o) => { if (k === 'INDEX') g = o; }, out);
-        if (!g) throw new Error(r.ok ? 'Flash couldn’t open Search Console.' : chromeDown(r.error));
+        if (!g) throw new Error(await noAnswer(r, 'Flash couldn’t open Search Console.'));
         if (!g.logged_in) throw new Error('Chrome isn’t signed in to Google. Sign in with the account that owns the site in Search Console.');
         if (!g.found) throw new Error(`Search Console didn’t show the Page indexing report${g.note ? ` (${g.note})` : ''}.`);
         await new Promise((res) => setTimeout(res, 3000));
@@ -693,7 +698,7 @@ Write one line:
 GSC {"found": true or false, "logged_in": true or false, "property": "<the resource_id that worked>", "exported": <how many downloads you started, 0-3>, "note": "<anything wrong, under 15 words>"}
 Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write nothing else.`,
         }, (k, o) => { if (k === 'GSC') g = o; }, out);
-        if (!g) throw new Error(r.ok ? 'Flash couldn’t verify the Search Console property. Open Search Console in the connected browser and try again.' : chromeDown(r.error));
+        if (!g) throw new Error(await noAnswer(r, 'Flash couldn’t verify the Search Console property. Open Search Console in the connected browser and try again.'));
         if (g.logged_in === false) throw new Error('Google is asking you to sign in. Select Open Search Console, sign in there, then try again.');
         if (g.found !== true) throw new Error('This Google account can’t access the Search Console property for ' + host + '. Switch accounts in Search Console or ask the property owner for access, then try again.');
         const reportName = gscExportName(host);

@@ -4,6 +4,29 @@ The app's own changes: the loop, approvals, connectors, the database and the das
 own changelog in its folder (`modules/<id>/CHANGELOG.md`). How versions work: [AGENTS.md → Versions](AGENTS.md#versions)
 and [RELEASING.md](RELEASING.md).
 
+## 1.8.0 (2026-12-10)
+
+**Onboarding, phase 1: every Chrome error says why and what to do, and "Set up later" is never a trap** (owner's call,
+2026-12-10, after a customer got stuck). They opened FlashForward in Edge on a Mac without Chrome, installed Chrome,
+then Claude in Chrome, then signed in to it, and at every step got an error with no reason. After pressing Set up later
+they stayed stuck even once everything worked.
+- **Why the errors were empty.** Claude Code finishes a run "successfully" even when Claude in Chrome isn't there, so
+  the check only saw "no code came back" and said "Check the Chrome setup steps". The reason was there and thrown away:
+  the Chrome tool's own error ("Browser extension is not connected…") and Claude Code's report of the Claude in Chrome
+  connection when it starts. `brain.ts` now keeps both (`ThinkResult.chrome`, additive).
+- **Plain words, with what to do** (`src/chrome-doctor.ts`): Chrome isn't on this Mac (FlashForward works in Chrome,
+  not Edge or Safari); Claude in Chrome isn't installed; Claude Code isn't linked to Chrome (`claude --chrome`); Claude
+  Code couldn't reach Claude in Chrome; Claude in Chrome isn't signed in; it asked for a site permission; Claude Code
+  reached its usage limit or isn't signed in. Something it doesn't recognise still shows the words that came back, and
+  a check that times out says so. An error is never empty.
+- **"Set up later" is only "not yet".** Every Chrome job was refused while Chrome was skipped, SEO's own Check Chrome
+  too, so fixing Chrome didn't help: only Settings → Agent and Chrome → Check Chrome cleared it, and nothing said so.
+  Now every Check Chrome (Settings, SEO's "Get your computer ready", the Keyword Planner check) runs the one check
+  (`checkChromeNow` in `src/agent-setup.ts`), and when it passes Chrome is connected for every job.
+- Chrome installed in your own Applications folder (`~/Applications`) is found too.
+- Checked: `test/chrome-doctor.test.ts` (a fake `claude` that breaks like a missing extension, then works; never the
+  real Claude Code or your Chrome).
+
 ## 1.7.0 (2026-12-10)
 
 **Every Ready for you task works the same way now.** The last task chats that acted on a word you typed move to the

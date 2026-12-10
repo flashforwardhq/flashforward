@@ -4,6 +4,7 @@ import { think } from './brain.ts';
 import { agentChrome } from './chrome.ts';
 import { config } from './config.ts';
 import { q } from './db.ts';
+import { chromeMessage, explainChrome } from './chrome-doctor.ts';
 
 const browserChecks = new Map<string, string>();
 export const browserChallenge = (id: string) => browserChecks.get(id);
@@ -76,37 +77,63 @@ export async function configureBrowser(action: string, revision: unknown, signal
     return agent;
   }
   if (action === 'check') {
-    if (agent.id !== 'claude') await agentChrome.launch();
-    const key = randomUUID();
-    const code = `FLASH-${randomBytes(8).toString('hex')}`;
-    const url = `http://127.0.0.1:${config.port}/chrome-check/${key}`;
-    browserChecks.set(key, code);
-    try {
-      const prompt = agent.id === 'claude'
-        ? `Open a new Chrome tab and navigate to ${url}. Type FlashForward into the field labeled Test input, then click Check input. Read the code that appears, close your tab, and reply with that code only.`
-        : `Call the flash_chrome navigate tool with ${url}. Call type_text on the Test input element with the text FlashForward. Use the element IDs returned by type_text to click Check input. Reply with the code shown in the resulting page text.`;
-      const result = await think({
-        prompt,
-        model: resolvedModel(agent.id, agent),
-        chrome: ['tabs_context_mcp', 'tabs_create_mcp', 'navigate', 'get_page_text', 'read_page', 'find', 'computer', 'form_input', 'tabs_close_mcp'],
-        chromeInteraction: { origins: [new URL(url).origin], type: true, clickLabels: ['Check input'] }, chromeProbe: url,
-        signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
-      }, agent.id);
-      if (signal.aborted) throw new Error('The check was cancelled.');
-      if (!result.ok || !result.text.includes(code)) throw new Error(`Flash couldn’t type and click on the Chrome test page. Check the Chrome setup steps and try again. ${result.error}`.trim());
-    } finally { browserChecks.delete(key); }
+    await liveChromeCheck(agent, signal);
   } else if (action !== 'skip') {
     throw new Error('Choose Check Chrome or Set up later.');
   } else if (agent.browser === 'connected') {
     return agent;
   }
-  const browser = action === 'check' ? 'connected' : 'skipped';
+  return saveBrowser(agent, revision, action === 'check' ? 'connected' : 'skipped');
+}
+
+/**
+ * The Chrome check, from anywhere (app 1.8.0): Settings, SEO's "Get your computer ready", the Keyword Planner check.
+ * Chrome put off ("Set up later") is only "not yet": a check that passes marks it connected for every job, so nobody
+ * gets stuck behind "skipped" again. Throws a plain reason with what to do (src/chrome-doctor.ts) when it fails.
+ */
+export async function checkChromeNow(signal: AbortSignal) {
+  const agent = await savedAgent();
+  if (!agent) throw new Error('Choose your agent first: Settings → Agent and Chrome.');
+  if (agent.browser === 'connected') return agent;
+  await liveChromeCheck(agent, signal);
+  return saveBrowser(agent, agent.revision, 'connected');
+}
+
+/** Open a local test page in Chrome, type and click: the proof Flash can use it. Throws why, never an empty error. */
+async function liveChromeCheck(agent: AgentSetup, signal: AbortSignal) {
+  if (agent.id !== 'claude') {
+    try { await agentChrome.launch(); } catch (e: any) { throw new Error(chromeMessage(explainChrome({ error: e.message }, agent.id))); }
+  }
+  const key = randomUUID();
+  const code = `FLASH-${randomBytes(8).toString('hex')}`;
+  const url = `http://127.0.0.1:${config.port}/chrome-check/${key}`;
+  browserChecks.set(key, code);
+  try {
+    const prompt = agent.id === 'claude'
+      ? `Open a new Chrome tab and navigate to ${url}. Type FlashForward into the field labeled Test input, then click Check input. Read the code that appears, close your tab, and reply with that code only.`
+      : `Call the flash_chrome navigate tool with ${url}. Call type_text on the Test input element with the text FlashForward. Use the element IDs returned by type_text to click Check input. Reply with the code shown in the resulting page text.`;
+    const result = await think({
+      prompt,
+      model: resolvedModel(agent.id, agent),
+      chrome: ['tabs_context_mcp', 'tabs_create_mcp', 'navigate', 'get_page_text', 'read_page', 'find', 'computer', 'form_input', 'tabs_close_mcp'],
+      chromeInteraction: { origins: [new URL(url).origin], type: true, clickLabels: ['Check input'] }, chromeProbe: url,
+      signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
+    }, agent.id);
+    if (signal.aborted) throw new Error('The check was cancelled.');
+    if (!result.ok || !result.text.includes(code)) {
+      const timedOut = result.error === 'Stopped.' && !signal.aborted;
+      throw new Error(chromeMessage(explainChrome(timedOut ? { ...result, error: 'No answer from Chrome in 2 minutes' } : result, agent.id)));
+    }
+  } finally { browserChecks.delete(key); }
+}
+
+async function saveBrowser(agent: AgentSetup, revision: unknown, browser: 'connected' | 'skipped') {
   const [row] = await q(`UPDATE settings SET value = jsonb_set(value - 'codexChromeThread', '{browser}', to_jsonb($2::text)), updated_at = now()
     WHERE key = 'agent_setup' AND value->>'revision' = $1
       AND ($2::text <> 'skipped' OR value->>'browser' <> 'connected' OR
         (value->>'id' = 'codex' AND value ? 'codexChromeThread')) RETURNING value`, [agent.revision, browser]);
   if (row) return row.value as AgentSetup;
   const latest = await savedAgent();
-  if (latest?.revision === revision && latest.browser === 'connected') return latest;
+  if (latest && latest.revision === revision && latest.browser === 'connected') return latest;
   throw new Error('The selected agent changed. Reload this page and try again.');
 }

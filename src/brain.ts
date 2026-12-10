@@ -57,7 +57,10 @@ export type ThinkOptions = {
 };
 export type ThinkResult = { ok: boolean; text: string; ms: number; error: string; downloadDir?: string;
   /** What it used, as Claude Code reported it (also recorded for the Usage page). */
-  used?: { input: number; output: number; cacheRead: number; cacheWrite: number; turns: number; usd: number } };
+  used?: { input: number; output: number; cacheRead: number; cacheWrite: number; turns: number; usd: number };
+  /** A run with Chrome (app 1.8.0): Claude Code's report of the Claude in Chrome connection at start, and the Chrome
+   *  tools' own error messages. Kept so a failure can say why (src/chrome-doctor.ts), not "check the setup". */
+  chrome?: { status?: string; errors: string[] } };
 
 export async function think(o: ThinkOptions, checkAgent?: AgentId): Promise<ThinkResult> {
   const setup = checkAgent ? null : await savedAgent();
@@ -65,7 +68,7 @@ export async function think(o: ThinkOptions, checkAgent?: AgentId): Promise<Thin
   const fail = (error: string): ThinkResult => ({ ok: false, text: '', ms: 0, error });
   if (o.signal?.aborted) return fail('Stopped.');
   if (o.chrome?.length && setup && setup.browser !== 'connected') {
-    return fail('Connect Chrome for your agent in Settings → Agent and Chrome, then try again.');
+    return fail('Chrome isn’t connected for Flash yet. Press Check Chrome (on this card, or in Settings → Agent and Chrome): once it passes, this works.');
   }
   const model = o.model !== undefined ? (o.model.trim() || undefined) : resolvedModel(id, setup);
   if (id === 'claude') return thinkWithClaude({ ...o, model });
@@ -120,6 +123,8 @@ function thinkWithClaude(o: ThinkOptions): Promise<ThinkResult> {
     let settled = false;
     let used: ThinkResult['used'];
     let model = o.model ?? config.model;
+    const chrome: NonNullable<ThinkResult['chrome']> = { errors: [] };
+    const toolName = new Map<string, string>();
     const done = (r: Partial<ThinkResult>) => {
       if (settled) return;
       settled = true;
@@ -128,7 +133,7 @@ function thinkWithClaude(o: ThinkOptions): Promise<ThinkResult> {
       // Recorded even when it failed or was stopped: the tokens were still used.
       if (used) void recordUse({ service: 'claude', model, ok: !!r.ok, input: used.input, output: used.output, cacheRead: used.cacheRead,
         cacheWrite: used.cacheWrite, turns: used.turns, ms, cost: used.usd, costKind: 'reported' });
-      resolve({ ok, text, ms, error: '', used, ...r });
+      resolve({ ok, text, ms, error: '', used, ...(browser.length ? { chrome } : {}), ...r });
     };
     const child = spawn('claude', args, { cwd, env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
     let killT: NodeJS.Timeout | null = null;
@@ -143,13 +148,23 @@ function thinkWithClaude(o: ThinkOptions): Promise<ThinkResult> {
     createInterface({ input: child.stdout }).on('line', (line) => {
       let e: any;
       try { e = JSON.parse(line); } catch { return; }
-      if (e.type === 'assistant') {
+      if (e.type === 'system' && e.subtype === 'init') {
+        const s = (e.mcp_servers ?? []).find((x: any) => x?.name === 'claude-in-chrome');
+        if (browser.length) chrome.status = s ? String(s.status ?? '') : 'missing';
+      } else if (e.type === 'assistant') {
         for (const c of e.message?.content ?? []) {
           if (c.type === 'text') { text += c.text; o.onEvent?.({ t: 'text', text: c.text }); }
-          if (c.type === 'tool_use') o.onEvent?.({ t: 'tool', id: c.id, name: c.name, input: c.input });
+          if (c.type === 'tool_use') { toolName.set(c.id, String(c.name ?? '')); o.onEvent?.({ t: 'tool', id: c.id, name: c.name, input: c.input }); }
         }
       } else if (e.type === 'user') {
-        for (const c of e.message?.content ?? []) if (c?.type === 'tool_result') o.onEvent?.({ t: 'tool_done', id: c.tool_use_id, ok: !c.is_error });
+        for (const c of e.message?.content ?? []) if (c?.type === 'tool_result') {
+          // A Chrome tool's own error ("extension not connected"…): the reason a Chrome run failed (app 1.8.0).
+          if (c.is_error && toolName.get(c.tool_use_id)?.startsWith('mcp__claude-in-chrome__') && chrome.errors.length < 5) {
+            const said = typeof c.content === 'string' ? c.content : Array.isArray(c.content) ? c.content.map((x: any) => x?.text ?? '').join(' ') : '';
+            if (said.trim()) chrome.errors.push(said.trim().slice(0, 400));
+          }
+          o.onEvent?.({ t: 'tool_done', id: c.tool_use_id, ok: !c.is_error });
+        }
       } else if (e.type === 'result') {
         ok = e.subtype === 'success';
         // With a schema, the answer is the structured output (the text around its tool call is dropped).

@@ -4,6 +4,15 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a check, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.7.1 (2026-12-10)
+
+Needs app 1.8.0. Chrome errors on Setup say why and what to do (app 1.8.0's `src/chrome-doctor.ts`), instead of "Flash
+couldn't use the connected browser. Check Settings → Agent and Chrome." **Check Chrome** on "Get your computer ready"
+and the Keyword Planner check work after "Set up later": they run the app's Chrome check, which marks Chrome connected
+when it passes (before, they were refused while Chrome was skipped, with no way past it there). It no longer stops
+early when it can't find the extension's folder: the check itself says what's missing. Reading Search Console says
+why when a Chrome tool failed. The extension check moved to the app (`claudeExtension`, still exported here).
+
 ## 1.7.0 (2026-12-10)
 
 Needs app 1.7.0. **A robot check on the free path asks you for help** (owner's call, 2026-12-10). Debug Chrome is a new,

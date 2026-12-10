@@ -1,9 +1,7 @@
 // Onboarding for SEO & AEO, as Flash tasks in Ready for you. Steps done in one sitting are one task, and each task's
 // chat (modules/seo/page-setup.ts) walks through its steps in order. Whether a step is done is never stored on the
 // task: it's read from what's really there (a saved site, a connected key, a passed check), so it can't drift.
-import { existsSync, readdirSync } from 'node:fs';
-import { homedir, platform } from 'node:os';
-import { join } from 'node:path';
+import { homedir } from 'node:os';
 import * as store from '../../../src/store.ts';
 import { q } from '../../../src/db.ts';
 import { defaultAgent, savedAgent, type AgentId } from '../../../src/agents.ts';
@@ -110,15 +108,5 @@ export async function syncSetup(bid: number) {
 }
 
 /** Profiles of this computer's Chrome that have the Claude in Chrome extension. Reads the folder names only. */
-export function claudeExtension(): string[] {
-  const roots = platform() === 'darwin' ? [join(homedir(), 'Library/Application Support/Google/Chrome')]
-    : platform() === 'win32' ? [join(process.env.LOCALAPPDATA ?? '', 'Google/Chrome/User Data')]
-    : [join(homedir(), '.config/google-chrome'), join(homedir(), '.config/chromium')];
-  const ID = 'fcoeoabgfenejglbffodgkkbkcdhcgfn';
-  const found: string[] = [];
-  for (const r of roots) {
-    if (!existsSync(r)) continue;
-    for (const p of readdirSync(r)) if (existsSync(join(r, p, 'Extensions', ID))) found.push(p);
-  }
-  return found;
-}
+/** The Chrome profiles with Claude in Chrome installed: the core's check now (app 1.8.0, src/chrome-doctor.ts). */
+export { claudeExtension } from '../../../src/chrome-doctor.ts';
