@@ -66,21 +66,46 @@ export function ensureChat() {
     card: prof && prof.status !== 'done' ? { type: 'task', id: prof.id } : undefined }]);
 }
 
-/** Open tasks in Ready for you; one moved to later waits out of it until its day. */
-export const openTasks = () => S.tasks.filter((t: any) => t.status !== 'done' && !(t.later && new Date(t.later).getTime() > Date.now()));
-export const laterTasks = () => S.tasks.filter((t: any) => t.status !== 'done' && t.later && new Date(t.later).getTime() > Date.now());
-// One approval per task (decided 2026-11-30): the page fixes of one task share \`group\` and are reviewed together;
+const CORE_META: Record<string, { name: string; color: string; icon: string }> = {
+  business: { name: 'Your business', color: 'gray', icon: 'book' },
+  core: { name: 'FlashForward', color: 'gray', icon: 'sparkle' },
+};
+/** Which module/tool a task belongs to (older rows without `tool` fall back from their `flow`). */
+export function taskTool(t: any): string {
+  if (t?.tool) return String(t.tool);
+  if (t?.flow === 'profile' || t?.flow === 'competitors') return 'business';
+  if (String(t?.flow ?? '').startsWith('seo')) return 'seo';
+  return 'core';
+}
+/** Display name, colour and icon for a task's or item's module/tool. */
+export function toolMeta(id?: string) {
+  const key = String(id || 'core');
+  const t = tool(key);
+  if (t) return { id: key, name: t.name as string, color: t.color as string, icon: t.icon as string };
+  const c = CORE_META[key];
+  if (c) return { id: key, ...c };
+  return { id: key, name: key, color: 'gray', icon: 'clock' };
+}
+/** Whether a module/tool is switched on (non-toggleable core/business tasks are always on). */
+export const toolOn = (id?: string) => { const t = id ? tool(id) : null; return t ? !!t.on : true; };
+
+/** Active approvals in Ready for you (items of turned-off modules stay hidden until turned back on). */
+export const readyItems = () => S.ready.filter((r: any) => toolOn(r.tool));
+/** Open tasks in Ready for you; one moved to later or belonging to an off module waits out of it. */
+export const openTasks = () => S.tasks.filter((t: any) => t.status !== 'done' && toolOn(taskTool(t)) && !(t.later && new Date(t.later).getTime() > Date.now()));
+export const laterTasks = () => S.tasks.filter((t: any) => t.status !== 'done' && toolOn(taskTool(t)) && t.later && new Date(t.later).getTime() > Date.now());
+// One approval per task (decided 2026-11-30): the page fixes of one task share `group` and are reviewed together;
 // publishing still goes page by page. An item without a group is its own.
 export const gkey = (r: any) => String(r?.group || r?.id);
-export const groupOf = (r: any): any[] => (r ? S.ready.filter((x: any) => gkey(x) === gkey(r)) : []);
-export const groupHeads = (): any[] => { const seen = new Set<string>(); return S.ready.filter((x: any) => { const k = gkey(x); if (seen.has(k)) return false; seen.add(k); return true; }); };
+export const groupOf = (r: any): any[] => (r ? readyItems().filter((x: any) => gkey(x) === gkey(r)) : []);
+export const groupHeads = (): any[] => { const seen = new Set<string>(); return readyItems().filter((x: any) => { const k = gkey(x); if (seen.has(k)) return false; seen.add(k); return true; }); };
 // Updates from Flash (src/followup.ts): what Flash is doing with a comment you left, and what it did.
-export const fuNew = () => S.followups.filter((f: any) => (f.status === 'done' || f.status === 'failed') && !f.seen);
+export const fuNew = () => S.followups.filter((f: any) => (f.status === 'done' || f.status === 'failed') && !f.seen && toolOn(f.tool));
 /** To approve: approvals (one per task) plus Flash's updates (Got it / Reply / Undo work like Approve / Ask for edits / Discard). */
 export const toApprove = () => groupHeads().length + fuNew().length;
 export const fuSel = () => (String(S.sel).startsWith('fu-') ? fuNew().find((f: any) => `fu-${f.id}` === S.sel) ?? null : null);
-export const selOk = (id: string) => S.ready.some((r: any) => r.id === id) || fuNew().some((f: any) => `fu-${f.id}` === id);
-export const firstSel = () => (fuNew()[0] ? `fu-${fuNew()[0].id}` : S.ready[0]?.id ?? '');
+export const selOk = (id: string) => readyItems().some((r: any) => r.id === id) || fuNew().some((f: any) => `fu-${f.id}` === id);
+export const firstSel = () => (fuNew()[0] ? `fu-${fuNew()[0].id}` : readyItems()[0]?.id ?? '');
 export const needsYou = () => toApprove() + openTasks().length;
 export const tool = (id: string): any => S.tools.find((t: any) => t.id === id) ?? D.SOON.find((t) => t.id === id);
 export const isSoon = (id: string) => D.SOON.some((t) => t.id === id);

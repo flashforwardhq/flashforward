@@ -23,7 +23,7 @@ export async function competitorTask(bid: number) {
   const run = await startStep(bid, 'find_competitors', {}, 'After reading your website');
   await store.putTask(bid, {
     kind: 'decide', title: 'Find your competitors', position: 1,
-    flow: 'competitors', run, mins: 2,
+    flow: 'competitors', tool: 'business', run, mins: 2,
     sub: 'Flash searches the web for the businesses your buyers compare you with. You keep the right ones and add any it missed.',
     unblocks: 'Social posts learns from what they post',
   });

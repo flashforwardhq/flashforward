@@ -122,7 +122,7 @@ function UpdatePanel({ shell, x, queue, pos }: { shell: Shell; x: any; queue: Re
     <div className="ready">
       <nav className="queue" aria-label="Items to review">{queue}</nav>
       <article className="card item">
-        <div className="item-h"><span className="chip fu-chip"><Mark size={12} /> Update from Flash</span><span className="muted">{x.title}</span><span className="grow" /><span className="muted sm-t">{pos}</span></div>
+        <div className="item-h"><span className="chip fu-chip"><Mark size={12} /> Update from Flash</span>{x.tool ? <span className={`chip c-${shell.toolMeta(x.tool).color}`}>{shell.toolMeta(x.tool).name}</span> : null}<span className="muted">{x.title}</span><span className="grow" /><span className="muted sm-t">{pos}</span></div>
         <h2 className="item-t">{fuShort(x)}</h2>
         {fromChat(x) ? <><p className="r-lbl">You asked</p><p className="r-why">{r.asked}</p></>
           : <><p className="r-lbl">You said</p><p className="r-why">“{said.slice(0, 240)}{said.length > 240 ? '…' : ''}”</p></>}
@@ -205,7 +205,7 @@ function Review({ shell }: { shell: Shell }) {
   const upQueue = ups.map((u: any) => <a key={`fu-${u.id}`} className={`q-item ${fx?.id === u.id ? 'on' : ''}`} href={`#/ready/fu-${u.id}`}><span className="mi fu-mi"><Mark size={14} /></span><div className="grow"><span>Update from Flash</span><b>{fuShort(u)}</b></div></a>);
   const total = shell.toApprove();
   const heads = shell.groupHeads();
-  if (fx || !S.ready.length) {
+  if (fx || !heads.length) {
     const x = fx ?? ups[0];
     return <UpdatePanel shell={shell} x={x} pos={`${ups.indexOf(x) + 1} of ${total}`} queue={<>{upQueue}{heads.map((h: any) => <QueueItem key={h.id} shell={shell} x={h} on={false} />)}</>} />;
   }
@@ -275,7 +275,7 @@ function Review({ shell }: { shell: Shell }) {
  *  whole post with the module's own controls; and the reasons the module recorded. */
 function ReadyDrawer({ shell }: { shell: Shell }) {
   const { S } = shell;
-  if (!S.drawer || !S.ready.length) return null;
+  if (!S.drawer || !shell.readyItems().length) return null;
   const r = shell.current();
   if (!simpleKind(r)) return null;
   const g = shell.groupOf(r), s = sumOf(g);
@@ -366,8 +366,8 @@ export function Ready({ shell }: { shell: Shell }) {
   const counts: [string, number][] = [['all', n], ['approve', approve], ...(['fix', 'reply', 'answer', 'do', 'decide'] as const).map((k) => [k, tasks.filter((t: any) => t.kind === k).length] as [string, number])];
   const done = S.tasks.filter((t: any) => t.status === 'done' && !t.discarded_at);
   // Moved to later from a chat: out of Ready for you until their day; "Bring back now" any time.
-  const later = [...shell.laterTasks().map((t: any) => ({ what: 'tasks', id: t.id, title: t.title, label: D.KINDS[t.kind]?.label ?? 'Task', later: t.later, kind: t.kind })),
-    ...(S.laterItems ?? []).map((r: any) => ({ what: 'items', id: r.id, title: r.sum?.headline || r.title, label: r.label ?? r.kind, later: r.later, tool: r.tool }))]
+  const later = [...shell.laterTasks().map((t: any) => ({ what: 'tasks', id: t.id, title: t.title, label: D.KINDS[t.kind]?.label ?? 'Task', later: t.later, kind: t.kind, tool: shell.taskTool(t) })),
+    ...(S.laterItems ?? []).filter((r: any) => shell.toolOn(r.tool)).map((r: any) => ({ what: 'items', id: r.id, title: r.sum?.headline || r.title, label: r.label ?? r.kind, later: r.later, tool: r.tool }))]
     .sort((a, b) => String(a.later).localeCompare(String(b.later)));
   const discarded = [...S.discarded, ...S.tasks.filter((t: any) => t.status === 'done' && t.discarded_at).map((t: any) => ({ ...t, task: true, at: t.discarded_at }))]
     .sort((a: any, b: any) => String(b.at ?? '').localeCompare(String(a.at ?? '')));
@@ -385,13 +385,16 @@ export function Ready({ shell }: { shell: Shell }) {
         {open.length ? (
           <section className="r-sec r-tasks">
             <SecHead cls="ic-flash" icon={<Mark size={18} />} title="Do these with Flash" n={open.length} desc="Tasks that need your input. Tap one and Flash walks you through it in a chat." />
-            <div className="t-grid">{open.map((t: any) => (
-              <a key={t.id} className="card t-card" href={`#/task/${t.id}`}>
-                <div className="t-top"><KindIcon kind={t.kind} /><span className={`k-l t-${D.KINDS[t.kind].color}`}>{D.KINDS[t.kind].label}</span><span className="grow" />{t.mins ? <span className="muted sm-t"><Icon name="clock" size={12} /> {t.mins} min</span> : null}</div>
-                <b>{t.title}</b>{t.sub ? <span className="t-sub">{t.sub}</span> : null}
-                {t.unblocks ? <span className="t-unb"><Icon name="arrow" size={12} /> {t.unblocks}</span> : null}
-                <span className="t-go"><Mark size={16} /> {t.status === 'doing' ? `Continue with Flash${t.steps ? ` · ${t.step} of ${t.steps}` : ''}` : 'Start with Flash'} <Icon name="chevron" size={14} /></span></a>
-            ))}</div>
+            <div className="t-grid">{open.map((t: any) => {
+              const m = shell.toolMeta(shell.taskTool(t));
+              return (
+                <a key={t.id} className="card t-card" href={`#/task/${t.id}`}>
+                  <div className="t-top"><KindIcon kind={t.kind} /><span className={`k-l t-${D.KINDS[t.kind].color}`}>{D.KINDS[t.kind].label}</span><span className={`chip c-${m.color}`}>{m.name}</span><span className="grow" />{t.mins ? <span className="muted sm-t"><Icon name="clock" size={12} /> {t.mins} min</span> : null}</div>
+                  <b>{t.title}</b>{t.sub ? <span className="t-sub">{t.sub}</span> : null}
+                  {t.unblocks ? <span className="t-unb"><Icon name="arrow" size={12} /> {t.unblocks}</span> : null}
+                  <span className="t-go"><Mark size={16} /> {t.status === 'doing' ? `Continue with Flash${t.steps ? ` · ${t.step} of ${t.steps}` : ''}` : 'Start with Flash'} <Icon name="chevron" size={14} /></span></a>
+              );
+            })}</div>
           </section>
         ) : null}
 
@@ -409,7 +412,7 @@ export function Ready({ shell }: { shell: Shell }) {
             <div className="card oc-list">{later.map((x: any) => (
               <div key={`${x.what}-${x.id}`} className="oc-row">
                 {x.what === 'tasks' ? <KindIcon kind={x.kind} size={14} /> : <ToolIcon shell={shell} id={x.tool} />}
-                <div className="grow"><b>{x.title}</b><span>{x.label} · comes back {shell.dayName(new Date(x.later).toLocaleDateString('en-CA'))}</span></div>
+                <div className="grow"><b>{x.title}</b><span>{shell.toolMeta(x.tool).name} · {x.label} · comes back {shell.dayName(new Date(x.later).toLocaleDateString('en-CA'))}</span></div>
                 <button className="btn sm" onClick={shell.on('laterBack', `${x.what}|${x.id}`)}>Bring back now</button></div>
             ))}</div>
           </section>
@@ -419,15 +422,15 @@ export function Ready({ shell }: { shell: Shell }) {
           <SecHead cls="ic-hist" icon={<Icon name="clock" size={17} />} title="History" desc="Everything you’ve approved, finished with Flash or discarded. All of it can be undone." />
           <div className="oc-cols three">
             <Col title="Approved" icon="check" list={S.approved} empty="Things you approve show up here." row={(r) => <>
-              <ToolIcon shell={shell} id={r.tool} /><div className="grow"><b>{r.title}</b><span>{r.label ?? r.kind}{r.done ? ` · ${strip(r.done)}` : ''}</span></div>
+              <ToolIcon shell={shell} id={r.tool} /><div className="grow"><b>{r.title}</b><span>{shell.toolMeta(r.tool).name} · {r.label ?? r.kind}{r.done ? ` · ${strip(r.done)}` : ''}</span></div>
               <PostLink r={r} /><button className="btn sm" onClick={shell.on('unapprove', r.id)}>Undo</button></>} />
             <Col title="Done with Flash" icon="sparkle" list={done} empty="Tasks you finish with Flash show up here." row={(r) => <>
-              <KindIcon kind={r.kind} size={14} /><div className="grow"><b>{r.title}</b><span>{D.KINDS[r.kind].label}{r.note ? ` · ${r.note}` : ''}</span></div>
+              <KindIcon kind={r.kind} size={14} /><div className="grow"><b>{r.title}</b><span>{shell.toolMeta(shell.taskTool(r)).name} · {D.KINDS[r.kind].label}{r.note ? ` · ${r.note}` : ''}</span></div>
               <a className="btn sm" href={`#/flash/${r.chat}`}>Open chat</a></>} />
             <Col title="Discarded" icon="x" list={discarded} empty="Things you discard show up here. Flash learns from them." row={(r) => r.task ? <>
-              <KindIcon kind={r.kind} size={14} /><div className="grow"><b>{r.title}</b><span>{D.KINDS[r.kind]?.label ?? 'Task'} · discarded {when(r.at)}</span></div>
+              <KindIcon kind={r.kind} size={14} /><div className="grow"><b>{r.title}</b><span>{shell.toolMeta(shell.taskTool(r)).name} · {D.KINDS[r.kind]?.label ?? 'Task'} · discarded {when(r.at)}</span></div>
               <button className="btn sm" onClick={shell.on('taskBack', r.id)}>Bring back</button></> : <>
-              <ToolIcon shell={shell} id={r.tool} /><div className="grow"><b>{r.title}</b><span>{r.label ?? r.kind} · discarded {when(r.at)}</span></div>
+              <ToolIcon shell={shell} id={r.tool} /><div className="grow"><b>{r.title}</b><span>{shell.toolMeta(r.tool).name} · {r.label ?? r.kind} · discarded {when(r.at)}</span></div>
               <button className="btn sm" onClick={shell.on('restore', r.id)}>Bring back</button></>} />
           </div>
         </section>

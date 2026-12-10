@@ -4,6 +4,13 @@ The app's own changes: the loop, approvals, connectors, the database and the das
 own changelog in its folder (`modules/<id>/CHANGELOG.md`). How versions work: [AGENTS.md → Versions](AGENTS.md#versions)
 and [RELEASING.md](RELEASING.md).
 
+## 1.3.1 (2026-12-10)
+
+- **Ready for you module labels and off-module hiding**: Flash tasks in Ready for you now show which module they belong
+  to (`Social posts`, `SEO & AEO`, `Your business`, `FlashForward`), and turning a module off hides its pending tasks,
+  approvals and updates from Ready for you (and Connectors / counts) without deleting them, restoring them as soon as
+  the module is turned back on.
+
 ## 1.3.0 (2026-12-06)
 
 - **`agentLimit(error)`** (`src/agents.ts`, added to the module contract): tells an agent running out of its plan's

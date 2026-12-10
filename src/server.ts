@@ -72,8 +72,11 @@ async function stream(req: IncomingMessage, res: ServerResponse, fn: (send: (o: 
 /** Flash's context for a chat, built here from the database (the browser only sends the conversation). */
 async function chatContext(bid: number, page: string) {
   const [b, facts, ready, tasks] = await Promise.all([store.getBusinessRow(bid), store.factsText(bid), store.listItems(bid, 'ready'), store.listTasks(bid)]);
-  const open = tasks.filter((t) => t.status !== 'done');
-  const waiting = [...ready.map((i) => `${String(i.label ?? i.kind)}: "${i.title}"`), ...open.map((t) => `Flash task: "${t.title}"`)].join('; ');
+  const now = Date.now();
+  const away = (x: Record<string, unknown>) => !!x.later && new Date(String(x.later)).getTime() > now;
+  const activeReady = ready.filter((i) => !away(i) && store.toolOn(b, i.tool));
+  const open = tasks.filter((t) => t.status !== 'done' && !away(t) && store.toolOn(b, store.taskTool(t)));
+  const waiting = [...activeReady.map((i) => `${String(i.label ?? i.kind)}: "${i.title}"`), ...open.map((t) => `Flash task: "${t.title}"`)].join('; ');
   return { name: b?.name ?? '', site: b?.site ?? '', facts, waiting, page, ready: null as import('./flash.ts').ReadySubject | null };
 }
 
@@ -262,7 +265,7 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
     } else if (b.task) {
       const t: any = (await store.listTasks(bid)).find((x: any) => x.id === String(b.task));
       if (!t) return json(res, 404, { error: 'That task is gone.' });
-      tool = String(t.tool || (String(t.flow ?? '').startsWith('seo') ? 'seo' : 'core'));
+      tool = store.taskTool(t);
       if (!toolById(tool)) tool = 'core';
       heading = String(t.title ?? '');
       if (t.seoTask) ref = { seoTask: Number(t.seoTask) };
@@ -350,6 +353,7 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
     // The loop's settings (level, daily limit, quiet hours, time zone, paused) are checked: a bad value is refused.
     try { Object.assign(patch, checkBusinessPatch(b)); } catch (e: any) { return json(res, 400, { error: e.message }); }
     await store.setBizSettings(bid, patch);
+    if ('tools' in patch) await conn.ensureSetup(bid);
     heartbeat.nudge(); // resumed, quiet hours moved, a higher limit: work may be able to start now
     return json(res, 200, (await store.getBusinessRow(bid))!.settings);
   }

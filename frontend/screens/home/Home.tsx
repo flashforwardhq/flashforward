@@ -38,11 +38,13 @@ function ToolCard({ shell, t }: { shell: Shell; t: any }) {
   const s = shell.toolState(t);
   const need = t.needs.find((x: any) => !x.optional && !shell.needDone(x));
   const waiting = shell.S.ready.filter((r: any) => r.tool === t.id).length;
+  const pausedTasks = !t.on ? shell.S.tasks.filter((x: any) => shell.taskTool(x) === t.id && x.status !== 'done').length : 0;
+  const paused = !t.on ? waiting + pausedTasks : 0;
   return (
     <a className={`card tool-card ${s === 'building' ? 'off' : s}`} href={`#/tool/${t.id}`}>
       <div className="tc-h"><ToolIcon shell={shell} id={t.id} size={18} /><ToolBadge shell={shell} t={t} /></div>
       <h3>{t.name}</h3><p>{t.line}</p>
-      <div className="tc-o"><b>{waiting}</b><span>waiting for you</span></div>
+      <div className="tc-o"><b>{t.on ? waiting : 0}</b><span>{paused ? `waiting for you (${paused} paused)` : 'waiting for you'}</span></div>
       <div className="tc-f">
         {!t.on ? <button className="btn sm" onClick={shell.on('toggleTool', t.id)}>Turn on</button>
           : <>{s === 'building' ? <span className="muted">How it will work</span>
