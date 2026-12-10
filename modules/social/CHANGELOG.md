@@ -4,6 +4,12 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a style, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.3.0 (2026-12-10)
+
+- **Flash asks before skipping a day or dropping an idea** (owner's call, 2026-12-10, with app 1.7.0): after you ask for
+  changes, REMAKE (a new version, back for your OK) still happens at once; SKIP_DAY and DROP_IDEA are offered first
+  ("I'd also like to: no post on Tuesday. OK?"), `socialDrafts`. On an older app they happen at once, as before.
+
 ## 1.2.0 (2026-12-07)
 
 - **Instagram Audio API music for Reels:** `write_post` picks a mood-matched commercial-safe track via `/ig_audio` and mixes it straight into the MP4 with `ffmpeg` (`mixReelAudio` / `bakeReelAudio`, cached under `data/music-cache/`), **Ready for you** adds a **Change music…** picker (plus **Swap clip…** for clip Reels), and `publishReel` guarantees the track is mixed into the uploaded Reel video.

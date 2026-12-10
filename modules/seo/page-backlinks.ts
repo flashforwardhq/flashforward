@@ -386,6 +386,7 @@ const CHOICE_SKIP = 'Skip this directory';
 const AUTH_DONE = 'Done in Chrome — retry';
 const HELP_RETRY = 'Try again';
 const HELP_MINE = 'I listed it myself';
+const BADGE_LIVE = 'Badge is live — submit';
 
 /** The details a directory asked for that the owner hasn't given yet (answers live in the kit's saved answers). */
 function infoLeft(t: any) {
@@ -411,7 +412,9 @@ export const backlinkFlows: Record<string, Flow> = {
       h = c.h; S = c.S; D = c.data;
       if (t.status === 'done') return false;
       const s = text.trim();
-      const choice = s === CHOICE_FREE || /\bfree\b/i.test(s) ? 'free' : s === CHOICE_PAID || /\bpaid|pay\b/i.test(s) ? 'paid' : s === CHOICE_SKIP || /\bskip\b/i.test(s) ? 'skip' : '';
+      // Only the chips act at once (pressing one is the owner's yes). Typed words go to Flash, which proposes (1.6.0):
+      // "is the free one any good?" used to submit to the free queue.
+      const choice = s === CHOICE_FREE ? 'free' : s === CHOICE_PAID ? 'paid' : s === CHOICE_SKIP ? 'skip' : '';
       if (!choice) return false;
       h.call('seo', 'resolveBacklinkChoice', { directoryId: t.directoryId, choice })
         .then(async (r: any) => {
@@ -428,26 +431,21 @@ export const backlinkFlows: Record<string, Flow> = {
     open(t, x) {
       h = x.h; S = x.S; D = x.data;
       const snip = t.badgeSnippet ? `\n\nBadge snippet:\n\`\`\`html\n${t.badgeSnippet}\n\`\`\`` : '';
-      h.tell(t, `**${t.title}**\n\n${t.sub ?? ''}${snip}\n\nOnce the badge is live on your site, click below and Flash will verify it and finish the listing.`, undefined, ['Badge is live — submit', CHOICE_SKIP]);
+      h.tell(t, `**${t.title}**\n\n${t.sub ?? ''}${snip}\n\nOnce the badge is live on your site, click below and Flash will verify it and finish the listing.`, undefined, [BADGE_LIVE, CHOICE_SKIP]);
     },
     say(t, text, c) {
       h = c.h; S = c.S; D = c.data;
       if (t.status === 'done') return false;
       const s = text.trim();
-      if (/skip/i.test(s)) {
+      if (s === CHOICE_SKIP) {
         h.call('seo', 'setBacklinkStatus', { directoryId: t.directoryId, status: 'skipped' })
           .then(async () => { h.finish(t, 'Skipped', 'Skipped this directory.'); await h.refresh(); h.render(); })
           .catch((e: any) => h.tell(t, `Error: ${e.message}`));
         return true;
       }
-      if (!/badge|live|done|submit/i.test(s)) return false;
-      h.call('seo', 'confirmBacklinkBadge', { directoryId: t.directoryId })
-        .then(async (r: any) => {
-          h.finish(t, 'Badge live', 'Verified the badge on your site. Submitting the directory listing now.');
-          await h.refresh(); h.render();
-          if (r?.run) h.watchRun(r.run, async () => { await h.refresh(); h.render(); });
-        })
-        .catch((e: any) => h.tell(t, e.message));
+      // The button (1.6.0): the task's check, looking for the badge on the live site. Typed words go to Flash.
+      if (s !== BADGE_LIVE) return false;
+      h.check(t);
       return true;
     },
   },
@@ -460,20 +458,16 @@ export const backlinkFlows: Record<string, Flow> = {
       h = c.h; S = c.S; D = c.data;
       if (t.status === 'done') return false;
       const s = text.trim();
-      if (/skip/i.test(s)) {
+      if (s === CHOICE_SKIP) {
         h.call('seo', 'setBacklinkStatus', { directoryId: t.directoryId, status: 'skipped' })
           .then(async () => { h.finish(t, 'Skipped', 'Skipped this directory.'); await h.refresh(); h.render(); })
           .catch((e: any) => h.tell(t, `Error: ${e.message}`));
         return true;
       }
-      if (!/retry|done|finished|ready|signed|logged/i.test(s)) return false;
-      h.call('seo', 'retryBacklinkAuth', { directoryId: t.directoryId, note: s === AUTH_DONE ? '' : `The owner said: ${s}` })
-        .then(async (r: any) => {
-          h.finish(t, 'Retrying', 'Retrying the submission in Chrome now.');
-          await h.refresh(); h.render();
-          if (r?.run) h.watchRun(r.run, async () => { await h.refresh(); h.render(); });
-        })
-        .catch((e: any) => h.tell(t, e.message));
+      // The button (1.5.0): the task's check at once, trying the directory again; the task closes only once the try
+      // shows the sign-in worked. Typed words go to Flash, which proposes the same check and waits for a yes.
+      if (s !== AUTH_DONE) return false;
+      h.check(t);
       return true;
     },
   },
@@ -496,18 +490,15 @@ backlinkFlows.seo_backlink_info = {
         .catch((e: any) => h.tell(t, `Couldn’t do that: ${e.message}`));
       return true;
     }
-    const m = infoLeft(t)[0] ?? (t.missing ?? [])[0];
-    if (!m) return false;
-    h.call('seo', 'answerBacklinkInfo', { directoryId: t.directoryId, label: m.label, value: s })
-      .then(async (r: any) => {
-        await h.refresh();
-        if (r?.next) { askInfo(t, r.next, false); h.render(); return; }
-        h.finish(t, 'Details saved', `Saved. Flash is submitting ${t.directoryName ?? 'the directory'} again now.`);
-        h.render();
-        if (r?.run) h.watchRun(r.run, async () => { await h.refresh(); h.render(); });
-      })
-      .catch((e: any) => h.tell(t, e.message));
-    return true;
+    if (s === HELP_RETRY && !infoLeft(t).length) {
+      h.call('seo', 'retryBacklink', { directoryId: t.directoryId, note: 'The owner gave every detail it asked for. Submit it again.' })
+        .then(async () => { h.finish(t, 'Submitting again', `Submitting ${t.directoryName ?? 'it'} again now.`); await h.refresh(); h.render(); })
+        .catch((e: any) => h.tell(t, `Couldn’t do that: ${e.message}`));
+      return true;
+    }
+    // What they type is the detail: Flash proposes saving it, and it's saved once they say yes (1.6.0). It used to be
+    // saved at once, even a question like "what's this for?".
+    return false;
   },
 };
 
@@ -527,13 +518,10 @@ backlinkFlows.seo_backlink_help = {
         .catch((e: any) => h.tell(t, `Couldn’t do that: ${e.message}`));
       return true;
     }
-    h.call('seo', 'retryBacklink', { directoryId: t.directoryId, note: s === HELP_RETRY ? '' : `The owner said: ${s}` })
-      .then(async (r: any) => {
-        h.finish(t, 'Trying again', 'Trying it again now, with what you said.');
-        await h.refresh(); h.render();
-        if (r?.run) h.watchRun(r.run, async () => { await h.refresh(); h.render(); });
-      })
-      .catch((e: any) => h.tell(t, e.message));
+    // Try again (1.6.0): the task's check, the directory tried again; it closes only once that works. Typed words go to
+    // Flash, which proposes trying again with what they said (it used to retry at once and close the task).
+    if (s !== HELP_RETRY) return false;
+    h.check(t);
     return true;
   },
 };

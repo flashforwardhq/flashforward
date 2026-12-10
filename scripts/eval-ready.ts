@@ -65,6 +65,7 @@ async function runCase(c: Case): Promise<Result> {
     if (s.do === 'save' && e.answer && !e.answer.test(s.answer)) why.push(`answer doesn't match ${e.answer}: “${s.answer}”`);
     if ((s.do === 'change' || s.do === 'research') && e.text && e.steps.includes(s.do) && !e.text.test(s.text)) why.push(`${s.do} text doesn't match ${e.text}: “${s.text}”`);
     if (s.do === 'discard' && e.reason && !e.reason.test(s.reason)) why.push(`reason doesn't match ${e.reason}: “${s.reason}”`);
+    if (s.do === 'check' && e.note && !e.note.test(s.note ?? '')) why.push(`check note doesn't match ${e.note}: “${s.note ?? ''}”`);
     if (s.do === 'later' && e.day !== undefined && s.day !== dayOf(e.day)) why.push(`day ${s.day}, expected ${dayOf(e.day)}`);
   }
   if (/\b(I'?ve|I have) (saved|discarded|moved|approved)\b/i.test(text)) why.push('the reply says it already did it');

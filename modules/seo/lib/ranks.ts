@@ -11,6 +11,7 @@ import * as S from './store.ts';
 import { targetTrends } from './stuck.ts';
 import * as data from './data.ts';
 import * as dbg from './debug-chrome.ts';
+import * as robot from './robot.ts';
 
 /** The Monday of this week, YYYY-MM-DD (local time). */
 export function weekOf(d = new Date()) { const x = new Date(d); x.setHours(12, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x.toISOString().slice(0, 10); }
@@ -94,7 +95,10 @@ export async function runRankWatch(ctx: StepContext) {
         read++; if (mine) found++;
       } catch (e: any) {
         note(`${k}: ${String(e.message).slice(0, 120)}`);
-        if (/instead of results|captcha|unusual traffic/i.test(e.message)) break; // Google wants a person: stop for this week
+        if (/instead of results|captcha|unusual traffic|bot check/i.test(e.message)) { // Google wants a person: stop, and ask the owner (1.7.0)
+          if (via === 'debug_chrome' && robot.isRobot(e.message)) { await robot.raiseRobot(bid, 'google', ctx.run); note('Google showed a robot check: Flash asks you to solve it (a task in Ready for you), then carries on'); }
+          break;
+        }
       }
       if (via === 'debug_chrome' && i < list.length - 1) await pause(20_000 + Math.random() * 15_000, ctx.signal);
     }

@@ -111,6 +111,9 @@ function watchFollowUp(c: any, f: { id: number; run: number | null; source: stri
   if (!f.run) return;
   watchRun(f.run, async () => {
     await refresh();
+    // The server writes Flash's report into this chat itself (app 1.5.0); refresh() just brought it in. Write one here
+    // only if it didn't (a follow-up from before 1.5.0), never both.
+    if (c.msgs.some((m: any) => m.srv === `fu-${f.id}`)) { render(); return; }
     const x = (S.followups ?? []).find((y: any) => y.id === f.id);
     const res = x?.result ?? {};
     const lines = x?.status === 'done'
@@ -118,6 +121,21 @@ function watchFollowUp(c: any, f: { id: number; run: number | null; source: stri
       : [`I couldn’t finish: ${res.did || 'see Activity'}. Tell me and we’ll try again.`];
     say(c, { from: 'flash', time: clock(), text: lines.filter(Boolean).join('\n\n') || 'Done. The update is in Ready for you.' });
   });
+}
+
+/** A task's own button ("Try again now", "I've signed in", app 1.6.0): its check runs at once (pressing it is the
+ *  owner's yes). The result comes back into the chat: now, or when the check's job ends. */
+export async function checkNow(t: any) {
+  const c = S.chats.find((x: any) => x.id === t?.chat);
+  try {
+    const r = await api.checkTask(String(t.id), c?.id ?? '');
+    await refresh();
+    if (c) say(c, ...(r.receipts ?? []).map((x: string) => ({ from: 'did' as const, text: x })), { from: 'flash', time: clock(), text: r.text });
+    if (r.run) watchRun(r.run, async () => { await refresh(); render(); });
+  } catch (e: any) {
+    if (c) say(c, { from: 'flash', time: clock(), text: `I couldn’t check it: ${esc(e.message)}` }); else toast(esc(e.message), 'alert');
+  }
+  render();
 }
 
 /** A DO card from before app 1.4.0, in an old chat: shown as it was decided, never run again. */

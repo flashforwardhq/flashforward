@@ -54,7 +54,11 @@ export const itemFeedback = (id: string, body: { kind: 'edit' | 'discard'; text:
 /** Allow / Deny on a card where Claude Code asked to run something (src/permits.ts). */
 export const permit = (id: number, allow: boolean, note = '') => call(b(`/permits/${id}`), { allow, note });
 /** Updates from Flash: reply to one, answer its question, undo what Flash did by itself, or mark it read. */
+/** A task's own button ("Try again now", "I've signed in"): its check, at once (app 1.6.0). */
+export const checkTask = (id: string, chat: string): Promise<{ receipts: string[]; text: string; closed: boolean; run?: number }> => call(b(`/tasks/${encodeURIComponent(id)}/check`), { chat });
 export const followUp = (id: number, action: 'reply' | 'answer' | 'undo' | 'seen', text = '') => call(b(`/followups/${id}/${action}`), { text });
+/** What Flash would also do after a follow-up (app 1.7.0): yes runs it, no drops it. */
+export const followUpOffer = (id: number, yes: boolean) => call(b(`/followups/${id}/offer`), { yes });
 /** Ready for you, from any chat: "Later" (null: back now), discard a task, and research or changes as a follow-up. */
 export const later = (what: 'tasks' | 'items', id: string, until: string | null) => call(b(`/${what}/${encodeURIComponent(id)}/later`), { until });
 export const reopenTask = (id: string) => call(b(`/tasks/${encodeURIComponent(id)}`), { status: 'open', note: '' });

@@ -97,6 +97,20 @@ function Preview({ shell, r, editing = shell.S.editing }: { shell: Shell; r: any
 const Why = ({ list }: { list: any[] }) => <>{list.map((w: any, i: number) => <div key={i} className="why-r"><b>{w.label}</b><div>{w.detail}{w.src ? <span>{w.src}</span> : null}</div></div>)}</>;
 
 // ---------------------------------------------------------------- updates from Flash
+/** What Flash would also do after looking into it (app 1.7.0): nothing runs before the owner presses Yes. */
+function FuOffer({ shell, x }: { shell: Shell; x: any }) {
+  const o = x.result?.offer;
+  if (!o?.actions?.length || x.undone_at) return null;
+  if (o.state !== 'open' && o.state !== 'running') return <p className="muted sm-t"><Icon name={o.state === 'done' ? 'check' : 'x'} size={12} /> {o.state === 'done' ? (o.text || 'Done, as you said.') : 'You said no to the rest: nothing else changed.'}</p>;
+  return (
+    <div className="fu-q"><b>I’d also like to:</b>
+      <ul className="fu-acts">{o.actions.map((a: any, i: number) => <li key={i}><Icon name="arrow" size={12} /> {a.text}</li>)}</ul>
+      <div className="row"><button className="btn sm primary" disabled={o.state === 'running'} onClick={shell.on('fuOffer', `${x.id}:1`)}><Icon name="check" size={13} /> Yes, do it</button>
+        <button className="btn sm" disabled={o.state === 'running'} onClick={shell.on('fuOffer', `${x.id}:0`)}>No thanks</button></div></div>
+  );
+}
+const offerOpen = (x: any) => !x.undone_at && x.result?.offer?.state === 'open';
+
 /** Flash's question on an update, with its choices. */
 function FuQuestion({ shell, x, qn }: { shell: Shell; x: any; qn: any }) {
   return (
@@ -128,9 +142,10 @@ function UpdatePanel({ shell, x, queue, pos }: { shell: Shell; x: any; queue: Re
           : <><p className="r-lbl">You said</p><p className="r-why">“{said.slice(0, 240)}{said.length > 240 ? '…' : ''}”</p></>}
         {why ? <><p className="r-lbl">Why</p><p className="r-why">{why}</p></> : null}
         {qn ? <FuQuestion shell={shell} x={x} qn={qn} /> : null}
+        <FuOffer shell={shell} x={x} />
         <button className="r-link" onClick={shell.on('fuOpen', x.id)}>See details <Icon name="arrow" size={13} /></button>
         {shell.S.fuReply === x.id ? <FuReply shell={shell} x={x} label={qn ? 'Your answer' : 'What should Flash do instead?'} /> : null}
-        <div className="actions">{qn ? null : <button className="btn primary" onClick={shell.on('fuSeen', x.id)}><Icon name="check" size={15} /> Got it</button>}
+        <div className="actions">{qn || offerOpen(x) ? null : <button className="btn primary" onClick={shell.on('fuSeen', x.id)}><Icon name="check" size={15} /> Got it</button>}
           <button className="btn" onClick={shell.on('fuReply', x.id)}><Icon name="message" size={15} /> {qn ? 'Answer in your words' : 'Reply'}</button>
           {canUndo ? <button className="btn ghost danger" onClick={shell.on('fuUndo', x.id)}><Icon name="refresh" size={15} /> Undo</button> : null}
           {qn ? <><span className="grow" /><button className="btn ghost" onClick={shell.on('fuSeen', x.id)}>Not now</button></> : null}</div>
@@ -158,6 +173,7 @@ function FuDrawer({ shell }: { shell: Shell }) {
           {acts.length ? <><p className="r-lbl">What changed</p><ul className="fu-acts">{acts.map((a: any, i: number) => <li key={i} className={a.failed ? 'bad' : ''}><Icon name={a.failed ? 'alert' : 'check'} size={12} /> {a.did}</li>)}</ul></> : null}
           {x.undone_at ? <p className="muted sm-t"><Icon name="refresh" size={12} /> You undid this. Everything Flash changed is back as it was.</p> : null}
           {qn?.q && !x.undone_at ? <FuQuestion shell={shell} x={x} qn={qn} /> : null}
+          <FuOffer shell={shell} x={x} />
           {S.fuReply === x.id ? <FuReply shell={shell} x={x} placeholder={qn?.q ? 'Answer in your own words, or ask Flash something first' : 'Tell Flash what you’d like instead'} /> : null}
         </div>
         <div className="rd-f">
@@ -201,6 +217,7 @@ function FlashNote({ n }: { n: any }) {
       {n.checked ? <p><b>What it checked:</b> {n.checked}</p> : null}
       {n.kept ? <p><b>Why it still recommends this:</b> {n.kept}</p> : n.did ? <p><b>What it did:</b> {n.did}</p> : null}
       {n.question ? <p><b>It asks:</b> {n.question}</p> : null}
+      {n.offer?.length ? <p><b>It would also like to:</b> {n.offer.join('; ')}. Say yes or no in its chat, or in Updates from Flash.</p> : null}
     </div>
   );
 }
@@ -384,6 +401,7 @@ export function Ready({ shell }: { shell: Shell }) {
     ...(S.laterItems ?? []).map((r: any) => ({ what: 'items', id: r.id, title: r.sum?.headline || r.title, label: r.label ?? r.kind, later: r.later, tool: r.tool }))]
     .sort((a, b) => String(a.later).localeCompare(String(b.later)));
   const withFlash = shell.busyFollowUps();
+  const checking = S.checking ?? [];
   const discarded = [...S.discarded, ...S.tasks.filter((t: any) => t.status === 'done' && t.discarded_at).map((t: any) => ({ ...t, task: true, at: t.discarded_at }))]
     .sort((a: any, b: any) => String(b.at ?? '').localeCompare(String(a.at ?? '')));
 
@@ -405,7 +423,9 @@ export function Ready({ shell }: { shell: Shell }) {
                 <div className="t-top"><KindIcon kind={t.kind} /><span className={`k-l t-${D.KINDS[t.kind].color}`}>{D.KINDS[t.kind].label}</span><span className="grow" />{t.mins ? <span className="muted sm-t"><Icon name="clock" size={12} /> {t.mins} min</span> : null}</div>
                 <b>{t.title}</b>{t.sub ? <span className="t-sub">{t.sub}</span> : null}
                 {t.unblocks ? <span className="t-unb"><Icon name="arrow" size={12} /> {t.unblocks}</span> : null}
-                {t.flash_note ? <span className="t-back"><Mark size={12} /> {t.flash_note.ok ? 'Flash looked into it · see what it found' : 'Flash couldn’t finish looking into it'}</span> : null}
+                {t.flash_note ? <span className="t-back"><Mark size={12} /> {t.flash_note.check
+                  ? (t.flash_note.ok ? 'Flash checked: it works' : `Flash checked: not yet · ${String(t.flash_note.saw ?? '').slice(0, 80)}`)
+                  : t.flash_note.ok ? 'Flash looked into it · see what it found' : 'Flash couldn’t finish looking into it'}</span> : null}
                 <span className="t-go"><Mark size={16} /> {t.status === 'doing' ? `Continue with Flash${t.steps ? ` · ${t.step} of ${t.steps}` : ''}` : 'Start with Flash'} <Icon name="chevron" size={14} /></span></a>
             ))}</div>
           </section>
@@ -419,10 +439,16 @@ export function Ready({ shell }: { shell: Shell }) {
         ) : null}
         {!open.length && !showApprove && n ? <p className="muted">Nothing of this kind right now.</p> : null}
 
-        {withFlash.length ? (
+        {withFlash.length || checking.length ? (
           <section className="r-sec r-withflash">
-            <SecHead cls="ic-flash" icon={<Mark size={18} />} title="With Flash" n={withFlash.length} desc="Flash is working on what you asked. Each comes back to Ready for you by itself with what it found." />
-            <div className="card oc-list">{withFlash.map((f: any) => (
+            <SecHead cls="ic-flash" icon={<Mark size={18} />} title="With Flash" n={withFlash.length + checking.length} desc="Flash is working on what you asked. Each comes back to Ready for you by itself with what it found." />
+            <div className="card oc-list">{checking.map((c: any) => (
+              <div key={`check-${c.run}`} className="oc-row">
+                <span className="fu-spin" />
+                <div className="grow"><b>Checking “{c.title}”</b><span>You said it’s done. If the check passes, it closes by itself.</span></div>
+                {c.chat ? <a className="btn sm" href={`#/flash/${c.chat}`}>Open chat</a> : null}
+                <button className="btn sm ghost" onClick={shell.on('stopNow', c.run)}>Stop</button></div>
+            ))}{withFlash.map((f: any) => (
               <div key={f.id} className="oc-row">
                 <span className="fu-spin" />
                 <div className="grow"><b>{f.title}</b><span>You said: “{String(f.comment ?? '').slice(0, 140)}”</span></div>

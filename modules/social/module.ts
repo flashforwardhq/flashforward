@@ -38,11 +38,15 @@ import { writePost } from './lib/write-post.ts';
 import { routes } from './lib/routes.ts';
 
 // ---------------------------------------------------------------- the tool
+/** Follow-up actions that make a new draft (app 1.7.0): REMAKE comes back to Ready for you for the owner's OK, so it runs
+ *  at once. SKIP_DAY and DROP_IDEA are offered first: the owner says yes before a day loses its post or an idea goes. */
+export const socialDrafts: readonly string[] = ['REMAKE'];
+
 export const social: Tool = {
   id: 'social',
   name: 'Social posts',
   // This module's version: bump it with every change here (AGENTS.md → Versions). Changes: CHANGELOG.md in this folder.
-  version: '1.2.0',
+  version: '1.3.0',
   requires: '1.0.0',
   // The Usage page's forecast: posts to make in the next 7 days, plus the weekly research and learn.
   async expect(b) {

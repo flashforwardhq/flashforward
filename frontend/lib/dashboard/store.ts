@@ -19,6 +19,7 @@ export const S: any = {
   laterItems: [] as any[], // approvals moved to a later day: back in Ready for you by themselves then
   withFlashItems: [] as any[], // approvals Flash is looking into (app 1.5.0): back in Ready for you when it's done
   busy: [] as number[], // follow-ups Flash is working on right now
+  checking: [] as any[], // tasks whose check is a job still going (app 1.6.0): { task, title, run, chat }
   tools: clone(D.TOOLS), biz: [] as any[], rivals: [] as any[],
   // Flash's work on the server that this tab is watching (by run id), and files being read right here.
   runs: {} as Record<number, any>, fileRuns: {} as Record<string, any>,
@@ -72,7 +73,9 @@ export function ensureChat() {
 }
 
 /** Open tasks in Ready for you; one moved to later waits out of it until its day. */
-const withFlash = (t: any) => !!t.with_flash && S.busy.includes(Number(t.with_flash));
+const withFlash = (t: any) => (!!t.with_flash && S.busy.includes(Number(t.with_flash))) || S.checking.some((c: any) => c.task === t.id);
+/** What's with Flash right now, from the server's state: every place that loads the state takes it through here. */
+export function takeLive(st: any) { S.withFlashItems = st.withFlashItems ?? []; S.busy = st.busy ?? []; S.checking = st.checking ?? []; }
 export const openTasks = () => S.tasks.filter((t: any) => t.status !== 'done' && !(t.later && new Date(t.later).getTime() > Date.now()) && !withFlash(t));
 /** What Flash is working on for the owner right now (With Flash in Ready for you): its follow-ups, newest first. */
 export const busyFollowUps = () => S.followups.filter((f: any) => S.busy.includes(f.id));
@@ -84,7 +87,12 @@ export function mergeServerMsgs(chats: any[]) {
     if (!srv.length) continue;
     const c = S.chats.find((x: any) => x.id === sc.id);
     if (!c) { S.chats.unshift({ id: sc.id, title: sc.title, msgs: sc.msgs, updated_at: sc.updated_at }); n++; continue; }
-    for (const m of srv) if (!c.msgs.some((x: any) => x.srv === m.srv)) { c.msgs.push(m); n++; if (c.id === S.chatId) S.fl.stick = true; }
+    for (const m of srv) {
+      const x = c.msgs.find((y: any) => y.srv === m.srv);
+      if (!x) { c.msgs.push(m); n++; if (c.id === S.chatId) S.fl.stick = true; continue; }
+      // Flash's offer answered on the update in Ready for you (app 1.7.0): the card in the chat follows.
+      if (x.card?.type === 'proposal' && x.card.state === 'open' && m.card?.state && m.card.state !== 'open') { x.card.state = m.card.state; n++; }
+    }
   }
   return n;
 }

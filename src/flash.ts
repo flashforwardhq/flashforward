@@ -210,17 +210,28 @@ export type ReadySubject = {
   pending?: string;
   /** What Flash proposed that waits for the owner's yes. */
   open?: { say: string; steps: Step[] } | null;
+  /** What save and check mean for this task (its module's hint, app 1.7.0). */
+  means?: { save?: string; check?: string; done?: string };
 };
 
 const STEP_DOCS: Record<StepKind, string> = {
   save: '{"do":"save","answer":"<the complete answer in the owner\'s own words, combining everything they said that answers it, with what they agreed to spelled out; no new facts>"}   (whatever they wrote so far answers the question, fully or partly, even inside a message that also asks something, or a "yes" to your suggestion)',
   done: '{"do":"done"}   (they say they did it)',
+  check: '{"do":"check"}   (they say they did it, signed in, connected it or sorted it: you check it really works first, the same check as the task\'s button, and it closes only if it passes). When they tell you what to do differently this time ("try my other email"), add it: {"do":"check","note":"<what they said to do differently, in their words>"}',
   approve: '{"do":"approve"}   (they clearly want it to go ahead exactly as it is)',
   change: '{"do":"change","text":"<exactly what should be different, in their words, with what they agreed spelled out>"}   (they want it different: Flash makes a new version and brings it back for their OK)',
   research: '{"do":"research","text":"<what to find out, as a clear question>"}   (they want you to look into something first, or they don\'t like it and want you to find a better way: you check, it waits under With Flash meanwhile, and it comes back to Ready for you with what you found. When you came back from looking into it with "One question for you", their answer to that question goes back to you this way, with their answer as the text)',
   later: '{"do":"later","day":"YYYY-MM-DD"}   (not now: out of Ready for you until that day. Work out the date from today: "next week" is 7 days, "a month" is the same day next month; ask if they gave no time)',
   discard: '{"do":"discard","reason":"<their reason in their words, or empty>"}   (they don\'t want it done at all; always keep their reason)',
 };
+/** One step as Flash reads it. A task's own meaning for a step (its module's hint, app 1.7.0) replaces the generic one:
+ *  "an answer to the question" misleads on a list to review, and "check it works" on a check that submits again. */
+function stepDoc(k: StepKind, means?: ReadySubject['means']) {
+  const own = k === 'save' ? means?.save : k === 'done' ? means?.done : k === 'check' ? means?.check : undefined;
+  if (!own) return STEP_DOCS[k];
+  if (k === 'check') return `{"do":"check"}, or with what they said to do differently: {"do":"check","note":"<their words>"}   (here: ${own})`;
+  return `${STEP_DOCS[k].split('   (')[0]}   (here: ${own})`;
+}
 const ASKS = { tell: 'a question Flash asked the owner (only they know the answer)', do: 'a task the owner does themselves', ok: 'something waiting for the owner\'s OK' };
 
 /** Ready for you, from a chat: whatever the owner types, Flash can propose what to do about the item. Nothing runs before
@@ -235,11 +246,15 @@ This chat is about ${what}, in Ready for you: “${r.title}”.${r.dated ? ` It 
 Read everything the owner wrote, as a whole. When it calls for doing something about this, never do it and never say it's done: propose it. Reply briefly, then end with exactly one last line, alone:
 PROPOSE {"say":"<what you will do, in plain words, one sentence, e.g. 'Save Rajat Gupta, Product Manager, as the author and close this task'>","steps":[<one or more steps, in order>]}
 The steps you can propose here:
-${allowed.map((k) => `- ${STEP_DOCS[k]}`).join('\n')}
+${allowed.map((k) => `- ${stepDoc(k, r.means)}`).join('\n')}
 Rules:
 - The owner sees your proposal as "Here's what I'll do: … OK?" and nothing happens before they say yes. So never say it's saved, done, moved or discarded.
 - No PROPOSE line for a question, a doubt, small talk, or when they haven't decided: answer them, and ask what they'd like if it's unclear. When they ask what you think, give your recommendation in one line, the reason and the trade-off.
-- One message can need several steps (save the answer and look into something else): put them all in one PROPOSE line.${allowed.includes('discard') ? '' : '\n- This one can\'t be discarded: FlashForward needs it. If they want to skip it, offer to move it to another day.'}${r.ask === 'tell' ? '\n- This is a question: there is nothing to change. If they don\'t like your suggestion, help them answer, or propose research when they want you to find out more first.' : ''}`;
+- One message can need several steps (save the answer and look into something else): put them all in one PROPOSE line.${allowed.includes('check') ? (allowed.includes('done')
+    ? (r.means?.done
+      ? '\n- When they say they sorted it (so it should work now), propose "check". When what they say matches what "done" means here, propose "done", not "check".'
+      : '\n- When they say they did it, propose "check", never "done". Propose "done" only when they clearly want it closed without your check (e.g. after a check that didn\'t pass, "close it anyway, I know it\'s done").')
+    : '\n- When they say they did it, propose "check". It can\'t be closed without the check passing: FlashForward needs it to work. If they want it closed anyway, explain that, and offer to check again or move it to another day.') : ''}${allowed.includes('discard') ? '' : '\n- This one can\'t be discarded: FlashForward needs it. If they want to skip it, offer to move it to another day.'}${r.ask === 'tell' ? '\n- This is a question: there is nothing to change. If they don\'t like your suggestion, help them answer, or propose research when they want you to find out more first.' : ''}`;
 }
 
 export function chatPrompt(ctx: { name: string; site: string; facts: string; waiting: string; page: string; taskHelp: string; ready?: ReadySubject | null }, turns: Turn[]) {

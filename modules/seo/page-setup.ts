@@ -49,6 +49,15 @@ const err = (step: string, d: any) => {
   const e = W.err[step] || (d?.site?.checks?.[step] && !d.site.checks[step].ok ? d.site.checks[step].note : '');
   return e ? `<div class="cn-err">${icon('alert', 13)} ${esc(e)}</div>` : '';
 };
+/** A robot check in debug Chrome (1.7.0): Flash never gets around it, so it asks the owner to solve it there. */
+const ROBOT_NAME: Record<string, string> = { google: 'Google', chatgpt: 'ChatGPT' };
+function robotHelp(chk: any, busy: boolean) {
+  const sites = (['google', 'chatgpt'] as const).filter((s) => chk && !chk[s]?.ok && /bot check/i.test(String(chk[s]?.note ?? '')));
+  if (!sites.length || busy) return '';
+  const names = sites.map((s) => ROBOT_NAME[s]).join(' and ');
+  return p(`<b>${names} showed “are you a robot?”</b> That happens with a new browser, and Flash never gets around it. Press the button to open it in debug Chrome, solve the check yourself (tick the box, or pick the pictures), then press <b>Start debug Chrome</b> again.${sites.includes('google') ? '' : ' ChatGPT is optional: without it, it’s skipped in the AI answers check.'}`)
+    + sites.map((s) => btn('seoOpenRobot', s, `Open ${ROBOT_NAME[s]} so I can solve it`, false)).join(' ');
+}
 const runBox = (step: string) => { const r = liveRun(step); return r ? h.runCard({ run: r, kind: 'chrome', title: STEP_RUN[step][1] }) : ''; };
 const lock = () => `<p class="cn-note">${icon('lock', 12)} It goes straight to FlashForward on this computer. It isn’t put in this chat, sent to Claude, or shown again.</p>`;
 
@@ -131,7 +140,7 @@ function body(t: any, step: string, d: any): string {
     case 'debug_chrome':
       if (!d?.computer?.chrome) return p('This needs Google Chrome. Install it from <a href="https://www.google.com/chrome/" target="_blank" rel="noopener">google.com/chrome</a>, then come back.');
       return p('A separate Chrome window opens with its own empty profile, signed in to nothing. Flash uses it to ask Google and ChatGPT your buyers’ questions <b>logged out</b>, so the answers aren’t personalised to you. Plain code drives it, not Claude. Leave it open; you can minimise it.')
-        + btn('seoRunStep', `${t.id}|debug_chrome`, busy ? 'Starting…' : 'Start debug Chrome', true, busy) + err('debug_chrome', d) + runBox('debug_chrome');
+        + btn('seoRunStep', `${t.id}|debug_chrome`, busy ? 'Starting…' : 'Start debug Chrome', true, busy) + err('debug_chrome', d) + robotHelp(site.checks?.debug_chrome, busy) + runBox('debug_chrome');
     case 'site':
       return `<form class="cn-f" data-form="mod:seoSite" data-arg="${esc(t.id)}"><input class="in" name="url" value="${esc(site.url || S?.business?.site || '')}" placeholder="example.com" autocomplete="off" spellcheck="false" aria-label="Your website’s address"><button class="btn primary sm" type="submit" ${busy ? 'disabled' : ''}>${busy ? 'Opening…' : 'Save'}</button></form>`
         + p('Flash opens it to see what it’s built on and where it’s hosted.') + err('site', d);
@@ -366,6 +375,11 @@ export const setupActions: Record<string, (arg: string, el: HTMLElement) => void
     void h.call('seo', 'openGoogleSignIn', { service })
       .then((result) => h.toast(`Opened in the ${result.chromeProfile?.name ?? 'FlashForward'} Chrome profile.`, 'globe'))
       .catch(e => h.toast(esc(e.message), 'alert'));
+  },
+  seoOpenRobot: (site) => {
+    void h.call('seo', 'openRobot', { site })
+      .then(() => h.toast(`Opened ${ROBOT_NAME[site] ?? site} in debug Chrome, in front. Solve the check there, then press Start debug Chrome again.`, 'globe'))
+      .catch((e) => h.toast(esc(e.message), 'alert'));
   },
   seoStepOpen: (a) => { const [tid, step] = a.split('|'); W.edit[tid] = W.edit[tid] === step ? '' : step; h.render(); },
   seoCodeTab: (a) => { W.code = a as any; h.render(); },

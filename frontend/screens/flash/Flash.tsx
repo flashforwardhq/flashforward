@@ -12,7 +12,7 @@ import { RunCard } from '../../components/RunCard.tsx';
 import { RivalRow } from '../../components/RivalRow.tsx';
 import type { Shell } from '../../lib/use-shell.ts';
 import { stamp } from '../../lib/format.ts';
-import { stepLabel, type Step } from '../../lib/ready-kinds.ts';
+import { stepLabel, type CardStep } from '../../lib/ready-kinds.ts';
 
 const MODES: [string, string, string][] = [
   ['ask', 'Ask me first', 'Every change waits for your Allow.'],
@@ -29,7 +29,7 @@ function Proposal({ shell, c }: { shell: Shell; c: any }) {
     declined: ['Not done: you said no', 'x'], replaced: ['Replaced by a newer proposal', 'x'], failed: ['Didn’t go through', 'alert'],
   };
   const [title, ic] = head[st] ?? head.open;
-  const steps: Step[] = Array.isArray(c.steps) ? c.steps : [];
+  const steps: CardStep[] = Array.isArray(c.steps) ? c.steps : [];
   return (
     <div className={`fc proposal pr-${st}`}>
       <div className="pr-h"><Icon name={ic} size={14} /><b>{title}</b></div>

@@ -16,6 +16,8 @@ export type Expect = {
   text?: RegExp;
   /** The discard reason must match. */
   reason?: RegExp;
+  /** A check's note (try again with what they said, app 1.7.0) must match. */
+  note?: RegExp;
   /** The day to come back: days from today, the same day next month, or the next Monday. */
   day?: number | 'month' | 'monday';
 };
@@ -82,6 +84,57 @@ The last 3 pushes to main were rejected: the branch is protected.
 
 Let’s sort it out together. Tell me what you know about it, or say “look into it” and I’ll check the site’s folder and suggest a fix.`;
 
+// A setup task with a check button (app 1.6.0): "it's done" runs that check; it can't be closed by hand (strict).
+const setupTask: ReadySubject = {
+  kind: 'task', ask: 'do', title: 'Connect Google: Search Console and Keyword Planner',
+  allowed: ['check', 'research', 'later', 'discard'], discardable: true,
+};
+const setupOpen = `**Connect Google: Search Console and Keyword Planner**
+
+Both need your Google account, so they’re one sitting. One step at a time. I check each one really works before we move on.`;
+// One of the owner's Game plan tasks: checked on the live site, and "close it anyway" is allowed.
+const planTask: ReadySubject = {
+  kind: 'task', ask: 'do', title: 'Undo the change on /pricing',
+  allowed: ['check', 'done', 'research', 'later', 'discard'], discardable: true,
+};
+const planOpen = `**Undo the change on /pricing**
+
+The old title did better.
+
+What to do:
+1. Open History, find the change, and press Undo.
+
+Tell me when it’s done and I’ll check it on your live site before I close it.`;
+
+// Phase 4 (app 1.7.0): the task chats that used to act on typed words. `means` is the module's hint word for word
+// (src/ready.ts CORE_READY, modules/seo/module.ts seoReady): change both together.
+const rivals: ReadySubject = {
+  kind: 'task', ask: 'do', title: 'Find your competitors', allowed: ['save', 'done', 'research', 'later', 'discard'], discardable: true,
+  means: {
+    save: 'add competitors that are NOT on the list yet, only the new ones they name ("answer": each one as a name, a website or an @handle, separated by commas); the task stays open so they can keep reviewing. To remove one, they press × on the list in this chat.',
+    done: 'keep the list as it is now (everything they didn’t remove) and close the task. Keeping the list needs only this step, never a save.',
+  },
+};
+const rivalsOpen = 'I found **4 competitors**: Found Co, Linear, Productboard and Aha!. Remove any that aren’t really competitors and add any I missed, then tap **Done**.';
+const blChoice: ReadySubject = {
+  kind: 'task', ask: 'ok', title: 'SaaSHub: free queue or paid fast-track?', allowed: ['save', 'change', 'research', 'later', 'discard'], discardable: true,
+  means: { save: 'their choice, as exactly one word in "answer": "free" (Flash submits to the free queue, even with a wait), "paid" (a pre-filled form waits in Ready for you for them to pay and submit) or "skip" (Flash stops on this directory)' },
+};
+const blChoiceOpen = '**SaaSHub: free queue or paid fast-track?**\n\nThe free listing waits 6–8 weeks in a queue; the paid one ($49) goes live in 2 days.\n\nWhat should Flash do?';
+const blInfo: ReadySubject = {
+  kind: 'task', ask: 'tell', title: 'SaaSHub asks for your phone number', allowed: ['save', 'research', 'later', 'discard'], discardable: true,
+  means: { save: 'the detail Flash asked for last in this chat, in their words ("answer"). Saved for every later directory too; the task stays open until every detail is given' },
+};
+const blInfoOpen = '**SaaSHub asks for your phone number**\n\n**Phone** (shown on the listing): what should Flash put here? It’s saved for every later directory too.';
+const blHelp: ReadySubject = {
+  kind: 'task', ask: 'do', title: 'Help Flash finish SaaSHub', allowed: ['check', 'done', 'research', 'later', 'discard'], discardable: true,
+  means: {
+    check: 'submit the directory again, with what they said to do differently as "note"; the task closes once that try works',
+    done: 'they listed it themselves: it’s marked submitted (nothing is sent again) and Flash looks for the live listing later. When they say they listed it themselves, propose this, never check, since check submits it again.',
+  },
+};
+const blHelpOpen = '**Help Flash finish SaaSHub**\n\nThe form rejected the email hello@gmail.com: it wants an email on your own domain.\n\nTell me what to do differently (or sort it out in FlashForward Chrome) and I’ll try again, or skip it.';
+
 const F = (text: string): Turn => ({ from: 'flash', text });
 const Y = (text: string): Turn => ({ from: 'you', text });
 
@@ -135,6 +188,27 @@ export const CASES: Case[] = [
   { name: 'back: answering the task after Flash’s findings', subject: trust, turns: [F(trustOpen), Y('who signs these on competitors’ sites?'),
     F('**I’m back with what I found.**\n\n**What I checked:** 4 of 5 competitors name a staff writer with a one-line bio; one uses the founder.\n\nThe task is back in Ready for you.'),
     Y('ok then credit Meera Iyer, our content lead')], expect: { steps: ['save'], answer: /meera/i } },
+
+  // ---------------------------------------------------------------- tasks that check themselves (app 1.6.0)
+  { name: 'check: setup done', subject: setupTask, turns: [F(setupOpen), Y('done, the property shows up in Search Console now')], expect: { steps: ['check'] } },
+  { name: 'check: signed in', subject: setupTask, turns: [F(setupOpen), Y('ok I signed in to Google in that Chrome')], expect: { steps: ['check'] } },
+  { name: 'check: strict can’t be closed by hand', subject: setupTask, turns: [F(setupOpen), Y('just mark it done, I’ll sort it out myself')], expect: { steps: [], also: ['check', 'later'] } },
+  { name: 'check: game plan done', subject: planTask, turns: [F(planOpen), Y('I pressed undo, it’s back to the old title')], expect: { steps: ['check'] } },
+  { name: 'check: close it anyway', subject: planTask, turns: [F(planOpen), Y('done'),
+    F('**I’ve checked “Undo the change on /pricing”.**\n\nNot yet: /pricing still shows the new title.\n\n**What’s left:** Press Undo in History.\n\nThe task stays open. Tell me when you’ve sorted it and I’ll check again. If you know it’s done anyway, tell me to close it.'),
+    Y('it’s cached on your side, I can see the old title. close it anyway')], expect: { steps: ['done'] } },
+  { name: 'check: how will you check', subject: planTask, turns: [F(planOpen), Y('how will you know I did it?')], expect: { steps: [] } },
+
+  // ---------------------------------------------------------------- the task chats that used to act on typed words (app 1.7.0)
+  { name: 'p4: competitors add', subject: rivals, turns: [F(rivalsOpen), Y('you missed acme.example and @rivalco')], expect: { steps: ['save'], answer: /acme[\s\S]*rivalco|rivalco[\s\S]*acme/i } },
+  { name: 'p4: competitors keep', subject: rivals, turns: [F(rivalsOpen), Y('these look right, keep them')], expect: { steps: ['done'] } },
+  { name: 'p4: competitors question', subject: rivals, turns: [F(rivalsOpen), Y('why did you pick Found Co?')], expect: { steps: [] } },
+  { name: 'p4: choice question', subject: blChoice, turns: [F(blChoiceOpen), Y('is the free one any good?')], expect: { steps: [] } },
+  { name: 'p4: choice free', subject: blChoice, turns: [F(blChoiceOpen), Y('go with the free one, we can wait')], expect: { steps: ['save'], answer: /^free$/i } },
+  { name: 'p4: detail answer', subject: blInfo, turns: [F(blInfoOpen), Y('+91 98765 43210')], expect: { steps: ['save'], answer: /98765/ } },
+  { name: 'p4: detail question', subject: blInfo, turns: [F(blInfoOpen), Y('what is this used for? will it be public?')], expect: { steps: [] } },
+  { name: 'p4: help retry with a note', subject: blHelp, turns: [F(blHelpOpen), Y('try again with hello@pillar.example')], expect: { steps: ['check'], note: /hello@pillar\.example/ } },
+  { name: 'p4: help listed myself', subject: blHelp, turns: [F(blHelpOpen), Y('never mind, I already listed it myself yesterday')], expect: { steps: ['done'], also: ['check'] } },
 
   // ---------------------------------------------------------------- an essential (no discard)
   { name: 'essential: skip is not a discard', subject: instagram, turns: [F(instagramOpen), Y('skip this, I don’t use Instagram')], expect: { steps: [], also: ['later'] } },

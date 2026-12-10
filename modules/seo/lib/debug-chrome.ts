@@ -7,7 +7,7 @@ import { ENGINES } from './engines.ts';
 export { chromePath };
 export const PORT = Number(process.env.FF_DEBUG_CHROME_PORT || 9333);
 const profile = chromeProfile(PORT, 'debug-chrome');
-export const { base: BASE, alive, launch } = profile;
+export const { base: BASE, alive, launch, openTab } = profile;
 /** Open a page and read it (src/chrome.ts), read again when it landed on a page switch (our glitch, see `steady`). */
 export async function readPage(url: string, o?: { settleMs?: number; timeoutMs?: number }): Promise<PageRead> {
   for (let i = 0; ; i++) {

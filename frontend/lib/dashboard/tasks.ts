@@ -10,10 +10,10 @@ import { rivalsOpen, rivalsStep } from './rivals.ts';
 import { go } from './routing.ts';
 import { runCard } from './runs.ts';
 import { loadDoc, md } from './social.ts';
-import { S, chat, conn, newChat, openChat, openTasks, render, toast } from './store.ts';
+import { S, chat, conn, mergeServerMsgs, newChat, openChat, openTasks, render, takeLive, toast } from './store.ts';
 import type { Msg } from './store.ts';
 import { clock, esc } from './util.ts';
-import { proposeIn } from './ready-chat.ts';
+import { checkNow, proposeIn } from './ready-chat.ts';
 // ---------------------------------------------------------------- tasks done together in a Flash chat
 export function startTask(id: string) {
   const t = S.tasks.find((x: any) => x.id === id);
@@ -54,18 +54,12 @@ export function taskStep(t: any, raw: string) {
 
 // "<step> keeps failing" (src/first-run.ts): a first-time step failed on 3 days, so the loop stopped trying and asks.
 function retryOpen(t: any) {
-  push({ from: 'flash', time: clock(), text: `**${esc(t.title)}**\n\n${esc(t.sub ?? '')}\n\nI’ve stopped trying by myself. Fix what the error points at if you can (or ask me about it), then try again.`, chips: ['Try again now', 'Not now'] });
+  push({ from: 'flash', time: clock(), text: `**${esc(t.title)}**\n\n${esc(t.sub ?? '')}\n\nFix what it points at (or ask me about it), then press Try again or tell me it’s sorted. I try it again, and this task closes only once it works.`, chips: ['Try again now', 'Not now'] });
 }
 function retryStep(t: any, raw: string) {
   const x = raw.toLowerCase();
-  if (/^try again/.test(x)) {
-    api.runStep(t.tool, t.step, (t.input as Record<string, unknown>) ?? {}).then(({ run }) => {
-      doneTask(t, 'Tried again', 'Started it again; you can follow it in Activity. If it fails again, this task comes back with the new reason.', run ? { type: 'run', run, title: 'Trying again' } : undefined);
-      if (run) watchRun(run);
-      render();
-    }).catch((e) => { push({ from: 'flash', time: clock(), text: `I couldn’t start it: ${esc(e.message)}` }); render(); });
-    return;
-  }
+  // The button: the task's check at once (app 1.6.0). It stays open until the step works (it used to close on start).
+  if (raw.trim() === 'Try again now') { void checkNow(t); return; }
   if (/^not now/.test(x)) { push({ from: 'flash', time: clock(), text: 'OK. It waits here until you try again.' }); return; }
   void ask(chat());
 }
@@ -134,10 +128,11 @@ export async function refresh() {
     const st = await api.loadState();
     if (st.business.id !== S.business?.id) return;
     S.business = st.business; S.biz = st.biz; S.rivals = st.rivals; S.activity = st.activity;
-    S.ready = st.ready; S.laterItems = st.laterItems ?? []; S.withFlashItems = st.withFlashItems ?? []; S.busy = st.busy ?? []; S.approved = st.approved; S.discarded = st.discarded;
+    S.ready = st.ready; S.laterItems = st.laterItems ?? []; takeLive(st); S.approved = st.approved; S.discarded = st.discarded;
     S.ideas = st.ideas ?? []; S.docs = st.docs ?? []; S.rivalPosts = st.rivalPosts ?? []; S.followups = st.followups ?? []; S.connDefs = st.connDefs ?? S.connDefs; S.mods = st.mods ?? {}; S.version = st.version ?? ''; S.modules = st.modules ?? [];
     S.conns = connsFrom(st);
     mergeTasks(st.tasks);
+    mergeServerMsgs(st.chats); // what Flash wrote into chats by itself (a report, a check's result)
     api.rebase(S);
   } catch { /* the next poll catches up */ }
 }
@@ -155,6 +150,8 @@ export function mergeTasks(list: any[]) {
     if (!mine) { S.tasks.push({ chat: '', at: '', ...t }); continue; }
     const wasDiscarded = !!mine.discarded_at;
     mine.later = t.later; // Later (app 1.2.0) is the server's
+    // With Flash (app 1.5.0) and checks (1.6.0) are the server's too: what Flash is working on, and what it found.
+    mine.with_flash = t.with_flash; mine.flash_note = t.flash_note; mine.checking = t.checking;
     if (t.status === 'done' && mine.status !== 'done') { mine.status = 'done'; mine.note = t.note; mine.discarded_at = t.discarded_at; }
     else if (t.status !== 'done' && mine.status === 'done' && t.flow === 'seo_setup') mine.status = t.status; // something was disconnected: the task is open again
     // A task you discarded that its module raised again (the server cleared discarded_at): open here too.
@@ -178,6 +175,7 @@ export function helpers(): Helpers {
     tell: (t, text, card, chips) => { tpush(t, { from: 'flash', time: clock(), text, card, chips }); render(); },
     did: (t, text) => { tpush(t, { from: 'did', text }); render(); },
     propose: (t, steps, sayIt) => { const c = S.chats.find((x: any) => x.id === t?.chat); if (c) void proposeIn(c, steps, sayIt); },
+    check: (t) => { void checkNow(t); },
     finish: (t, note, text) => {
       if (t.chat && t.chat === S.chatId) doneTask(t, note, text);
       else { t.status = 'done'; t.note = note; tpush(t, { from: 'did', text: `Done · ${t.title}` }, { from: 'flash', time: clock(), text }); }

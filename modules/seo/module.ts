@@ -52,9 +52,10 @@ import { runFirstReport } from './lib/first-report.ts';
 import { secretOf, disconnect } from '../../src/connectors.ts';
 import { today, isoWeek } from '../../src/files.ts';
 import type { Tool, StepContext } from '../../src/tools/types.ts';
-import type { ReadyHookMap } from '../../src/ready-hooks.ts';
+import type { FollowUpDrafts, ReadyHookMap } from '../../src/ready-hooks.ts';
 import * as S from './lib/store.ts';
 import { syncSetup, claudeExtension } from './lib/setup.ts';
+import { checkProof } from './lib/check.ts';
 import { siteUrl, readHome, sitemapUrls, fileFor, readFolder, readGithub, platformFromFiles } from './lib/site.ts';
 import * as gsc from './lib/gsc.ts';
 import * as dbg from './lib/debug-chrome.ts';
@@ -77,6 +78,7 @@ import { runStudy } from './lib/study.ts';
 import { runReview } from './lib/review.ts';
 import * as trust from './lib/trust.ts';
 import * as bl from './lib/backlinks.ts';
+import * as robot from './lib/robot.ts';
 
 const READ_ONLY_CHROME = ['tabs_context_mcp', 'tabs_create_mcp', 'navigate', 'get_page_text', 'find', 'read_page', 'tabs_close_mcp'];
 const ADS_CHROME = { origins: ['https://ads.google.com'] };
@@ -406,7 +408,7 @@ const everDone = async (bid: number, step: string) =>
 export const seo: Tool = {
   id: 'seo', name: 'SEO & AEO',
   // This module's version: bump it with every change here (AGENTS.md → Versions). Changes: CHANGELOG.md in this folder.
-  version: '1.4.0', requires: '1.4.0',
+  version: '1.7.0', requires: '1.7.0',
   steps: {
     google_download: {
       label: 'Checking Chrome downloads', manual: true, thinks: true, timeoutMs: 3 * 60_000,
@@ -414,6 +416,11 @@ export const seo: Tool = {
         await checkGoogleDownloads(ctx, true);
         return { summary: 'Chrome downloaded a test file and FlashForward read it.' };
       },
+    },
+    // "It's done" on one of the owner's Game plan tasks (1.5.0): its proof, checked on the live site before it closes.
+    check_proof: {
+      label: 'Checking what you did', thinks: true, manual: true, lane: 'long', timeoutMs: 8 * 60_000,
+      run: (ctx) => checkProof(ctx),
     },
     check_chrome: {
       label: 'Checking the connected Chrome', thinks: true, manual: true, timeoutMs: 4 * 60_000,
@@ -466,7 +473,9 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
           ctx.progress(out);
         }
         const ok = res.google.ok;
-        const note = `Google ${res.google.note}; ChatGPT ${res.chatgpt.note}${res.chatgpt.ok ? '' : ' (AI answers from ChatGPT will need DataForSEO or treg)'}`;
+        // A robot check (1.7.0): the setup card asks the owner to solve it, right in this chat (an "Open Google so I can
+        // solve it" button). Only jobs that run with nobody watching raise a task for it (lib/robot.ts).
+        const note = `Google ${res.google.note}; ChatGPT ${res.chatgpt.note}${res.chatgpt.ok ? '' : robot.isRobot(res.chatgpt.note) ? ' (solve it once and ChatGPT works too; until then it’s skipped)' : ' (ChatGPT is skipped in the AI answers check until it opens)'}`;
         await S.setCheck(bid, 'debug_chrome', { ok, note, version, google: res.google, chatgpt: res.chatgpt });
         await syncSetup(bid);
         if (!ok) throw new Error(`Debug Chrome started, but ${note}.`);
@@ -1575,6 +1584,12 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
     async answerBacklinkInfo(bid, body) {
       return bl.answerInfo(bid, String(body.directoryId ?? ''), String(body.label ?? ''), String(body.value ?? ''));
     },
+    /** "Open the window" on a robot check task (1.7.0): the page in debug Chrome, in front, for the owner to solve. */
+    async openRobot(bid, body) {
+      const site = String(body.site ?? '');
+      if (site !== 'google' && site !== 'chatgpt') throw new Error('Unknown site.');
+      return robot.openRobot(bid, site);
+    },
     async forgetBacklinkAnswer(bid, body) {
       const label = String(body.label ?? '');
       const s = await bl.getSettings(bid);
@@ -1606,9 +1621,174 @@ export const seoReady: ReadyHookMap = {
     },
   },
   seo_task: {
+    // "Close it anyway": the owner knows it's done, whatever the check saw.
     async done(bid, t) {
       await seo.routes!.taskDone(bid, { id: t.seoTask });
       return { note: 'Done by you', text: 'Marked done on the Game plan. The next audit checks it.' };
     },
+    // "It's done" (1.5.0): Flash checks the task's proof on the live site first.
+    async check(bid, t) {
+      if (!t.seoTask) throw new Error('This task isn’t on the Game plan any more.');
+      return { run: await startSeo(bid, 'check_proof', { task: Number(t.seoTask) }, 'You said it’s done: checking'),
+        saw: 'I’m checking it on your live site now. It waits under With Flash meanwhile, and I’ll write here what I find. If it’s done, the task closes by itself.' };
+    },
+    async settle(bid, t, run) {
+      if (run.status !== 'done') return { ok: false, saw: `I couldn’t check it: ${run.error || 'the check stopped before it finished'}.`, next: 'Tell me to check again, or to close it anyway if you know it’s done.' };
+      const o = run.output ?? {};
+      if (o.verdict === 'done' || o.verdict === 'later') {
+        await seo.routes!.taskDone(bid, { id: t.seoTask });
+        return o.verdict === 'done' ? { ok: true, saw: String(o.saw) } : { later: true, saw: String(o.saw) };
+      }
+      return { ok: false, saw: String(o.saw || 'it isn’t done yet.'), next: o.next ? String(o.next) : undefined };
+    },
+  },
+  // Setup ("Connect Google: Search Console and Keyword Planner"…), 1.5.0: "it's done" runs the same check as the card's
+  // button for the first step that isn't working yet; the task closes by itself once every step works. Strict: it's
+  // needed, so never closed by hand.
+  seo_setup: {
+    strict: true,
+    async check(bid, t) {
+      const g = (await syncSetup(bid)).find((x: any) => x.id === t.group);
+      if (!g) throw new Error('This setup isn’t on the list any more.');
+      if (g.done) return { ok: true, saw: g.steps.map((s: any) => s.note).filter(Boolean).join(' · ') || 'every step works.' };
+      const s = g.steps.find((x: any) => !x.done)!;
+      const step = SETUP_CHECKS[s.id];
+      if (!step) return { ok: false, saw: `“${s.label}” isn’t done yet.`, next: `It’s filled in on the card in this chat, so there’s nothing for me to check until it is. Do it there and the task closes by itself once every step works.` };
+      return { run: await startSeo(bid, step, {}, 'You said it’s done: checking'),
+        saw: `I’m checking “${s.label}” the same way its button does. It waits under With Flash meanwhile, and I’ll write here what I find.` };
+    },
+    async settle(bid, t, run) {
+      const g = (await syncSetup(bid)).find((x: any) => x.id === t.group);
+      if (!g || g.done) return { ok: true, saw: g?.steps.map((s: any) => s.note).filter(Boolean).join(' · ') || 'every step works.' };
+      const s = g.steps.find((x: any) => !x.done)!;
+      if (run.status === 'done') return { ok: false, saw: `${run.summary || 'That step works'}. One more step isn’t done yet: “${s.label}”.`, next: `“${s.label}”: follow the card in this chat, then tell me again or press its button.` };
+      return { ok: false, saw: String(run.error || 'the check failed without saying why.').slice(0, 500), next: `“${s.label}”: follow the card in this chat, then tell me again or press its button.` };
+    },
+  },
+  // "Sign in to <directory> for Flash" (1.5.0): the check is the submission tried again in Chrome. The task stays open
+  // until that try shows the sign-in worked. Strict: closing it by hand wouldn't sign Flash in.
+  seo_backlink_auth: {
+    strict: true,
+    async check(bid, t) {
+      const r: any = await seo.routes!.retryBacklinkAuth(bid, { directoryId: t.directoryId, note: '' });
+      await store.setTask(bid, String(t.id), 'open'); // retrying closes it; it waits for the result instead
+      return { run: Number(r.run), saw: `I’m trying ${t.directoryName ?? 'the directory'} again in Chrome now. It waits under With Flash meanwhile, and I’ll write here whether the sign-in worked.` };
+    },
+    async settle(bid, t, run) {
+      const [d] = await q(`SELECT status, notes FROM seo_backlinks WHERE business_id = $1 AND directory_id = $2`, [bid, String(t.directoryId)]);
+      if (d?.status === 'needs_login') return { ok: false, saw: String(d.notes || 'it still asks to sign in.'), next: `Finish signing in to ${t.directoryName ?? 'it'} in FlashForward’s Chrome, then tell me again or press the button.` };
+      if (run.status !== 'done') return { ok: false, saw: String(run.error || 'the try didn’t finish.').slice(0, 500), next: 'Tell me to try again.' };
+      return { ok: true, saw: d?.status === 'submitted' ? 'you’re signed in, and the listing was sent.' : `you’re signed in.${d?.notes ? ` ${d.notes}` : ''}` };
+    },
+    discard: skipDir,
+  },
+  // The backlink tasks (1.6.0): typed words go to Flash, which proposes; the chips still act at once (pressing one is
+  // the owner's yes). Discarding any of them skips the directory, so it isn't asked again.
+  // "<directory>: free queue or paid fast-track?": the owner's choice, saved once they say yes.
+  seo_backlink_choice: {
+    hint: () => ({ saveLabel: 'Your choice', save: 'their choice, as exactly one word in "answer": "free" (Flash submits to the free queue, even with a wait), "paid" (a pre-filled form waits in Ready for you for them to pay and submit) or "skip" (Flash stops on this directory)' }),
+    async save(bid, t, answer) {
+      const a = String(answer).toLowerCase();
+      const choice = /\bskip/.test(a) ? 'skip' : /\bpaid|\bpay\b|fast/.test(a) ? 'paid' : /\bfree|queue/.test(a) ? 'free' : '';
+      if (!choice) throw new Error('Say free queue, paid, or skip.');
+      await seo.routes!.resolveBacklinkChoice(bid, { directoryId: t.directoryId, choice });
+      return choice === 'free' ? { note: 'Chose free queue — Flash submits now', receipt: 'Free queue chosen', text: 'Submitting to the free queue now.' }
+        : choice === 'paid' ? { note: 'Fillable form sent to Ready for you', receipt: 'Fillable form sent', text: 'The pre-filled form is in Ready for you → Approvals, so you can pay and submit.' }
+          : { note: 'Skipped', receipt: 'Skipped', text: 'Skipped this directory.' };
+    },
+    discard: skipDir,
+  },
+  // "Add <directory> badge to your site": the check is the badge looked for on the live site (the same as the button).
+  seo_backlink_badge: {
+    strict: true,
+    hint: () => ({ check: 'look for the badge on their live site; if it’s there, Flash finishes the listing' }),
+    async check(bid, t) {
+      try { await seo.routes!.confirmBacklinkBadge(bid, { directoryId: t.directoryId }); }
+      catch (e: any) { return { ok: false, saw: String(e.message), next: 'Put the badge on your site and deploy it, then tell me again or press the button.' }; }
+      return { ok: true, saw: `the badge is on your site. I’m finishing the ${t.directoryName ?? 'directory'} listing now.` };
+    },
+    discard: skipDir,
+  },
+  // "<directory> asks for …": each detail saved once the owner says yes (for every later directory too). The task stays
+  // open until the last one, then Flash submits again.
+  seo_backlink_info: {
+    hint: (t) => ({ saveLabel: `Save it for ${t.directoryName ?? 'this directory'} and every later directory`, save: 'the detail Flash asked for last in this chat, in their words ("answer"). Saved for every later directory too; the task stays open until every detail is given' }),
+    async save(bid, t, answer) {
+      const m = await bl.nextInfo(bid, String(t.directoryId));
+      if (!m) throw new Error('It has every detail it asked for: tell me to submit it again.');
+      const r: any = await seo.routes!.answerBacklinkInfo(bid, { directoryId: t.directoryId, label: m.label, value: answer });
+      if (r?.next) return { open: true, receipt: `Saved · ${m.label}`, text: `Saved. Next: **${r.next.label}**${r.next.why ? ` (${r.next.why})` : ''}: what should Flash put here?` };
+      return { note: 'Details saved — Flash submits again', receipt: `Saved · ${m.label}`, text: `Saved. Flash is submitting ${t.directoryName ?? 'the directory'} again now.` };
+    },
+    discard: skipDir,
+  },
+  // "Help Flash finish <directory>": the check is the directory tried again, with what the owner said to do differently;
+  // it closes once that try works. "I listed it myself" is done by the owner.
+  seo_backlink_help: {
+    hint: () => ({
+      check: 'submit the directory again, with what they said to do differently as "note"; the task closes once that try works',
+      done: 'they listed it themselves: it’s marked submitted (nothing is sent again) and Flash looks for the live listing later. When they say they listed it themselves, propose this, never check, since check submits it again.',
+    }),
+    async done(bid, t) {
+      await seo.routes!.setBacklinkStatus(bid, { directoryId: t.directoryId, status: 'submitted' });
+      return { note: 'Listed by you', text: 'Marked it submitted; Flash checks for the live listing.' };
+    },
+    async check(bid, t, note) {
+      const r: any = await seo.routes!.retryBacklink(bid, { directoryId: t.directoryId, note: note ? `The owner said: ${note}` : '' });
+      await store.setTask(bid, String(t.id), 'open'); // retrying closes it; it waits for the result instead
+      return { run: Number(r.run), saw: `I’m trying ${t.directoryName ?? 'the directory'} again now${note ? ', with what you said' : ''}. It waits under With Flash meanwhile, and I’ll write here how it went.` };
+    },
+    async settle(bid, t, run) {
+      const [d] = await q(`SELECT status, notes FROM seo_backlinks WHERE business_id = $1 AND directory_id = $2`, [bid, String(t.directoryId)]);
+      if (['submitted', 'live'].includes(String(d?.status))) return { ok: true, saw: `the listing was sent.${d?.notes ? ` ${d.notes}` : ''}` };
+      if (run.status !== 'done') return { ok: false, saw: String(run.error || 'the try didn’t finish.').slice(0, 500), next: 'Tell me what to do differently and I’ll try again, or skip it.' };
+      return { ok: false, saw: String(d?.notes || 'it still didn’t go through.').slice(0, 500), next: 'Tell me what to do differently and I’ll try again, or skip it.' };
+    },
+    discard: skipDir,
+  },
+  // "Publishing <page> didn't work" (1.6.0): Try again (or "it's sorted") publishes that fix again; the task closes once
+  // it's published, then the live page is checked and it comes back if the change isn't there.
+  seo_publish: {
+    strict: true,
+    hint: () => ({ check: 'publish that change again; the task closes once it goes through' }),
+    async check(bid, t) {
+      const r: any = await seo.routes!.retryFix(bid, { id: t.item });
+      const run = await S.stepRunning(bid, 'publish');
+      if (run) return { run: Number(run), saw: 'I’m publishing it again now. It waits under With Flash meanwhile, and I’ll write here how it went.' };
+      return { ok: false, saw: r?.note || 'publishing didn’t start: it may be paused in Settings, or not set up.', next: 'Check SEO & AEO → Settings → Publishing, then tell me again.' };
+    },
+    async settle(bid, t) {
+      const it: any = await store.getItem(bid, String(t.item));
+      if (!it) return { ok: true, saw: 'that change isn’t waiting any more.' };
+      if (it.status === 'failed' && it.publish?.status !== 'retry') return { ok: false, saw: String(it.publish?.why || it.error || 'it still didn’t publish.').slice(0, 500), next: 'Fix what it points at, then press Try again or tell me.' };
+      if (it.status === 'posted') return { later: true, saw: 'it’s published. I check the live page in a few minutes, and this comes back if the change isn’t there' };
+      return { ok: false, saw: 'it’s still waiting to publish.', next: 'Tell me to try again in a minute.' };
+    },
   },
 };
+// "Help Flash past a robot check on Google" (1.7.0): the button opens the page in debug Chrome for the owner to solve;
+// "I've solved it" (or saying so) looks again, free and at once, and Flash carries on with the stopped job.
+seoReady.seo_robot = {
+  strict: true,
+  hint: () => ({ check: 'look at the site again in debug Chrome; if the robot check is gone, the task closes and Flash carries on with what it was doing' }),
+  async check(bid, t) {
+    const site = String(t.site) as robot.RobotSite;
+    const name = robot.ROBOT_SITES[site]?.name ?? 'the site';
+    const r = await robot.lookAgain(site);
+    if (!r.ok) return { ok: false, saw: `${name}: ${r.why}.`, next: `Press **Open the window**, solve the check there (tick the box, or pick the pictures it asks for), then press **I’ve solved it**.` };
+    const next = await robot.carryOn(bid, t);
+    return { ok: true, saw: `${name} opens normally in debug Chrome now.${next ? ` ${next}` : ''}` };
+  },
+};
+
+/** Discarding a backlink task skips its directory (so it isn't asked again), the same as Skip. */
+async function skipDir(bid: number, t: any, reason: string) {
+  if (t.directoryId) await seo.routes!.setBacklinkStatus(bid, { directoryId: t.directoryId, status: 'skipped' });
+  void reason;
+}
+/** Follow-up actions that make a new draft (app 1.7.0): done at once, since the draft comes back for the owner's OK. The
+ *  rest (LATER, DROP, SKIP_DIRECTORY, UNDO_LIVE…) are offered first. */
+export const seoDrafts: FollowUpDrafts = ['REDO', 'SWAP_BATCH', 'BADGE_REDO'];
+/** The setup steps that have a check button, and the job it starts (the same as page-setup.ts STEP_RUN). The others
+ *  are forms on the card. */
+const SETUP_CHECKS: Record<string, string> = { claude_chrome: 'check_chrome', debug_chrome: 'debug_chrome', gsc: 'gsc_chrome', planner: 'planner_check' };

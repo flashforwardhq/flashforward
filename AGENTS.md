@@ -34,7 +34,7 @@ Everything the app lists, counts or decides on is in Postgres (with no `DATABASE
 | Ready for you → approvals | Finished work waiting for the user's OK, then its delivery | `items` |
 | Ready for you → Flash tasks | Things to do together with Flash: answer, do, fix, reply, decide | `tasks` |
 | Flash chats → Allow / Deny cards | When a Flash task's chat works in a folder (publishing blocked), Claude Code's permission prompts come to the chat; the owner's answer goes back (`src/permits.ts`, `src/permit-mcp.ts`, official `@modelcontextprotocol/sdk`). These runs drop `--safe-mode` (it disables `--mcp-config`) and use `--strict-mcp-config --setting-sources project --disable-slash-commands` instead | `permits` |
-| Ready for you → Updates from Flash | A comment the owner left (discard or edits with words, a reply, an answer) worked as a task: Flash decides what it asks for, acts, and reports back (`src/followup.ts`). One started from a chat puts its task or approval under **With Flash** until it's done, then brings it back with the findings on it and in the chat (`context.via`, `with_flash`, `flash_note`) | `followups` |
+| Ready for you → Updates from Flash | A comment the owner left (discard or edits with words, a reply, an answer) worked as a task: Flash decides what it asks for, makes a new draft or offers what else it would do (the owner says yes first), and reports back (`src/followup.ts`). One started from a chat puts its task or approval under **With Flash** until it's done, then brings it back with the findings on it and in the chat (`context.via`, `with_flash`, `flash_note`) | `followups` |
 | Businesses | Everything below belongs to one business; the dashboard's switcher picks which | `businesses` |
 | Your business | Facts about the business that every tool writes from | `facts` |
 | Competitors | Found by Flash on the web (`found`), then kept, added by the user, or dropped | `competitors` |
@@ -318,7 +318,7 @@ export const seo: Tool = {
   `posted` (or `failed`, with "Try again" in the dashboard), and `store.patchItem()` keeps the delivery's progress on the
   item so a retry never sends twice. `social.publish` is the worked example.
 - Something the user must do → a **Flash task**: `store.putTask(bid, { kind, title, flow, … })`. Missing connectors become
-  tasks by themselves from `needs`.
+  tasks by themselves from `needs`. Every task and approval follows [How Ready for you works](#how-ready-for-you-works).
 - Its own data → **its own tables**, in a migration named `<timestamp>_<id>_<what>.sql` (`npm run migration -- seo_questions`),
   every table prefixed with the tool id and keyed by `business_id … ON DELETE CASCADE`.
 - What it costs is recorded by itself: Claude calls (brain.ts), pictures and posting (media.ts) are labelled with the
@@ -326,6 +326,32 @@ export const seo: Tool = {
   forecast, a tool can say how many runs of each step it expects over the next 7 days (`expect(b)`).
 - Anything to read later → a **file** with `writeDoc(bid, { module, kind, path: '<id>/…', title, summary, body })`
   (`src/files.ts`). It shows in Research and the next run can read it.
+
+### How Ready for you works
+
+The method every module follows for its Flash tasks and approvals (the owner's rules, 2026-12-09/10; built in app 1.4–1.7).
+Don't build your own version in a module: give the core your hooks and it does the rest.
+
+1. **Flash asks before it does anything.** What the owner types goes to Flash, which says exactly what it will do
+   ("I'll save X as your answer. OK?") and nothing runs before yes. Answering a question needs no yes; doing does.
+2. **A button is the yes.** A chip or button on the task's card (Free queue, Try again, Badge is live) acts at once.
+   Typed words never act by themselves: in a `Flow.say`, match a chip's exact text and return `false` for anything else,
+   so Flash proposes (`test/ready-phase4.test.ts` checks every SEO flow).
+3. **"It's done" is checked.** A task the owner does closes only when its check passes. With a button, typing "done" runs
+   the same check as the button and it's `strict` (no "close it anyway"). Without one, Flash checks where it can and the
+   owner may close it anyway. Checks that cost an agent run happen only when the owner says it's done.
+4. **Pushback goes to Flash.** "Look into it", "find something better", "change it": the item waits under With Flash,
+   then comes back with what Flash found (an approval with the findings on it; a task with an update).
+5. **Only what they said yes to.** A follow-up makes a new draft at once (it comes back for an OK anyway); anything else
+   it would do (skip a day, drop an idea or a task, save a fact or a rule) is offered first: "I'd also like to: … OK?".
+
+What a module gives (`src/ready-hooks.ts`, by task flow, listed in `READY` in `src/tools/index.ts`): `save(bid, task,
+answer)` for something the owner tells Flash, `done` for "close it", `check(bid, task, note?)` (+ `settle` when it starts
+a job) for "it's done", `strict` for a task FlashForward needs, `discard` for the module's part of a discard (a skipped
+directory), and `hint(task)`, a few words on what save and check mean here. A `save` may return `{ open: true }` to keep
+the task open (one detail of several). Its follow-up actions that make a new draft go in `FOLLOWUP_DRAFTS` (SEO & AEO:
+`REDO`; Social posts: `REMAKE`); the rest are offered. The worked examples: `seoReady` in `modules/seo/module.ts`, and
+the core's own (`retry_step`, `competitors`, `connect`) in `src/ready.ts`.
 
 **3. Connectors** it needs: an entry in `CONNECTORS` (`src/connectors.ts`) with `kind: 'key'` and a `test(key)` that calls
 the service and returns `{ account }`, or `kind: 'chrome'`. Read a key only in server code: `secretOf(bid, id)`.
@@ -359,8 +385,11 @@ is skipped with the reason, never loaded, and its queued runs wait for it (`src/
 **The contract** (what a module may rely on, and what 1.x keeps working):
 - `src/tools/types.ts`: `Tool`, `Step`, `StepContext`, `Planned`, `Need`, the hooks (`state`, `routes`, `feedback`,
   `followUp`, `workChats`, `approved` (with `now` / `retry`), `decided`, `plan`, `expect`);
-- `src/ready-hooks.ts` (1.4.0): `ReadyHookMap`, how a module's Flash tasks are finished from a chat (`save`, `done`), listed
-  in `READY` in `src/tools/index.ts`;
+- `src/ready-hooks.ts` (1.4.0): `ReadyHookMap`, how a module's Flash tasks are finished from a chat (`save`, `done`; 1.6.0:
+  `check`, the same check as the task's button, `settle` for a check that is a job, and `strict` for a task FlashForward
+  needs; 1.7.0: `check`'s `note`, `strict` per task, `discard`, `hint`, a `save` that keeps the task open, and
+  `FollowUpDrafts`), listed in `READY` and `FOLLOWUP_DRAFTS` in `src/tools/index.ts`; the dashboard helper
+  `h.check(task)` for a task's own check button;
 - `frontend/lib/modules/index.ts` (was `web/src/modules/index.ts`): `register()`, the view helpers (`c.h`), `ui` pages;
 - the core helpers modules import: `db.ts` (`q`, `tx`), `store.ts`, `files.ts`, `config.ts`, `flash.ts` (`relay` and the
   prompts' helpers), `connectors.ts`, `heartbeat.ts` (`startNow`, `enqueue`), `media.ts`, `usage.ts`, `wake.ts`, `followup.ts`;

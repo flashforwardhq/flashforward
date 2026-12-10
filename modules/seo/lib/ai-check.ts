@@ -9,6 +9,7 @@ import type { StepContext } from '../../../src/tools/types.ts';
 import * as S from './store.ts';
 import * as data from './data.ts';
 import * as dbg from './debug-chrome.ts';
+import * as robot from './robot.ts';
 
 export const ENGINE_NAME: Record<data.AiEngine, string> = { ai_overview: 'Google AI Overview', ai_mode: 'Google AI Mode', chatgpt: 'ChatGPT' };
 const ENGINES: data.AiEngine[] = ['ai_overview', 'ai_mode', 'chatgpt'];
@@ -116,6 +117,8 @@ export async function runAiCheck(ctx: StepContext, o: { ask?: typeof data.aiAnsw
         const why = kind === 'timeout' && (slow[e] = (slow[e] ?? 0) + 1) >= 2 ? `it didn’t answer in time twice in a row (${rec.error})` : kind === 'blocked' ? rec.error : '';
         if (why) {
           blockedBy[site] = { why, after: done[site] ?? 0, of: qs.length };
+          // A robot check on the free path (1.7.0): ask the owner to solve it before the next check.
+          if (via === 'debug_chrome' && robot.isRobot(why)) await robot.raiseRobot(bid, site, ctx.run).catch(() => {});
           out.items.push({ k: 'note', text: `${SITE_NAME[site]} blocked us after ${done[site] ?? 0} of ${qs.length} questions: ${why}. Not asking it again in this check; its other questions are left out of the numbers.` });
         }
       }

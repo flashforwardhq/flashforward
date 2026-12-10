@@ -15,6 +15,7 @@ import type { StepContext } from '../../../src/tools/types.ts';
 import * as S from './store.ts';
 import * as data from './data.ts';
 import { stageAdvice } from './stage.ts';
+import * as robot from './robot.ts';
 const SOURCES = new Set(['gsc', 'planner', 'paa', 'competitor', 'autocomplete']);
 const SOURCE_WORDS: Record<string, string> = { gsc: 'Search Console', planner: 'Keyword Planner', paa: 'People also ask', competitor: 'Competitors rank', autocomplete: 'Autocomplete' };
 
@@ -254,7 +255,11 @@ async function phaseSerp(ctx: StepContext, P: Prep, w: ResearchWork, opts: Resea
         row.status = 'ok';
       } catch (e: any) {
         row.status = 'err'; serps[k] = { error: e.message };
-        if (/instead of results|bot check|captcha|unusual traffic/i.test(e.message)) { note(`Google stopped answering (${e.message}). Flash stops here and never gets around a check.`); break; }
+        if (/instead of results|bot check|captcha|unusual traffic/i.test(e.message)) {
+          note(`Google stopped answering (${e.message}). Flash stops here and never gets around a check${serpVia === 'debug_chrome' ? ': it asks you to solve it (a task in Ready for you)' : ''}.`);
+          if (serpVia === 'debug_chrome' && robot.isRobot(e.message)) await robot.raiseRobot(P.bid, 'google', ctx.run);
+          break;
+        }
       }
       ctx.progress(out);
       if (serpVia === 'debug_chrome' && i < pick.length - 1) await pause(20_000 + Math.random() * 15_000, ctx.signal);

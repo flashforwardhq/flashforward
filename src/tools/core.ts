@@ -23,7 +23,13 @@ async function signInTasks(id: AgentId, why: string | null) {
       if (have && have.status !== 'done') continue;
       await store.putTask(b.id, { id: tid, kind: 'fix', title: `Sign in to ${a.name} again`, flow: 'retry_step', tool: 'core', step: 'check', input: {}, mins: 2, sub: why, unblocks: 'Everything Flash thinks through: drafts, research, reports, chats' });
       if (have) await store.setTask(b.id, tid, 'open');
-    } else if (have && have.status !== 'done') await store.setTask(b.id, tid, 'done', `${a.name} answers again`);
+    } else if (have && have.status !== 'done') {
+      await store.setTask(b.id, tid, 'done', `${a.name} answers again`);
+      // Checked by itself (app 1.6.0): say so in the task's chat, if the owner opened it.
+      const chat = await store.taskChat(b.id, tid);
+      if (chat) await store.appendChatMsg(b.id, chat, { srv: `signin-${tid}-${Date.now()}`, from: 'flash', time: new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
+        text: `**You’re signed in again.** I checked ${a.name} by myself and it answers, so I’ve closed this task. Everything that was waiting on it carries on.` });
+    }
   }
 }
 
@@ -65,10 +71,18 @@ export const core: Tool = {
       },
     },
   },
-  async plan() {
+  async plan({ businesses }) {
+    // Tasks' checks that were a job and have ended (app 1.6.0): written on the task and in its chat even with no
+    // dashboard open (the dashboard does it too, when it loads).
+    const { settleChecks } = await import('../ready.ts');
+    for (const b of businesses) await settleChecks(b.id).catch((e: any) => console.error(`[core] checks: ${e.message}`));
     const id = (await savedAgent())?.id ?? ((await store.current()) ? defaultAgent() : null);
     if (!id) return [];
     const due: Planned[] = [{ step: 'check', why: 'Daily check', key: `core.check:${id}:${today()}` }];
+    // "Sign in to … again" is open: check by itself whenever the plan runs (about every 15 minutes), so the task closes
+    // soon after the owner signs in. A one-line answer the agent must repeat; not counted in the daily limit.
+    const [signin] = await q(`SELECT 1 FROM tasks WHERE id LIKE 't-agent-signin-%' AND status <> 'done' LIMIT 1`);
+    if (signin) due.push({ step: 'check', why: 'Checking whether you’ve signed in again', key: `core.check:${id}:signin:${new Date().toISOString().slice(0, 15)}`, maxAttempts: 1 });
     // A thinking step just failed like a lost login: check now, not tomorrow (at most once an hour).
     const [lost] = await q(`SELECT 1 FROM runs WHERE status = 'failed' AND ended_at > now() - interval '1 hour' AND step <> 'check' AND error ~* $1 LIMIT 1`, [LOGIN_ERRORS]);
     if (lost) due.push({ step: 'check', why: 'A step failed as if the agent CLI is signed out', key: `core.check:${id}:${new Date().toISOString().slice(0, 13)}`, maxAttempts: 1 });

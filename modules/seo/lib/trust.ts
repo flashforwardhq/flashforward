@@ -16,6 +16,7 @@ import * as S from './store.ts';
 import { fetchPage, parse, siteProfiles } from './crawl.ts';
 import { CHECKS } from './checks.ts';
 import * as data from './data.ts';
+import * as robot from './robot.ts';
 
 const skill = (name: string) => readFileSync(join(ROOT, 'modules', 'seo', 'skills', name), 'utf8');
 const SECTIONS = new Set(['about', 'sell', 'buyers', 'voice', 'proof', 'never', 'channels']);
@@ -169,6 +170,7 @@ export async function runTrustReview(ctx: StepContext) {
   const apps = prof.all.filter((u) => /play\.google\.com|apps\.apple\.com/.test(u));
   note(`Looking up what independent sources say about ${names[0] ?? host}`);
   const rep = await reputation(bid, names, host, data.marketOf(site.goals?.market ?? ''), apps);
+  if (rep.error && robot.isRobot(rep.error)) await robot.raiseRobot(bid, 'google', ctx.run).catch(() => {}); // the next trust review uses it once solved (1.7.0)
   if (rep.error) note(`Couldn't search Google this time (${rep.error}); judging from the site alone`);
 
   // 3. The latest trust checks, what the owner already answered, the open trust tasks.

@@ -4,6 +4,61 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a check, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.7.0 (2026-12-10)
+
+Needs app 1.7.0. **A robot check on the free path asks you for help** (owner's call, 2026-12-10). Debug Chrome is a new,
+signed-out browser, so Google or ChatGPT sometimes ask it "are you a robot?". Before, that was only a red line on the
+setup card, or a note in a run, and the job stopped. Flash still never gets around a check itself; now it asks you:
+- **Setup** ("Debug Chrome opens Google and ChatGPT"): under the error, **Open Google so I can solve it** (and ChatGPT)
+  brings that page to the front in debug Chrome. Solve it there, then press Start debug Chrome again. The note no
+  longer sends you to DataForSEO or treg: paid sources come later.
+- **Anywhere else**: every free read (debug Chrome reading Google, AI Mode or ChatGPT) goes through one place in
+  `lib/data.ts`, so a robot check in any job, today's (ranking watch, reading Google, research, the AI answers check,
+  the trust review, Compare) or one added later, raises the task below.
+- **Jobs that run on their own** (ranking watch, reading Google, research, the AI answers check): a robot check raises
+  one Flash task per site, "Help Flash past a robot check on Google". **Open the window** shows the page in front;
+  **I've solved it** (or telling Flash so, which it proposes first) looks at the page again, free and at once. Still
+  blocked: the task stays open (it can be moved, not closed by hand; ChatGPT's is optional and can be discarded).
+  Solved: the ranking watch or Google read that was stopped starts again by itself with the same input; the AI answers
+  check and research use it on their next run. A rate limit or a login wall doesn't raise it: clicking can't fix those.
+- `lib/robot.ts` (new), `seoReady.seo_robot` (strict, a free check), the `openRobot` route, the `seo_robot` flow.
+
+## 1.6.0 (2026-12-10)
+
+Needs app 1.7.0. The backlink and publishing tasks follow Ready for you's method (owner's call, 2026-12-10): the chips
+still act in one tap, but typed words go to Flash, which proposes, and nothing runs before you say yes.
+- **"<directory>: free queue or paid?"**: a message with "free", "paid" or "skip" anywhere in it used to act ("is the
+  free one any good?" submitted to the free queue). Now Flash proposes the choice;
+- **"Add <directory> badge"**: "done" or "live" typed used to close it. Now it's checked: Flash looks for the badge on
+  your live site and closes it only if it's there (the button does the same);
+- **"<directory> asks for details"**: whatever you typed was saved as the answer, even a question. Now Flash proposes
+  saving each detail; the task stays open until the last one;
+- **"Help Flash finish <directory>"**: anything typed retried at once and closed the task. Now Flash proposes trying
+  again with what you said, and the task closes only once that try works (Try again does the same);
+- **"Publishing <page> didn't work"**: Try again closed the task as soon as it started. Now it closes once the change is
+  published, and comes back if the live page doesn't show it;
+- discarding a backlink task skips the directory, so it isn't asked again;
+- a follow-up's REDO, SWAP_BATCH and BADGE_REDO still happen at once; LATER, DROP, SKIP_DIRECTORY and UNDO_LIVE are
+  offered first (`seoDrafts`).
+
+## 1.5.0 (2026-12-10)
+
+For FlashForward `1.6.0` (it uses the app's new task checks: `check`, `settle`, `strict` in `seoReady`, and `h.check`).
+**Tasks you do are checked before they close.**
+- **Your Game plan tasks:** "It's done" (the button or your words) now proposes a check. Once you say yes, a new step,
+  `check_proof` (`lib/check.ts`), reads the live site against the task's proof, using your agent. The result is one of:
+  - **done:** it closes, on the Game plan too, with what Flash saw;
+  - **not yet:** it stays open, with what Flash saw and what's left. "Close it anyway" still works;
+  - **later:** the proof can only be seen in a later report, so it closes as "to be confirmed".
+
+  A check that couldn't run never counts as done.
+- **Setup tasks** (Connect Google, Get your computer ready…): "it's done" runs the same check as the card's button for
+  the first step that isn't working yet (Check Chrome, Read it in Chrome, Connect Keyword Planner, Debug Chrome). A step
+  that's a form on the card says so and starts nothing. These can't be closed by hand: they close once every step works.
+- **"Sign in to <directory> for Flash":** "Done in Chrome — retry" tries the directory again. The task stays open
+  (it used to close at once) until that try shows the sign-in worked. Typed words go to Flash, which proposes the same
+  check.
+
 ## 1.4.0 (2026-12-09)
 
 For FlashForward `1.4.0` (it uses the app's new ready hooks: `seoReady` in `module.ts`). Answering Flash's questions works again: on 9 Dec an

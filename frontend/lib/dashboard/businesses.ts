@@ -5,13 +5,13 @@ import { connsFrom } from './connect.ts';
 import { askCtl } from './flash.ts';
 import { profTask, runCtl } from './profile.ts';
 import { parse } from './routing.ts';
-import { S, bizName, ensureChat, render, toast } from './store.ts';
+import { S, bizName, ensureChat, render, takeLive, toast } from './store.ts';
 import { clone, esc } from './util.ts';
 // ---------------------------------------------------------------- businesses: load, switch, add, remove
 /** Put one business's data from the server into the dashboard. */
 export function apply(st: any) {
   S.business = st.business;
-  S.ready = st.ready; S.laterItems = st.laterItems ?? []; S.withFlashItems = st.withFlashItems ?? []; S.busy = st.busy ?? []; S.approved = st.approved; S.discarded = st.discarded;
+  S.ready = st.ready; S.laterItems = st.laterItems ?? []; takeLive(st); S.approved = st.approved; S.discarded = st.discarded;
   S.tasks = st.tasks.map((t: any) => ({ chat: '', at: '', ...t }));
   S.biz = st.biz;
   S.level = st.settings.level ?? 'normal'; S.ask = st.settings.ask ?? 'always'; S.paused = st.settings.paused === true;

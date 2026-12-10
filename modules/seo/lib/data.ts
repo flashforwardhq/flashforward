@@ -12,6 +12,7 @@
 // keywords from $0.012, Google results $0.004, AI Mode $0.004, a ChatGPT answer with sources $0.004.
 import { secretOf } from '../../../src/connectors.ts';
 import * as dbg from './debug-chrome.ts';
+import * as robot from './robot.ts';
 
 export type Source = 'autocomplete' | 'dataforseo' | 'treg' | 'debug_chrome' | 'planner' | 'gsc';
 export const SOURCE_NAME: Record<Source, string> = {
@@ -117,7 +118,7 @@ export async function serp(bid: number, query: string, m: Market, o: { source?: 
   const via = o.source === 'debug_chrome' ? null : await paidRoute(bid, o.source);
   if (!via) {
     if (o.source && o.source !== 'debug_chrome') throw new Error(`${SOURCE_NAME[o.source]} isn’t connected.`);
-    const r = await dbg.googleSerp(query, { hl: m.hl, gl: m.gl });
+    const r = await free(bid, 'google', () => dbg.googleSerp(query, { hl: m.hl, gl: m.gl }));
     return { query, results: r.results, ai: r.ai, paa: r.paa, source: 'debug_chrome', at: now() };
   }
   const { result, cost } = await d4s(bid, via, '/serp/google/organic/live/advanced', { keyword: query, ...loc(m), location_code: m.location_code ?? 2840, depth: 20 });
@@ -129,16 +130,26 @@ export async function serp(bid: number, query: string, m: Market, o: { source?: 
   return { query, results, ai, paa, source: via, at: now(), cost };
 }
 
+/** Every free read (debug Chrome) goes through here (SEO 1.7.0): a robot check, wherever it happens, asks the owner to
+ *  solve it (a Flash task, lib/robot.ts), then the error goes on to the caller as before. Steps that start again by
+ *  themselves once it's solved also tell robot.ts their run (raiseRobot with ctx.run). */
+export async function free<T>(bid: number, site: robot.RobotSite, read: () => Promise<T>): Promise<T> {
+  try { return await read(); } catch (e: any) {
+    if (robot.isRobot(e?.message)) await robot.raiseRobot(bid, site).catch(() => {});
+    throw e;
+  }
+}
+
 // ---------------------------------------------------------------- AI answers
 export async function aiAnswer(bid: number, engine: AiEngine, query: string, m: Market, o: { source?: Source } = {}): Promise<AiAnswer> {
   const via = o.source === 'debug_chrome' ? null : await paidRoute(bid, o.source);
   if (!via) {
     if (o.source && o.source !== 'debug_chrome') throw new Error(`${SOURCE_NAME[o.source]} isn’t connected.`);
     if (engine === 'ai_overview') {
-      const r = await dbg.googleSerp(query, { hl: m.hl, gl: m.gl });
+      const r = await free(bid, 'google', () => dbg.googleSerp(query, { hl: m.hl, gl: m.gl }));
       return { engine, query, text: r.ai?.text ?? '', links: r.ai?.links ?? [], items: (r.ai as any)?.items ?? [], source: 'debug_chrome', at: now() };
     }
-    const r = engine === 'ai_mode' ? await dbg.googleAiMode(query) : await dbg.chatgpt(query);
+    const r = engine === 'ai_mode' ? await free(bid, 'google', () => dbg.googleAiMode(query)) : await free(bid, 'chatgpt', () => dbg.chatgpt(query));
     return { engine, query, text: r.text, links: r.links, items: (r as any).items ?? [], source: 'debug_chrome', at: now() };
   }
   if (engine === 'ai_overview') {

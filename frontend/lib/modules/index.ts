@@ -51,6 +51,9 @@ export type Helpers = {
   /** Ready for you (app 1.4.0): propose steps for a Flash task in its chat ("Use your suggestion", a choice, "It's
    *  done"). Flash shows "Here's what I'll do… OK?" and nothing runs before the owner says yes (lib/ready-kinds.ts). */
   propose: (task: any, steps: import('../ready-kinds.ts').Step[], say: string) => void;
+  /** A task's own check button (app 1.6.0): runs the task's check at once (pressing it is the owner's yes); the task
+   *  closes only if it passes, and the result comes into its chat. The module's server hook is ready `check`. */
+  check: (task: any) => void;
   go: (hash: string) => void;
 };
 /** What a module adds to an approval in Ready for you, below its preview. */

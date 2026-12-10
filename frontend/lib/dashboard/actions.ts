@@ -173,6 +173,16 @@ export const ACT: Record<string, (arg: string, el: HTMLElement) => void> = {
   fuUndo: (a) => {
     api.followUp(Number(a), 'undo').then(async () => { toast('Undone. Everything Flash changed is back as it was.', 'refresh'); await refresh(); render(); }).catch((e: any) => toast(esc(e.message), 'alert'));
   },
+  // What Flash would also do (app 1.7.0): "Yes, do it" / "No thanks" on the update. Pressing Yes is the owner's yes.
+  fuOffer: (a) => {
+    const [id, y] = String(a).split(':');
+    const x = S.followups.find((f: any) => f.id === Number(id));
+    if (!x?.result?.offer || x.result.offer.state !== 'open') return;
+    x.result.offer.state = 'running'; render();
+    api.followUpOffer(Number(id), y === '1')
+      .then(async (r: any) => { toast(y === '1' ? esc(r?.text || 'Done.') : 'Okay, nothing changed.', y === '1' ? 'check' : 'x'); await refresh(); render(); })
+      .catch(async (e: any) => { toast(esc(e.message), 'alert'); await refresh(); render(); });
+  },
   fuSeen: (a) => {
     const x = S.followups.find((f: any) => f.id === Number(a));
     if (x) x.seen = true;

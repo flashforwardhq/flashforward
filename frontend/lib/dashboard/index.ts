@@ -11,7 +11,7 @@ import { rivalTask } from './rivals.ts';
 import { isDark, nowText, pageName, parse } from './routing.ts';
 import { profPanel } from './runs.ts';
 import { approveLabel, igPost, modCtx, postMissing, postOn } from './social.ts';
-import { bizName, busyFollowUps, chat, conn, down, drawn, firstSel, fuNew, fuSel, gkey, groupHeads, groupOf, isSoon, listeners, mergeServerMsgs, needDone, needsYou, openTasks, laterTasks, render, S, selOk, setDown, state, toApprove, toast, tool } from './store.ts';
+import { takeLive, bizName, busyFollowUps, chat, conn, down, drawn, firstSel, fuNew, fuSel, gkey, groupHeads, groupOf, isSoon, listeners, mergeServerMsgs, needDone, needsYou, openTasks, laterTasks, render, S, selOk, setDown, state, toApprove, toast, tool } from './store.ts';
 import { dayName } from './ready-chat.ts';
 import { helpers, mergeTasks, watchRun } from './tasks.ts';
 import { rich } from './util.ts';
@@ -73,11 +73,11 @@ setInterval(async () => {
   try {
     const st = await api.loadState();
     if (st.business.id !== S.business.id) return;
-    const sig = (x: any) => JSON.stringify([x.ready.map((r: any) => r.id), x.approved.map((r: any) => `${r.id}${r.status}`), x.tasks.map((t: any) => `${t.id}${t.status === 'done'}`), x.activity[0]?.id, x.activity[0]?.status,
-      x.activity.filter((r: any) => r.status === 'queued').length, x.rivals.map((r: any) => `${r.id}${r.status}`), x.ideas.map((i: any) => `${i.id}${i.status}`), x.docs.length, x.live, x.mods, (x.followups ?? []).map((f: any) => `${f.id}${f.status}${f.seen}${f.title}${!!f.undone_at}`), x.busy ?? [], (x.withFlashItems ?? []).map((r: any) => r.id)]);
+    const sig = (x: any) => JSON.stringify([x.ready.map((r: any) => r.id), x.approved.map((r: any) => `${r.id}${r.status}`), x.tasks.map((t: any) => `${t.id}${t.status === 'done'}${t.flash_note?.at ?? ''}${t.with_flash ?? ''}`), x.activity[0]?.id, x.activity[0]?.status,
+      x.activity.filter((r: any) => r.status === 'queued').length, x.rivals.map((r: any) => `${r.id}${r.status}`), x.ideas.map((i: any) => `${i.id}${i.status}`), x.docs.length, x.live, x.mods, (x.followups ?? []).map((f: any) => `${f.id}${f.status}${f.seen}${f.title}${!!f.undone_at}`), x.busy ?? [], (x.withFlashItems ?? []).map((r: any) => r.id), (x.checking ?? []).map((c: any) => c.run)]);
     const live = (conns: any[]) => conns.filter((c: any) => c.status === 'on' || c.status === 'paused').map((c: any) => c.id).sort().join();
     if (sig({ ...st, live: live(st.conns) }) !== sig({ ...S, live: live(S.conns.filter((c: any) => c.on).map((c: any) => ({ id: c.id, status: 'on' }))) })) {
-      S.activity = st.activity; S.ready = st.ready; S.laterItems = st.laterItems ?? []; S.withFlashItems = st.withFlashItems ?? []; S.busy = st.busy ?? []; S.approved = st.approved; S.discarded = st.discarded; S.rivals = st.rivals;
+      S.activity = st.activity; S.ready = st.ready; S.laterItems = st.laterItems ?? []; takeLive(st); S.approved = st.approved; S.discarded = st.discarded; S.rivals = st.rivals;
       S.ideas = st.ideas ?? []; S.docs = st.docs ?? []; S.rivalPosts = st.rivalPosts ?? []; S.followups = st.followups ?? []; S.conns = connsFrom(st); S.mods = st.mods ?? {};
       mergeTasks(st.tasks);
       if (!selOk(S.sel)) S.sel = firstSel();

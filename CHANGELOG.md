@@ -4,6 +4,62 @@ The app's own changes: the loop, approvals, connectors, the database and the das
 own changelog in its folder (`modules/<id>/CHANGELOG.md`). How versions work: [AGENTS.md → Versions](AGENTS.md#versions)
 and [RELEASING.md](RELEASING.md).
 
+## 1.7.0 (2026-12-10)
+
+**Every Ready for you task works the same way now.** The last task chats that acted on a word you typed move to the
+method of 1.4–1.6 (Flash says what it'll do, you say yes; "it's done" is checked), and Flash does only what you said yes
+to (owner's calls, 2026-12-10):
+- **Flash asks before doing anything extra.** After you say yes to "look into it" or "change it", a new draft is made
+  at once (it comes back for your OK anyway). Anything else Flash would do (skip a day's post, drop an idea or a Game
+  plan task, save a fact or a rule) used to happen at once with an Undo; now it's offered: "I'd also like to: … OK?",
+  in the chat it came from and on the update in Updates from Flash, and runs only on yes;
+- **Find your competitors:** a website typed in its chat used to be added at once, and a message starting with "done"
+  or "skip" acted. Now Flash proposes (add the ones you name, keep the list, skip it). The buttons still work in one tap;
+- **Connect …:** "it's done" now checks whether it's really connected (free, at once) and closes the task if it is.
+  Before, it only said "it isn't connected yet";
+- **the proposal card says what a save does** for that task ("Add to your competitors: acme.example", "Your choice:
+  free"), not "Save as your answer" everywhere;
+- **one method for every module:** a short guide in [AGENTS.md → How Ready for you works](AGENTS.md#how-ready-for-you-works),
+  and a test that fails if a module's task chat acts on typed words (`test/ready-phase4.test.ts`).
+
+How: the ready hooks (`src/ready-hooks.ts`) gain `discard` (the module's part of a discard), `hint` (what save and check
+mean for a task, for Flash), `check(bid, task, note)` (try again with what the owner said), `strict` per task, a `save`
+that keeps the task open, and `FollowUpDrafts`, the follow-up actions that make a new draft (`FOLLOWUP_DRAFTS` in
+`src/tools/index.ts`). `src/followup.ts` keeps the rest as an offer (`applyOffer`, `declineOffer`), and the route
+`POST /api/b/<id>/followups/<id>/offer`. The core has hooks for `competitors` and `connect`. Additive to the module
+contract. Checked by `test/ready-phase4.test.ts` (8 tests).
+
+Also fixed: a fact Flash meant to save from a follow-up ("we don't ship abroad") was dropped silently, since 1.0
+(`relay()` hands FACT lines on as their own event, and the follow-up only read lines). Rules were saved; facts weren't.
+
+## 1.6.0 (2026-12-10)
+
+**Tasks you do check themselves.** Saying "it's done" (or pressing the task's own button) runs the task's check, and
+the task closes only if it passes (owner's call, 2026-12-10):
+- **with a button** (setup, sign-ins, Try again): typing "done" runs the same check as the button. These tasks are
+  needed, so they're `strict`: no "close it anyway". If the check fails, Flash says why and they stay open (or move to
+  another day);
+- **without a button** (your Game plan tasks): Flash checks the proof where it can; if it can't confirm it, you can
+  still say "close it anyway". A task with nothing to check closes when you say it's done, as before;
+- **"<step> keeps failing" and the sign-in tasks:** Try again now closes the task only once the step works. Before, it
+  closed as soon as the step started;
+- **"Sign in to <agent> again"** is checked by itself about every 15 minutes while it's open, with the one-line test
+  the daily check uses (not counted in the daily limit). It closes soon after you sign in, and says so in its chat;
+- **a check that is a job** waits under **With Flash** (with Stop), and its result is written on the task ("Flash
+  checked: it works / not yet") and in its chat, even with no dashboard open.
+
+How: a step `check` in `frontend/lib/ready-kinds.ts`. The ready hooks (`src/ready-hooks.ts`) gain `check`, `settle`
+and `strict`, and the core has its own for `retry_step`. `src/ready.ts` has `checkTask` and `settleChecks` (run on
+every state load and from the core's plan, each check settled once). Also new: the route
+`POST /api/b/<id>/tasks/<task>/check` (a task's own button) and the dashboard helper `h.check(task)`. Additive to the
+module contract. Checked by `test/ready-checks.test.ts` (10 tests) and six new cases in `npm run eval:ready` (6 of 6
+on Claude Code).
+
+Also fixed, from 1.5.0: with the chat open when Flash finished looking into something, its report appeared twice (the
+tab wrote one and the server wrote one). The tab now shows the server's. And a task you pushed back stayed in
+Ready for you, and what Flash found didn't show on it, until the page was reloaded: the dashboard's task merge
+(`mergeTasks`) dropped `with_flash` and `flash_note`. It keeps them now, and `checking` too.
+
 ## 1.5.0 (2026-12-09)
 
 **Ready for you → With Flash: push back, leave, and the answer comes back to Ready for you.** When you push back from a

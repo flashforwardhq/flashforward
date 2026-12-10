@@ -51,13 +51,14 @@ const trustAsk: Flow = {
 const yours: Flow = {
   open(t, { h }) {
     const steps = (t.todo ?? (Array.isArray(t.steps) ? t.steps : [])).map((s: string, i: number) => `${i + 1}. ${s}`).join('\n');
-    h.tell(t, `**${t.title}**\n\n${t.sub ?? ''}${steps ? `\n\nWhat to do:\n${steps}` : ''}\n\nTell me when it’s done, ask me anything about it, or tell me to do it another day.`, undefined, ['It’s done', 'Not now']);
+    h.tell(t, `**${t.title}**\n\n${t.sub ?? ''}${steps ? `\n\nWhat to do:\n${steps}` : ''}\n\nTell me when it’s done and I’ll check it on your live site before I close it. Or ask me anything about it, or tell me to do it another day.`, undefined, ['It’s done', 'Not now']);
   },
   say(t, text, { h }) {
     if (t.status === 'done') return false;
     if (/^not now/i.test(text)) { h.tell(t, 'No problem. It stays in Ready for you. To come back to it another day, tell me when (“next Monday”, “in a week”).'); return true; }
     if (!/^(it[’']?s )?done\b|^i did it/i.test(text.trim())) return false; // anything else: Flash answers with Claude
-    h.propose(t, [{ do: 'done' }], 'Mark this done on the Game plan and close this task');
+    // 1.5.0: checked on the live site first; it closes if the check passes ("close it anyway" is still there after).
+    h.propose(t, [{ do: 'check' }], 'Check it on your live site, then mark it done on the Game plan and close this task if it is');
     return true;
   },
 };
@@ -70,10 +71,10 @@ const publishing: Flow = {
   say(t, text, { h }) {
     if (t.status === 'done') return false;
     if (text.trim() === LATER) { h.tell(t, 'Okay. It stays in Ready for you. To come back to it another day, tell me when (“next Monday”, “in a week”).'); return true; }
+    // Try again (1.6.0): the task's check, publishing that change again. It closes once it goes through (it used to close
+    // as soon as it started). Typed words ("I fixed it") go to Flash, which proposes the same check.
     if (text.trim() !== TRY) return false;
-    h.call('seo', 'retryFix', { id: t.item })
-      .then(async () => { h.finish(t, 'Trying again', 'Publishing it again; Flash checks the live page after. This closes by itself once it’s live, or comes back if it still isn’t.'); await h.refresh(); h.render(); })
-      .catch((e: any) => h.tell(t, `I couldn’t try again: ${e.message}`));
+    h.check(t);
     return true;
   },
 };
@@ -96,4 +97,27 @@ const deploy: Flow = {
   say() { return false; },
 };
 
-export const taskFlows: Record<string, Flow> = { seo_ask: ask, seo_trust: trustAsk, seo_task: yours, seo_publish: publishing, seo_unblock: unblock, seo_deploy: deploy };
+// "Help Flash past a robot check on Google" (1.7.0): Google or ChatGPT asked debug Chrome "are you a robot?". Flash never
+// gets around it: Open the window shows the page in front for the owner to solve; I've solved it (or saying so) looks
+// again, and Flash carries on with what it was doing. The buttons act at once; typed words go to Flash.
+const OPEN = 'Open the window', SOLVED = 'I’ve solved it';
+const robotCheck: Flow = {
+  open(t, { h }) {
+    h.tell(t, `**${t.title}**\n\n${t.sub ?? ''}\n\n1. Press **${OPEN}**: the page opens in debug Chrome, in front of everything.\n2. Solve the check there yourself (tick the box, or pick the pictures it asks for).\n3. Press **${SOLVED}**. I look again, and carry on once it opens normally.`, undefined, [OPEN, SOLVED]);
+  },
+  say(t, text, { h }) {
+    if (t.status === 'done') return false;
+    const s = text.trim();
+    if (s === OPEN) {
+      h.call('seo', 'openRobot', { site: t.site })
+        .then(() => h.tell(t, `It’s open in debug Chrome, in front. Solve the check there, then press **${SOLVED}**.`, undefined, [SOLVED, OPEN]))
+        .catch((e: any) => h.tell(t, `I couldn’t open it: ${e.message}`, undefined, [OPEN]));
+      return true;
+    }
+    if (s !== SOLVED) return false;
+    h.check(t);
+    return true;
+  },
+};
+
+export const taskFlows: Record<string, Flow> = { seo_ask: ask, seo_trust: trustAsk, seo_task: yours, seo_publish: publishing, seo_unblock: unblock, seo_deploy: deploy, seo_robot: robotCheck };

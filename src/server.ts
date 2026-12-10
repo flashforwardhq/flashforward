@@ -22,7 +22,7 @@ import { pathIn, getDoc } from './files.ts';
 import { TOOLS, toolById } from './tools/index.ts';
 import { startNow } from './heartbeat.ts';
 import { checkBusinessPatch, checkEnginePatch, engineOf, SETTINGS } from './loop-settings.ts';
-import { continueFollowUp, undoFollowUp } from './followup.ts';
+import { applyOffer, continueFollowUp, declineOffer, undoFollowUp } from './followup.ts';
 import * as ready from './ready.ts';
 import { askOf, cleanStep, discardable, takeProposal } from '../frontend/lib/ready-kinds.ts';
 import { PERMIT_TOKEN, askPermit, answerPermit, watchPermits, closeScope } from './permits.ts';
@@ -155,6 +155,8 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
     await conn.ensureSetup(bid);
     const mods: Record<string, unknown> = {};
     for (const t of TOOLS) if (t.state) { try { mods[t.id] = await t.state(bid); } catch (e: any) { console.error(`[state] ${t.id}: ${e.message}`); } }
+    // A task's check that was a job and has ended: its result goes on the task and in its chat (app 1.6.0).
+    await ready.settleChecks(bid).catch((e: any) => console.error(`[state] checks: ${e.message}`));
     return json(res, 200, { ...(await store.state(bid)), connDefs: conn.publicDefs(), mods, version: APP_VERSION, modules: MODULES });
   }
   // Settings → Loop: this business's loop settings, what's running and why each job waits.
@@ -210,6 +212,8 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
       if (action === 'reply' || action === 'answer') return json(res, 200, { id: await continueFollowUp(bid, fid, String(b.text ?? '').slice(0, 1500), action) });
       if (action === 'undo') { await undoFollowUp(bid, fid); return json(res, 200, { ok: true }); }
       if (action === 'seen') { await store.patchFollowUp(bid, fid, { seen: true }); return json(res, 200, { ok: true }); }
+      // What Flash would also do after it (app 1.7.0): yes runs it once; no leaves everything as it is.
+      if (action === 'offer') { if (b.yes === true) return json(res, 200, await applyOffer(bid, fid)); await declineOffer(bid, fid); return json(res, 200, { ok: true }); }
     } catch (e: any) { return json(res, 400, { error: e.message }); }
   }
   // Ready for you, from any chat (app 1.2.0): "Later" (back by itself on that day; null: back now), discard a task, and
@@ -226,9 +230,17 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
     const ok = what === 'items' ? await store.setItemLater(bid, id, until) : await store.setTaskLater(bid, id, until);
     return json(res, ok ? 200 : 404, ok ? { ok: true } : { error: 'It isn’t waiting in Ready for you any more.' });
   }
+  // A task's own button ("Try again now", "I've signed in"): its check, at once. Pressing it is the owner's yes (app 1.6.0).
+  if (what === 'tasks' && id && action === 'check') {
+    const t: any = (await store.listTasks(bid)).find((x: any) => x.id === id);
+    if (!t || t.status === 'done') return json(res, 409, { error: 'It isn’t waiting in Ready for you any more.' });
+    try { return json(res, 200, await ready.checkTask(bid, t, String(b.chat ?? ''))); }
+    catch (e: any) { return json(res, 400, { error: e.message }); }
+  }
   if (what === 'tasks' && id && action === 'discard') {
     const t: any = (await store.listTasks(bid)).find((x: any) => x.id === id);
     if (t && !discardable({ kind: 'task', task: t })) return json(res, 409, { error: 'This one is needed for FlashForward to work, so it can’t be discarded. You can move it to another day.' });
+    if (t) { try { await ready.hooksOf(t)?.discard?.(bid, t, String(b.why ?? '').trim()); } catch (e: any) { return json(res, 400, { error: e.message }); } }
     const ok = await store.discardTask(bid, id, String(b.why ?? '').trim());
     return json(res, ok ? 200 : 404, ok ? { ok: true } : { error: `No task ${id}.` });
   }
@@ -412,6 +424,7 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
         recommend: subject.kind === 'task' && subject.task.recommend ? String(subject.task.recommend).slice(0, 400) : undefined,
         pending: subject.kind === 'task' && subject.task.pending ? String(subject.task.pending).slice(0, 1500) : undefined,
         open: open ? { say: open.say, steps: open.steps } : null,
+        means: subject.kind === 'task' ? ready.hooksOf(subject.task)?.hint?.(subject.task) : undefined,
       };
     }
     // Flash's reply: its PROPOSE line becomes a proposal the owner confirms (never shown as text).

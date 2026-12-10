@@ -11,15 +11,21 @@
 export type Ask = 'do' | 'tell' | 'ok';
 
 export type Step =
-  | { do: 'save'; answer: string }
+  | { do: 'save'; answer: string; label?: string }
   | { do: 'done' }
+  | { do: 'check'; note?: string }
   | { do: 'approve' }
   | { do: 'change'; text: string }
   | { do: 'research'; text: string }
   | { do: 'later'; day: string }
   | { do: 'discard'; reason: string };
 export type StepKind = Step['do'];
-export const STEP_KINDS: StepKind[] = ['save', 'done', 'approve', 'change', 'research', 'later', 'discard'];
+export const STEP_KINDS: StepKind[] = ['save', 'done', 'check', 'approve', 'change', 'research', 'later', 'discard'];
+/** One thing Flash would also do after a follow-up (app 1.7.0): offered on a card of the server's, never proposed by
+ *  Flash itself. Yes runs it (src/ready.ts applyOffer). */
+export type OfferStep = { do: 'offer'; fu: number; text: string };
+/** Any line of a proposal card. */
+export type CardStep = Step | OfferStep;
 
 /** What a chat is about while it waits in Ready for you: an open Flash task, or an approval (one or more pages). */
 export type Subject = { kind: 'task'; task: any } | { kind: 'item'; item: any; ids: string[] };
@@ -30,6 +36,7 @@ export function askOf(s: Subject): Ask {
   if (s.kind === 'item') return 'ok';
   const t = s.task ?? {};
   if (t.ask === 'do' || t.ask === 'tell' || t.ask === 'ok') return t.ask;
+  if (t.flow === 'competitors') return 'do'; // the owner reviews Flash's list and keeps it (app 1.7.0)
   if (t.kind === 'answer') return 'tell';
   if (t.kind === 'decide' || t.kind === 'reply') return 'ok';
   return 'do';
@@ -47,13 +54,19 @@ export function discardable(s: Subject): boolean {
 }
 
 /** What Flash may propose about this item. `caps`: what its module can do (a question it can save, a task it can mark
- *  done); the server knows that from the module's `ready` hooks. */
-export function allowedSteps(s: Subject, caps: { save?: boolean; done?: boolean } = {}): StepKind[] {
+ *  done, a task it can check: app 1.6.0); the server knows that from the module's ready hooks. A task that can be
+ *  checked is checked when the owner says it's done; "done" by hand ("close it anyway") only when it isn't `strict`. */
+export function allowedSteps(s: Subject, caps: { save?: boolean; done?: boolean; check?: boolean; strict?: boolean } = {}): StepKind[] {
   const ask = askOf(s);
   const out: StepKind[] = [];
   if (s.kind === 'item') out.push('approve', 'change');
   else if (ask === 'tell') { if (caps.save) out.push('save'); }
-  else if (ask === 'do') { if (caps.done) out.push('done'); }
+  else if (ask === 'do') {
+    // A task the owner does can also take something they tell Flash (app 1.7.0: competitors they name), when its module saves it.
+    if (caps.save) out.push('save');
+    if (caps.check) out.push('check');
+    if (caps.done && !(caps.check && caps.strict)) out.push('done');
+  }
   else { if (caps.save) out.push('save'); out.push('change'); } // a decision for the owner (decide, reply)
   out.push('research', 'later');
   if (discardable(s)) out.push('discard');
@@ -69,6 +82,7 @@ export function cleanStep(x: any, today = new Date()): Step | null {
   const k = String(x?.do ?? '').toLowerCase();
   if (k === 'save') { const answer = clip(x.answer, 1500); return answer ? { do: 'save', answer } : null; }
   if (k === 'done' || k === 'approve') return { do: k };
+  if (k === 'check') { const note = clip(x.note, 1000); return note ? { do: 'check', note } : { do: 'check' }; }
   if (k === 'change' || k === 'research') { const text = clip(x.text, 2000); return text ? { do: k, text } : null; }
   if (k === 'later') {
     const day = String(x.day ?? '').trim();
@@ -112,7 +126,9 @@ export function takeProposal(text: string, today = new Date()): { text: string; 
 export function checkSteps(steps: Step[], allowed: StepKind[]): { ok: Step[]; dropped: Step[] } {
   const ok: Step[] = [], dropped: Step[] = [];
   for (const st of steps) (allowed.includes(st.do) ? ok : dropped).push(st);
-  const finishes = ok.some((st) => st.do === 'save' || st.do === 'done' || st.do === 'approve');
+  const finishes = ok.some((st) => st.do === 'save' || st.do === 'done' || st.do === 'approve' || st.do === 'check');
+  // Checking it and closing it by hand at once is a slip: the check decides, or the owner closes it anyway after.
+  if (ok.some((st) => st.do === 'check') && ok.some((st) => st.do === 'done')) { const d = ok.find((st) => st.do === 'done')!; ok.splice(ok.indexOf(d), 1); dropped.push(d); }
   const away = ok.filter((st) => st.do === 'later' || st.do === 'discard');
   if (finishes && away.length) for (const st of away) { ok.splice(ok.indexOf(st), 1); dropped.push(st); }
   if (ok.some((st) => st.do === 'discard')) { // discarded: nothing else to do with it but look into something
@@ -125,10 +141,12 @@ export function checkSteps(steps: Step[], allowed: StepKind[]): { ok: Step[]; dr
 export const dayName = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 
 /** One step as the owner reads it on the proposal. */
-export function stepLabel(st: Step): string {
+export function stepLabel(st: CardStep): string {
   switch (st.do) {
-    case 'save': return `Save as your answer: “${st.answer}”`;
+    case 'offer': return st.text;
+    case 'save': return `${st.label || 'Save as your answer'}: “${st.answer}”`;
     case 'done': return 'Mark it done';
+    case 'check': return st.note ? `Try it again with what you said (“${st.note}”), and close it once it works` : 'Check it really works (the same check as its button), and close it if it does';
     case 'approve': return 'Approve it';
     case 'change': return `Make a new version: ${st.text}`;
     case 'research': return `Look into it and report back here: ${st.text}`;
