@@ -5,7 +5,7 @@ import { connsFrom } from './connect.ts';
 import { askCtl } from './flash.ts';
 import { profTask, runCtl } from './profile.ts';
 import { parse } from './routing.ts';
-import { S, bizName, ensureChat, render, toast } from './store.ts';
+import { S, bizName, ensureChat, firstSel, render, toast } from './store.ts';
 import { clone, esc } from './util.ts';
 // ---------------------------------------------------------------- businesses: load, switch, add, remove
 /** Put one business's data from the server into the dashboard. */
@@ -30,7 +30,7 @@ export function apply(st: any) {
   S.chatId = ''; S.fl.msgs = []; S.fl.typing = false; S.fl.draft = '';
   S.rivals = st.rivals ?? []; S.runs = {}; S.fileRuns = {};
   S.prof = null; S.dock = false; S.editFact = ''; S.removeArm = false; S.rfilter = 'all';
-  S.sel = S.ready[0]?.id ?? '';
+  S.sel = firstSel();
   // A chat that was open on a task is found again by its task card.
   for (const t of S.tasks) t.chat ||= S.chats.find((c: any) => c.msgs[0]?.card?.type === 'task' && c.msgs[0].card.id === t.id)?.id ?? '';
   ensureChat();

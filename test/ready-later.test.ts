@@ -70,3 +70,39 @@ test('the chat prompt offers the DO lines only for something in Ready for you, w
   for (const k of ['LATER', 'DISCARD', 'CHANGE', 'RESEARCH']) assert.match(t, new RegExp(`DO: ${k}`));
   assert.match(flash.readyLines({ kind: 'approval', title: 'Post', dated: 'Goes up Mon 7 Dec, 19:30' }), /moving it later moves it to the new day/);
 });
+
+test('tasks carry their module tool, and turning a module off hides its waiting items/tasks without deleting them', async () => {
+  // store.addBusiness creates "Create your business profile" attributed to 'business'.
+  const created = await store.addBusiness('Created', 'example.com');
+  const createdTasks = await store.listTasks(created.id);
+  assert.equal(createdTasks[0].flow, 'profile');
+  assert.equal(createdTasks[0].tool, 'business');
+
+  // Legacy tasks without explicit `tool` still resolve from their flow.
+  await store.putTask(bid, { id: 't-seo-legacy', kind: 'do', title: 'SEO task', flow: 'seo_task' });
+  await store.putTask(bid, { id: 't-soc', kind: 'do', title: 'Connect Gemini', flow: 'connect', tool: 'social' });
+  await store.putTask(bid, { id: 't-core', kind: 'fix', title: 'Sign in again', flow: 'retry_step' });
+  await store.putItem(bid, { id: 'r-seo', tool: 'seo', kind: 'fix', title: 'Fix title', status: 'ready' } as any);
+  await store.putItem(bid, { id: 'r-soc', tool: 'social', kind: 'post', title: 'Post 1', status: 'ready' } as any);
+
+  const tasks = await store.listTasks(bid);
+  assert.equal(tasks.find((x: any) => x.id === 't-seo-legacy')!.tool, 'seo');
+  assert.equal(tasks.find((x: any) => x.id === 't-core')!.tool, 'core');
+
+  // All enabled: seo task + social task + core task + seo item + social item = 5 waiting.
+  let biz = (await store.listBusinesses()).find((b: any) => b.id === bid)!;
+  assert.equal(biz.waiting, 5);
+
+  // Turn off SEO: its task and approval drop out of waiting count, while data stays preserved.
+  await store.setBizSettings(bid, { tools: { seo: false, social: true } });
+  biz = (await store.listBusinesses()).find((b: any) => b.id === bid)!;
+  assert.equal(biz.waiting, 3);
+  const st = await store.state(bid);
+  assert.ok(st!.tasks.some((x: any) => x.id === 't-seo-legacy'), 'SEO task stays in DB');
+  assert.ok(st!.ready.some((x: any) => x.id === 'r-seo'), 'SEO approval stays in DB');
+
+  // Turn SEO back on: everything comes back immediately.
+  await store.setBizSettings(bid, { tools: { seo: true, social: true } });
+  biz = (await store.listBusinesses()).find((b: any) => b.id === bid)!;
+  assert.equal(biz.waiting, 5);
+});

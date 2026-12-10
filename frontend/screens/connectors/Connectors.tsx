@@ -11,7 +11,7 @@ export function Connectors({ shell }: { shell: Shell }) {
   const works = S.conns.filter((c: any) => def(c.id));
   const accounts = S.conns.filter((c: any) => c.group === 'account' && !def(c.id));
   const paid = S.conns.filter((c: any) => c.group === 'paid' && !def(c.id));
-  const setup = S.tasks.filter((t: any) => t.flow === 'connect' && t.status !== 'done');
+  const setup = S.tasks.filter((t: any) => t.flow === 'connect' && t.status !== 'done' && shell.toolOn(shell.taskTool(t)));
 
   const row = (c: any, what = c.what) => (
     <div key={c.id} className="li-row"><ServiceLogo id={c.id} name={c.name} /><div className="grow"><b>{c.name}</b><span>{what}</span></div>

@@ -6,7 +6,7 @@
 // and its update comes back into the same chat.
 import { icon } from '../icons.ts';
 import * as api from '../api.ts';
-import { S, render, toast } from './store.ts';
+import { S, render, taskTool, toast, toolOn } from './store.ts';
 import type { Msg } from './store.ts';
 import { refresh, tpush, watchRun } from './tasks.ts';
 import { clock, esc } from './util.ts';
@@ -17,11 +17,11 @@ type Subject = { kind: 'task'; t: any } | { kind: 'item'; it: any; ids: string[]
 /** What this chat is about, while it still waits in Ready for you (an open task, or an approval not yet decided). */
 export function subjectOf(c: any): Subject | null {
   if (!c) return null;
-  const t = S.tasks.find((x: any) => x.chat === c.id && x.status !== 'done');
+  const t = S.tasks.find((x: any) => x.chat === c.id && x.status !== 'done' && toolOn(taskTool(x)));
   if (t) return { kind: 'task', t };
   const first = c.msgs?.[0];
   if (!first?.item || first.sent) return null;
-  const all = [...S.ready, ...(S.laterItems ?? [])];
+  const all = [...S.ready, ...(S.laterItems ?? [])].filter((x: any) => toolOn(x.tool));
   const it = all.find((x: any) => x.id === first.item);
   if (!it) return null;
   const ids = ((first.items ?? [it.id]) as string[]).filter((id) => all.some((x: any) => x.id === id));

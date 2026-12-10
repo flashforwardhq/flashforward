@@ -58,9 +58,10 @@ function Card({ shell, c }: { shell: Shell; c: any }) {
         const r = live ?? ok ?? bin;
         if (!r) return null;
         return (
-          <div key={id} className={`fi ${live ? '' : 'gone'}`}><ToolIcon shell={shell} id={r.tool} />
-            <a className="grow" href={`#/ready/${id}`}><b>{r.title}</b><span>{r.label ?? ''}{r.when ? ` · ${r.when}` : ''}</span></a>
-            {live ? <button className="btn sm primary" onClick={shell.on('approveId', id)}>{shell.approveLabel(r)}</button>
+          <div key={id} className={`fi ${live && shell.toolOn(r.tool) ? '' : 'gone'}`}><ToolIcon shell={shell} id={r.tool} />
+            <a className="grow" href={live && !shell.toolOn(r.tool) ? `#/tool/${r.tool}` : `#/ready/${id}`}><b>{r.title}</b><span>{r.label ?? ''}{r.when ? ` · ${r.when}` : ''}</span></a>
+            {live ? (shell.toolOn(r.tool) ? <button className="btn sm primary" onClick={shell.on('approveId', id)}>{shell.approveLabel(r)}</button>
+              : <span className="fi-done">{shell.toolMeta(r.tool).name} off</span>)
               : ok ? <><span className="fi-done"><Icon name="check" size={13} /> Approved</span><button className="btn sm ghost" onClick={shell.on('unapprove', id)}>Undo</button></>
               : <><span className="fi-done gone-t">Discarded</span><button className="btn sm ghost" onClick={shell.on('restore', id)}>Bring back</button></>}</div>
         );
@@ -69,20 +70,30 @@ function Card({ shell, c }: { shell: Shell; c: any }) {
   }
   if (c.type === 'tasks') {
     return (
-      <div className="fc items">{S.tasks.map((t: any) => (
-        <div key={t.id} className={`fi ${t.status === 'done' ? 'gone' : ''}`}><KindIcon kind={t.kind} size={14} />
-          <a className="grow" href={`#/task/${t.id}`}><b>{t.title}</b><span>{D.KINDS[t.kind].label}{t.mins ? ` · about ${t.mins} min` : ''}</span></a>
-          {t.status === 'done' ? <span className="fi-done"><Icon name="check" size={13} /> Done</span> : <a className="btn sm" href={`#/task/${t.id}`}>{t.status === 'doing' ? 'Continue' : 'Start'}</a>}</div>
-      ))}</div>
+      <div className="fc items">{S.tasks.map((t: any) => {
+        const tid = shell.taskTool(t);
+        const on = shell.toolOn(tid);
+        const m = shell.toolMeta(tid);
+        return (
+          <div key={t.id} className={`fi ${t.status === 'done' || !on ? 'gone' : ''}`}><KindIcon kind={t.kind} size={14} />
+            <a className="grow" href={`#/task/${t.id}`}><b>{t.title}</b><span>{m.name} · {D.KINDS[t.kind].label}{t.mins ? ` · about ${t.mins} min` : ''}</span></a>
+            {t.status === 'done' ? <span className="fi-done"><Icon name="check" size={13} /> Done</span>
+              : !on ? <span className="fi-done">{m.name} off</span>
+              : <a className="btn sm" href={`#/task/${t.id}`}>{t.status === 'doing' ? 'Continue' : 'Start'}</a>}</div>
+        );
+      })}</div>
     );
   }
   if (c.type === 'task') {
     const t = S.tasks.find((x: any) => x.id === c.id);
     if (!t) return null;
+    const tid = shell.taskTool(t);
+    const m = shell.toolMeta(tid);
+    const on = shell.toolOn(tid);
     return (
       <a className="fc task-h" href={`#/task/${t.id}`}><KindIcon kind={t.kind} size={16} />
-        <div className="grow"><span className={`k-l t-${D.KINDS[t.kind].color}`}>{D.KINDS[t.kind].label} · Flash task</span><b>{t.title}</b>{t.unblocks ? <span><Icon name="arrow" size={11} /> {t.unblocks}</span> : null}</div>
-        {t.status === 'done' ? <span className="chip c-green">Done</span> : null}</a>
+        <div className="grow"><span className={`k-l t-${D.KINDS[t.kind].color}`}>{D.KINDS[t.kind].label} · {m.name}</span><b>{t.title}</b>{t.unblocks ? <span><Icon name="arrow" size={11} /> {t.unblocks}</span> : null}</div>
+        {t.status === 'done' ? <span className="chip c-green">Done</span> : !on ? <span className="chip c-gray">Off</span> : null}</a>
     );
   }
   if (c.type === 'run' && c.run) return <RunCard shell={shell} run={c.run} kind={c.kind} title={c.title ?? 'Working'} />;
@@ -91,7 +102,8 @@ function Card({ shell, c }: { shell: Shell; c: any }) {
       <form className="rv-add" onSubmit={shell.onForm('rival')}><input className="in" name="name" placeholder="Add one: a name, website or @instagram" autoComplete="off" aria-label="Add a competitor" /><button className="btn sm" type="submit"><Icon name="plus" size={13} /> Add</button></form></div>;
   }
   if (c.type === 'approveAll') {
-    return <div className="fc">{S.ready.length ? <button className="btn primary" onClick={shell.on('approveAll')}><Icon name="check" size={14} /> Approve all {shell.groupHeads().length}</button> : <div className="fc-done"><Icon name="check" size={14} /> All done</div>}</div>;
+    const n = shell.groupHeads().length;
+    return <div className="fc">{n ? <button className="btn primary" onClick={shell.on('approveAll')}><Icon name="check" size={14} /> Approve all {n}</button> : <div className="fc-done"><Icon name="check" size={14} /> All done</div>}</div>;
   }
   if (c.type === 'link') return <div className="fc"><a className="btn sm" href={c.href}>{c.label} <Icon name="arrow" size={13} /></a></div>;
   return <Html html={shell.cardHTML(c)} />;
