@@ -176,6 +176,7 @@ export function helpers(): Helpers {
     did: (t, text) => { tpush(t, { from: 'did', text }); render(); },
     propose: (t, steps, sayIt) => { const c = S.chats.find((x: any) => x.id === t?.chat); if (c) void proposeIn(c, steps, sayIt); },
     check: (t) => { void checkNow(t); },
+    problem: (message, place) => !String(message ?? '').trim() ? '' : `<div class="problem-help">${api.businessId() ? `<button class="btn sm" data-act="askError" data-arg="${esc(JSON.stringify({ place, message: String(message).slice(0, 1200) }))}">${icon('sparkle', 12)} Ask Flash about this</button>` : ''}<button class="btn sm ghost" data-act="copyReport">Copy a report for support</button></div>`,
     finish: (t, note, text) => {
       if (t.chat && t.chat === S.chatId) doneTask(t, note, text);
       else { t.status = 'done'; t.note = note; tpush(t, { from: 'did', text: `Done · ${t.title}` }, { from: 'flash', time: clock(), text }); }

@@ -24,6 +24,7 @@ import { startNow } from './heartbeat.ts';
 import { checkBusinessPatch, checkEnginePatch, engineOf, SETTINGS } from './loop-settings.ts';
 import { applyOffer, continueFollowUp, declineOffer, undoFollowUp } from './followup.ts';
 import * as ready from './ready.ts';
+import { captureLog, getProblem, noteProblem, runDoctor, supportReport } from './doctor.ts';
 import { askOf, cleanStep, discardable, takeProposal } from '../frontend/lib/ready-kinds.ts';
 import { PERMIT_TOKEN, askPermit, answerPermit, watchPermits, closeScope } from './permits.ts';
 
@@ -76,7 +77,7 @@ async function chatContext(bid: number, page: string) {
   const [b, facts, ready, tasks] = await Promise.all([store.getBusinessRow(bid), store.factsText(bid), store.listItems(bid, 'ready'), store.listTasks(bid)]);
   const open = tasks.filter((t) => t.status !== 'done');
   const waiting = [...ready.map((i) => `${String(i.label ?? i.kind)}: "${i.title}"`), ...open.map((t) => `Flash task: "${t.title}"`)].join('; ');
-  return { name: b?.name ?? '', site: b?.site ?? '', facts, waiting, page, ready: null as import('./flash.ts').ReadySubject | null };
+  return { name: b?.name ?? '', site: b?.site ?? '', facts, waiting, page, ready: null as import('./flash.ts').ReadySubject | null, problem: null as import('./flash.ts').ProblemContext | null };
 }
 
 async function api(req: IncomingMessage, res: ServerResponse, path: string) {
@@ -126,6 +127,19 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
         return json(res, 200, await agentSetupState());
       } catch (e: any) { return json(res, 400, { error: e.message }); }
     }
+  }
+
+  // ---- the safety net (app 1.9.0, src/doctor.ts): every check at once, the support report, an error the owner met
+  if (path === '/api/doctor' || path === '/api/doctor/report') {
+    const url = new URL(req.url ?? '/', 'http://x');
+    const bid = Number(url.searchParams.get('business')) || null;
+    if (path === '/api/doctor') return json(res, 200, { checks: await runDoctor(bid) });
+    return json(res, 200, { text: await supportReport(bid) });
+  }
+  if (m === 'POST' && path === '/api/problems') {
+    const b = await body(req);
+    const id = await noteProblem({ bid: Number(b.business) || null, place: String(b.place ?? '').slice(0, 120), message: String(b.message ?? ''), code: String(b.code ?? '').slice(0, 40), asked: !!b.asked });
+    return json(res, 200, { id });
   }
 
   // ---- businesses (shared)
@@ -427,6 +441,10 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
         means: subject.kind === 'task' ? ready.hooksOf(subject.task)?.hint?.(subject.task) : undefined,
       };
     }
+    // "Ask Flash about this" on an error (app 1.9.0): Flash gets the error and a fresh look at this Mac (every check,
+    // recent failures), so it can say what's wrong and what to do. Plain code: nothing it reads costs an agent run.
+    const problem = Number(b.problem) ? await getProblem(Number(b.problem)) : null;
+    if (problem) ctx.problem = { place: problem.place, message: problem.message, checks: await runDoctor(bid) };
     // Flash's reply: its PROPOSE line becomes a proposal the owner confirms (never shown as text).
     const proposing = (send: (o: any) => void) => async (e: any) => {
       if (e?.t !== 'reply') return send(e);
@@ -545,6 +563,7 @@ const server = createServer(async (req, res) => {
   }
 });
 
+captureLog(); // the server's last warnings, for "Copy a report for support" (src/doctor.ts)
 await connect();
 heartbeat.start();
 server.listen(config.port, '127.0.0.1', () => {

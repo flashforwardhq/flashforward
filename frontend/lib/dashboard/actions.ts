@@ -5,7 +5,7 @@ import * as api from '../api.ts';
 import { MODULES } from '../modules/index.ts';
 import { addBusiness, loadBusinesses, removeCurrent, switchTo } from './businesses.ts';
 import { cdef, connectTo, submitIg, submitKey } from './connect.ts';
-import { answerPermit, push, say } from './flash.ts';
+import { answerPermit, ask, push, say } from './flash.ts';
 import { ago, answerDeferred, profTask, readFile, runCtl } from './profile.ts';
 import { addRival, rivalTask, rivalsSearch } from './rivals.ts';
 import { go, isDark, parse, resetItem } from './routing.ts';
@@ -116,7 +116,32 @@ export function section(id: string) {
   return sec;
 }
 
+// ---------------------------------------------------------------- the safety net (app 1.9.0)
+/** "Ask Flash about this" on an error: a new chat with the error; Flash gets a fresh look at this Mac (src/doctor.ts)
+ *  and says what most likely went wrong and how to fix it. When the agent itself can't answer, the checks still show. */
+export async function askAboutError(place: string, message: string) {
+  if (!message.trim()) return;
+  let id = 0;
+  try { id = (await api.noteProblem({ place, message, asked: true })).id; } catch { /* Flash still sees the error in the chat */ }
+  const c = newChat('About an error', [{ from: 'flash', time: clock(), problem: id || undefined,
+    text: `You got this error${place ? ` (${place})` : ''}:\n\n“${message}”\n\nI’ll look at what’s on this Mac and tell you what I think went wrong, and how to fix it.` }]);
+  c.msgs.push({ from: 'you', text: 'What went wrong, and how do I fix it?' });
+  S.drawer = false; S.dock = true; render();
+  void ask(c);
+}
+/** "Copy a report for support": versions, every check, recent failures and errors, keys and emails removed. */
+export async function copyReport() {
+  try {
+    const { text } = await api.supportReport();
+    await navigator.clipboard.writeText(text);
+    toast('Copied the support report. It has no keys, passwords or emails: paste it to whoever helps you with FlashForward.', 'check');
+  } catch (e: any) { toast(`Couldn’t copy it (${esc(e.message)}). Settings → Help shows the report to copy by hand.`, 'alert'); }
+}
+
 export const ACT: Record<string, (arg: string, el: HTMLElement) => void> = {
+  // arg: JSON {place, message} (module pages build it with h.problem)
+  askError: (a) => { let p: any; try { p = JSON.parse(a); } catch { p = { message: a }; } void askAboutError(String(p?.place ?? ''), String(p?.message ?? '')); },
+  copyReport: () => { void copyReport(); },
   // Ready for you, from a chat (ready-chat.ts): Yes / No on what Flash proposed (a typed yes / no does the same).
   proposalConfirm: (a) => { void confirmProposal(Number(a)); },
   proposalDecline: (a) => { void declineProposal(Number(a)); },

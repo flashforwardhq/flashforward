@@ -115,7 +115,7 @@ export async function ask(c: any) {
   let proposal: any = null;
   askCtl = new AbortController();
   try {
-    const res = await fetch(api.chatPath(), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ turns, page: pageName(), task: task?.id, ...(task ? {} : subjectRef(c)), chat: c.id, mode: c.msgs[0]?.mode ?? 'auto' }), signal: askCtl.signal });
+    const res = await fetch(api.chatPath(), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ turns, page: pageName(), task: task?.id, ...(task ? {} : subjectRef(c)), chat: c.id, mode: c.msgs[0]?.mode ?? 'auto', problem: c.msgs[0]?.problem || undefined }), signal: askCtl.signal });
     if (!res.ok || !res.body) throw new Error(`The server answered ${res.status}.`);
     // Read as it comes: a working chat can stop to ask the owner (an Allow / Deny card) before the reply is done.
     const rd = res.body.getReader(), dec = new TextDecoder();

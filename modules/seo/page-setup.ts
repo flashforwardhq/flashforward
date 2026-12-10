@@ -47,7 +47,7 @@ const p = (html: string) => `<p class="ss-p">${html}</p>`;
 const ol = (items: string[]) => `<ol class="cn-steps">${items.map((x) => `<li>${x}</li>`).join('')}</ol>`;
 const err = (step: string, d: any) => {
   const e = W.err[step] || (d?.site?.checks?.[step] && !d.site.checks[step].ok ? d.site.checks[step].note : '');
-  return e ? `<div class="cn-err">${icon('alert', 13)} ${esc(e)}</div>` : '';
+  return e ? `<div class="cn-err">${icon('alert', 13)} ${esc(e)}</div>${h.problem?.(e, `SEO & AEO · ${STEP_RUN[step]?.[1] ?? step}`) ?? ''}` : '';
 };
 /** A robot check in debug Chrome (1.7.0): Flash never gets around it, so it asks the owner to solve it there. */
 const ROBOT_NAME: Record<string, string> = { google: 'Google', chatgpt: 'ChatGPT' };

@@ -4,7 +4,8 @@ import { think } from './brain.ts';
 import { agentChrome } from './chrome.ts';
 import { config } from './config.ts';
 import { q } from './db.ts';
-import { chromeMessage, explainChrome } from './chrome-doctor.ts';
+import { chromeMessage, explainChrome, type ChromeOutcome } from './chrome-doctor.ts';
+import { noteProblem } from './doctor.ts';
 
 const browserChecks = new Map<string, string>();
 export const browserChallenge = (id: string) => browserChecks.get(id);
@@ -102,7 +103,7 @@ export async function checkChromeNow(signal: AbortSignal) {
 /** Open a local test page in Chrome, type and click: the proof Flash can use it. Throws why, never an empty error. */
 async function liveChromeCheck(agent: AgentSetup, signal: AbortSignal) {
   if (agent.id !== 'claude') {
-    try { await agentChrome.launch(); } catch (e: any) { throw new Error(chromeMessage(explainChrome({ error: e.message }, agent.id))); }
+    try { await agentChrome.launch(); } catch (e: any) { throw new Error(await chromeFailed({ error: e.message }, agent.id)); }
   }
   const key = randomUUID();
   const code = `FLASH-${randomBytes(8).toString('hex')}`;
@@ -122,9 +123,17 @@ async function liveChromeCheck(agent: AgentSetup, signal: AbortSignal) {
     if (signal.aborted) throw new Error('The check was cancelled.');
     if (!result.ok || !result.text.includes(code)) {
       const timedOut = result.error === 'Stopped.' && !signal.aborted;
-      throw new Error(chromeMessage(explainChrome(timedOut ? { ...result, error: 'No answer from Chrome in 2 minutes' } : result, agent.id)));
+      throw new Error(await chromeFailed(timedOut ? { ...result, error: 'No answer from Chrome in 2 minutes' } : result, agent.id));
     }
   } finally { browserChecks.delete(key); }
+}
+
+/** The plain reason for a failed Chrome check, kept for the support report (app 1.9.0, src/doctor.ts). */
+export async function chromeFailed(r: ChromeOutcome, agent: AgentSetup['id'], place = 'Chrome check', bid?: number | null) {
+  const why = explainChrome(r, agent);
+  const message = chromeMessage(why);
+  await noteProblem({ bid, place, message, code: why.code }).catch(() => {});
+  return message;
 }
 
 async function saveBrowser(agent: AgentSetup, revision: unknown, browser: 'connected' | 'skipped') {

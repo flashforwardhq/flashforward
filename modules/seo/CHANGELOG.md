@@ -4,6 +4,12 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a check, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.7.2 (2026-12-10)
+
+An error on a setup step (Check Chrome, debug Chrome, Search Console, Keyword Planner…) has **Ask Flash about this**
+and **Copy a report for support** under it (app 1.9.0's `h.problem`; on app 1.8.0 the error shows as before). Chrome
+errors are kept for the support report under "SEO & AEO · Chrome".
+
 ## 1.7.1 (2026-12-10)
 
 Needs app 1.8.0. Chrome errors on Setup say why and what to do (app 1.8.0's `src/chrome-doctor.ts`), instead of "Flash

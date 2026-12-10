@@ -9,7 +9,7 @@ import { flowOf } from './tasks.ts';
 import { restorePending } from './ready-chat.ts';
 import { clock, clone, esc, rid } from './util.ts';
 // ---------------------------------------------------------------- state
-export type Msg = { mode?: 'ask' | 'auto' | 'all'; from: 'flash' | 'you' | 'did'; text?: string; time?: string; card?: any; chips?: string[]; item?: string; items?: string[]; sent?: boolean; ran?: string[] };
+export type Msg = { mode?: 'ask' | 'auto' | 'all'; from: 'flash' | 'you' | 'did'; text?: string; time?: string; card?: any; chips?: string[]; item?: string; items?: string[]; sent?: boolean; ran?: string[]; problem?: number };
 
 export const S: any = {
   route: 'home', params: [] as string[],

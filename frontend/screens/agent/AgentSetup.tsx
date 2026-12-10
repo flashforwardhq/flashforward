@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from 'react';
 import * as api from '../../lib/api.ts';
 import { Icon } from '../../components/icons.tsx';
 import type { Shell } from '../../lib/use-shell.ts';
+import { ProblemHelp } from '../../components/ProblemHelp.tsx';
 
 type Busy = '' | 'connect' | 'check' | 'skip' | 'open' | 'model';
 const CUSTOM = '__custom__';
@@ -119,7 +120,7 @@ function ModelField({ choice, value, disabled, onPick, onSave, busy }: {
 }
 
 /** Choose and connect the agent, then Chrome. `onDone` after Chrome is checked or put off. */
-export function AgentSetup({ agent, onDone, editing: startEditing = false }: { agent: Agent; onDone?: () => void; editing?: boolean }) {
+export function AgentSetup({ agent, onDone, editing: startEditing = false, shell }: { agent: Agent; onDone?: () => void; editing?: boolean; shell?: Shell }) {
   const s = agent.state;
   const [editing, setEditing] = useState(startEditing);
   const [choice, setChoice] = useState<string>('');
@@ -165,7 +166,7 @@ export function AgentSetup({ agent, onDone, editing: startEditing = false }: { a
       await agent.load();
     } finally { setBusy(''); }
   };
-  const err = error ? <p className="add-err" role="alert">{error}</p> : null;
+  const err = error ? <><p className="add-err" role="alert">{error}</p><ProblemHelp message={error} place={choosing ? 'Connect your agent CLI' : 'Chrome check'} shell={shell} /></> : null;
 
   const chooser = (
     <>
@@ -237,9 +238,9 @@ export function AgentSetup({ agent, onDone, editing: startEditing = false }: { a
 }
 
 /** #/agent: the same, for an open business; back to Settings when Chrome is done. */
-export function AgentPage(_: { shell: Shell }) {
+export function AgentPage({ shell }: { shell: Shell }) {
   const agent = useAgent();
-  return <AgentSetup agent={agent} onDone={() => { location.hash = '#/settings'; }} />;
+  return <AgentSetup agent={agent} shell={shell} onDone={() => { location.hash = '#/settings'; }} />;
 }
 
 /** Settings → Agent and Chrome: which agent, its model selector, whether Chrome is connected, and a link to change it. */

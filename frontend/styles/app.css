@@ -883,6 +883,17 @@ button.ws:hover { background: var(--surface-2); }
 .cn-note svg { flex: none; margin-top: 2px; }
 .cn-err { font-size: 13px; color: var(--red-text); background: var(--red-soft); border-radius: var(--radius); padding: 8px 10px; display: flex; gap: 6px; align-items: flex-start; }
 .cn-err svg { flex: none; margin-top: 2px; }
+/* The safety net (app 1.9.0): under an error, Ask Flash about this / Check this Mac / Copy a report for support. */
+.problem-help { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; }
+.problem-help > .row { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+.problem-help > .doctor-list { width: 100%; }
+.doctor-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.doctor-list li { display: flex; gap: 8px; align-items: flex-start; }
+.doc-mark { flex: none; width: 16px; text-align: center; font-weight: 700; }
+.doc-fail .doc-mark { color: var(--red-text); }
+.doc-warn .doc-mark { color: var(--orange-text); }
+.doc-ok .doc-mark { color: var(--green-text); }
+.support-report { width: 100%; margin-top: 8px; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
 
 /* ---------------------------------------------------------------- Social posts */
 .slide.img { padding: 0; aspect-ratio: 4 / 5; background: var(--surface-3); }

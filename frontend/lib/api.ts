@@ -35,6 +35,11 @@ export const agents = (): Promise<AgentState> => call('/api/agent');
 export const connectAgent = (id: AgentChoice['id'], model?: string): Promise<AgentState> => call('/api/agent', { action: 'connect', id, model });
 export const setAgentModel = (model: string, revision: string): Promise<AgentState> => call('/api/agent', { action: 'model', model, revision });
 export const configureChrome = (action: 'check' | 'skip' | 'open', revision: string): Promise<AgentState> => call('/api/agent', { action, revision });
+// The safety net (app 1.9.0, src/doctor.ts): every check of this Mac, the support report, an error the owner met.
+export type DoctorCheck = { id: string; label: string; status: 'ok' | 'warn' | 'fail' | 'info'; note: string; fix?: string };
+export const doctor = (): Promise<{ checks: DoctorCheck[] }> => call(`/api/doctor${bid ? `?business=${bid}` : ''}`);
+export const supportReport = (): Promise<{ text: string }> => call(`/api/doctor/report${bid ? `?business=${bid}` : ''}`);
+export const noteProblem = (p: { place: string; message: string; code?: string; asked?: boolean }): Promise<{ id: number }> => call('/api/problems', { ...p, business: bid || null });
 
 export const businesses = () => call('/api/businesses');
 export const addBusiness = (name: string, site = '') => call('/api/businesses', { name, site });

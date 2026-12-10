@@ -38,9 +38,8 @@ import { basename } from 'node:path';
 import { relay } from '../../src/flash.ts';
 import { AGENTS, defaultAgent, savedAgent } from '../../src/agents.ts';
 import { agentChrome } from '../../src/chrome.ts';
-import { checkChromeNow, withDownloadChallenge } from '../../src/agent-setup.ts';
+import { checkChromeNow, chromeFailed, withDownloadChallenge } from '../../src/agent-setup.ts';
 import type { ThinkOptions, ThinkResult } from '../../src/brain.ts';
-import { chromeMessage, explainChrome } from '../../src/chrome-doctor.ts';
 import { startNow } from '../../src/heartbeat.ts';
 import * as store from '../../src/store.ts';
 import { runSummarize, unsummed } from './lib/summary.ts';
@@ -127,7 +126,7 @@ async function work(ctx: StepContext, o: Pick<ThinkOptions, 'prompt' | 'chrome' 
   return r;
 }
 /** Why a Chrome run failed, in plain words with what to do (app 1.8.0, src/chrome-doctor.ts): never "check the setup". */
-const chromeDown = async (r: Pick<ThinkResult, 'error' | 'text' | 'chrome'>) => chromeMessage(explainChrome(r, (await savedAgent())?.id ?? defaultAgent()));
+const chromeDown = async (r: Pick<ThinkResult, 'error' | 'text' | 'chrome'>) => chromeFailed(r, (await savedAgent())?.id ?? defaultAgent(), 'SEO & AEO · Chrome');
 /** A Chrome run that ended without its answer line: a Chrome tool failing is the reason, else `fallback`. */
 const noAnswer = async (r: ThinkResult, fallback: string) => r.ok && !r.chrome?.errors?.length ? fallback : chromeDown(r);
 const openTab = 'Open a tab of your own (tabs_context_mcp with createIfEmpty true, then tabs_create_mcp).';
@@ -412,7 +411,7 @@ const everDone = async (bid: number, step: string) =>
 export const seo: Tool = {
   id: 'seo', name: 'SEO & AEO',
   // This module's version: bump it with every change here (AGENTS.md → Versions). Changes: CHANGELOG.md in this folder.
-  version: '1.7.1', requires: '1.8.0',
+  version: '1.7.2', requires: '1.8.0',
   steps: {
     google_download: {
       label: 'Checking Chrome downloads', manual: true, thinks: true, timeoutMs: 3 * 60_000,

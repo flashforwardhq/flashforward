@@ -4,6 +4,28 @@ The app's own changes: the loop, approvals, connectors, the database and the das
 own changelog in its folder (`modules/<id>/CHANGELOG.md`). How versions work: [AGENTS.md → Versions](AGENTS.md#versions)
 and [RELEASING.md](RELEASING.md).
 
+## 1.9.0 (2026-12-10)
+
+**Onboarding, phase 2: the safety net.** When an error nobody recognises reaches you, you're never stuck (owner's call,
+2026-12-10):
+- **Ask Flash about this**, under errors in setup (Agent and Chrome, SEO & AEO's setup steps) and under a failed job's
+  card in a chat. Flash gets the error and a fresh look at this Mac (every check below, and what failed lately), says
+  what most likely went wrong and how to fix it, and says so honestly when it can't tell. It never claims to have fixed
+  anything. If the agent itself is what's broken and can't answer, the checks answer instead.
+- **Check this Mac** where there's no Flash to ask yet (the first screen): the checks, right under the error.
+- **Settings → Help**: **Check everything** (Node, the database, your agent CLI, Google Chrome, Claude in Chrome and
+  its link to Claude Code, the Chrome check, the Downloads folder macOS may block, and the jobs that failed lately),
+  each with what to do; and **Copy a report for support**: versions, the checks, recent failures and errors, and the
+  server's last warnings, with keys, tokens, passwords, emails and your home folder's path removed. Nothing is sent by
+  itself: you choose whether to share it. In Terminal: `npm run ff -- doctor` (`--report` for the report).
+- **Errors are kept for the next release** (the new `problems` table, on this computer only): failed Chrome checks with
+  what FlashForward made of them, and every error you asked Flash about. The report includes them, so an error nobody
+  recognised can get its own plain message next time.
+- For modules: `h.problem(message, place)` puts the same help under an error on a module's page (`src/doctor.ts`,
+  `noteProblem`, `chromeFailed` for the core side).
+- Checked: `test/doctor.test.ts` (nothing secret survives the report, errors kept once, every check, Flash's chat about
+  an error and its answer without an agent).
+
 ## 1.8.0 (2026-12-10)
 
 **Onboarding, phase 1: every Chrome error says why and what to do, and "Set up later" is never a trap** (owner's call,

@@ -55,6 +55,9 @@ export type Helpers = {
    *  closes only if it passes, and the result comes into its chat. The module's server hook is ready `check`. */
   check: (task: any) => void;
   go: (hash: string) => void;
+  /** Under an error (app 1.9.0): "Ask Flash about this" (Flash gets the error and a fresh look at this Mac) and "Copy a
+   *  report for support". Use it wherever an error can leave the owner stuck. `place`: where it showed. */
+  problem: (message: string, place: string) => string;
 };
 /** What a module adds to an approval in Ready for you, below its preview. */
 export type Review = {

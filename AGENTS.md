@@ -66,6 +66,8 @@ Everything the app lists, counts or decides on is in Postgres (with no `DATABASE
 Commands work on the business that's open in the dashboard; add `--business <id>` for another.
 
 ```
+npm run ff -- doctor            check everything on this Mac and what failed lately, with what to do (--report: the
+                                support report, keys and emails removed: the owner chooses whether to send it)
 npm run ff -- businesses        every business, and which one is open
 npm run ff -- add-business "<name>" [site]
 npm run ff -- use <id>          open another business
@@ -193,6 +195,8 @@ src/brain.ts       runs the chosen agent isolated (Claude Code: `claude -p --saf
                    (and records what each call used); src/agents.ts and src/other-agents.ts for Codex and Antigravity
 src/agent-setup.ts the agent choice and its check; src/chrome.ts, chrome-session.ts, chrome-mcp.ts: FlashForward's Chrome
 src/browser.ts     fullBrowser(): the full browser for a step (whatever the owner is logged in to) and the rules for what needs their OK
+src/doctor.ts      the safety net: every check of this Mac (`runDoctor`), the support report (`supportReport`, secrets
+                   removed), errors kept for the next release (`noteProblem`, the `problems` table); "Ask Flash about this"
 src/chrome-doctor.ts  why a Chrome run failed, in plain words with what to do (`explainChrome`, `chromeMessage`); the
                    one Chrome check every Check Chrome button runs is `checkChromeNow` in src/agent-setup.ts
 src/profile.ts     the business profile interview (one turn at a time, structured answers)
@@ -392,7 +396,8 @@ is skipped with the reason, never loaded, and its queued runs wait for it (`src/
   needs; 1.7.0: `check`'s `note`, `strict` per task, `discard`, `hint`, a `save` that keeps the task open, and
   `FollowUpDrafts`), listed in `READY` and `FOLLOWUP_DRAFTS` in `src/tools/index.ts`; the dashboard helper
   `h.check(task)` for a task's own check button;
-- `frontend/lib/modules/index.ts` (was `web/src/modules/index.ts`): `register()`, the view helpers (`c.h`), `ui` pages;
+- `frontend/lib/modules/index.ts` (was `web/src/modules/index.ts`): `register()`, the view helpers (`c.h`; 1.9.0:
+  `h.problem(message, place)`, the help under an error), `ui` pages;
 - the core helpers modules import: `chrome-doctor.ts` and `agent-setup.ts`'s `checkChromeNow` (1.8.0), `db.ts` (`q`, `tx`), `store.ts`, `files.ts`, `config.ts`, `flash.ts` (`relay` and the
   prompts' helpers), `connectors.ts`, `heartbeat.ts` (`startNow`, `enqueue`), `media.ts`, `usage.ts`, `wake.ts`, `followup.ts`;
 - the core tables a module reads (`businesses`, `items`, `tasks`, `runs`, `facts`, `competitors`, `documents`).
