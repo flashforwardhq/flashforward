@@ -4,6 +4,22 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a check, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.10.0 (2026-12-11)
+
+Needs app 1.11.0. **Search Console with several Google accounts** (onboarding phase 5; the owner's case: two Google
+accounts in the same Chrome profile, the site under the second). Google links that name no account open the first
+one, so reading Search Console in Chrome failed with "can't access", and its advice, "switch accounts in Search
+Console", changed nothing for Flash's next run.
+- **Flash tries each account signed in** (the first, then `authuser=1, 2…`, read from the account button), stops at the
+  first that has the site (a number showing the first account again means there are no more), and **keeps its email** (`seo_sites.gsc_account`, migration `seo_gsc_account`). From then on every
+  Search Console address opens as it (`authuser=<email>`): the export, the indexing read, its URL details, the links
+  Flash gets for its Game plan tasks, and the setup card's link. A remembered account that's gone: it tries the others.
+- **None has it:** the error names the accounts Flash tried and what to do ("I checked a@… and b@… in Chrome: none
+  of them can see flashforward.site. … add one of these with Full permission"). Signed out as the remembered account:
+  it says which account to sign in with.
+- Flash never signs in, adds or removes an account. Only an email shape is kept from what it writes back
+  (`lib/gsc-account.ts`, `test/gsc-account.test.ts`).
+
 ## 1.9.0 (2026-12-11)
 
 Needs app 1.11.0. "Connect your website" → **Where its code is**: **Choose folder…** opens the Mac's folder window to

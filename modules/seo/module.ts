@@ -56,6 +56,7 @@ import { today, isoWeek } from '../../src/files.ts';
 import type { Tool, StepContext } from '../../src/tools/types.ts';
 import type { FollowUpDrafts, ReadyHookMap } from '../../src/ready-hooks.ts';
 import * as S from './lib/store.ts';
+import * as acct from './lib/gsc-account.ts';
 import { syncSetup, claudeExtension } from './lib/setup.ts';
 import { checkProof } from './lib/check.ts';
 import { siteUrl, readHome, sitemapUrls, fileFor, readFolder, readGithub, platformFromFiles } from './lib/site.ts';
@@ -413,7 +414,7 @@ const everDone = async (bid: number, step: string) =>
 export const seo: Tool = {
   id: 'seo', name: 'SEO & AEO',
   // This module's version: bump it with every change here (AGENTS.md → Versions). Changes: CHANGELOG.md in this folder.
-  version: '1.9.0', requires: '1.11.0',
+  version: '1.10.0', requires: '1.11.0',
   steps: {
     google_download: {
       label: 'Checking Chrome downloads', manual: true, thinks: true, timeoutMs: 3 * 60_000,
@@ -609,7 +610,7 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
           chrome: [...READ_ONLY_CHROME, 'computer'],
           chromeInteraction: GSC_CHROME,
           prompt: `Export Google Search Console's Page indexing report. ${openTab}
-Navigate to https://search.google.com/search-console/index?resource_id=${encodeURIComponent(rid)} and wait for it to load.
+Navigate to ${acct.asAccount(`https://search.google.com/search-console/index?resource_id=${encodeURIComponent(rid)}`, s.gsc_account)} and wait for it to load.
 Click "Export" at the top right, then "Download CSV". Wait 5 seconds for the download.
 Allowed clicks: Export and its "Download CSV" choice only. Never type, never change a filter or any setting, never click "Validate fix" or "Request indexing", never accept anything, never open Google Sheets or Excel.
 If Chrome opens a "Save as" window instead of downloading, stop and say so in the note.
@@ -618,7 +619,7 @@ INDEX {"found": true or false, "logged_in": true or false, "exported": true or f
 Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write nothing else.`,
         }, (k, o) => { if (k === 'INDEX') g = o; }, out);
         if (!g) throw new Error(await noAnswer(r, 'Flash couldn’t open Search Console.'));
-        if (!g.logged_in) throw new Error('Chrome isn’t signed in to Google. Sign in with the account that owns the site in Search Console.');
+        if (!g.logged_in) throw new Error(`Chrome isn’t signed in to Google${s.gsc_account ? ` as ${s.gsc_account}` : ''}. Sign in to Google in Chrome with ${s.gsc_account ? 'that account' : 'the account that has your site in Search Console'}, then try again.`);
         if (!g.found) throw new Error(`Search Console didn’t show the Page indexing report${g.note ? ` (${g.note})` : ''}.`);
         await new Promise((res) => setTimeout(res, 3000));
         let rep: Awaited<ReturnType<typeof idx.readExport>> = null, repZip = '';
@@ -630,7 +631,7 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
         ctx.signal.throwIfAborted();
         const [pages, priority] = await Promise.all([S.listPages(bid, 300), idx.pagesToInspect(bid, s.url, 12)]);
         const home = pages.find((p) => p.path === '/')?.url;
-        const details = chromeIndexing(rid, pages.map((p) => ({ url: p.url, path: p.path })), [home, ...priority].filter(Boolean), rep.issues, rep.indexed);
+        const details = chromeIndexing(rid, pages.map((p) => ({ url: p.url, path: p.path })), [home, ...priority].filter(Boolean), rep.issues, rep.indexed, s.gsc_account);
         if (details.canRead) {
           out.items.push({ k: 'note', text: 'Matching Google’s indexed and excluded URLs to pages on your site.' });
           ctx.progress(out);
@@ -689,19 +690,23 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
           chrome: [...READ_ONLY_CHROME, 'computer'],
           chromeInteraction: GSC_EXPORT_CHROME,
           prompt: `Export Google Search Console's Performance report for ${host}. The 28-day export is required, then collect the 7-day and 90-day exports if available. ${openTab}
-Navigate to ${perf(`sc-domain:${host}`)} and wait for it to load. If it says the property isn't available or you don't have access, try ${perf(`https://${host}/`)}, then ${perf(`https://www.${host}/`)}.
+${acct.findAccountSteps(s.gsc_account)}
+Navigate to ${perf(`sc-domain:${host}`)} and wait for it to load. If it says the property isn't available or you don't have access, try ${perf(`https://${host}/`)}, then ${perf(`https://www.${host}/`)}. Only when none of the three works, try the next account as above.
 1. On the report that works (last 28 days), wait until the page shows the Performance report and Export control. Click "Export" once to open its menu. Use the latest snapshot, or inspect again if the menu is still opening. Click the menu item labelled "CSV" or "Download CSV", then wait 5 seconds for the file. If the control still hasn't appeared, inspect again. Do not move to the next range until you have clicked CSV for 28 days.
 2. Navigate to the same address with num_of_days=7. Wait until the new address and report have loaded, then do the same.
 3. Navigate to the same address with num_of_days=90. Wait until the new address and report have loaded, then do the same.
 Allowed clicks: Export and its "Download CSV" choice only. You may type only in Search Console's own search boxes (the property picker, the search at the top) when you need them to reach this property's report. Never type a password or sign in, never change a filter, the date range or any setting, never accept anything, never open Google Sheets or Excel.
 If Chrome opens a "Save as" window instead of downloading, stop and say so in the note.
 Write one line:
-GSC {"found": true or false, "logged_in": true or false, "property": "<the resource_id that worked>", "exported": <how many downloads you started, 0-3>, "note": "<anything wrong, under 15 words>"}
+GSC {"found": true or false, "logged_in": true or false, "property": "<the resource_id that worked>", "account": "<the email of the account that has it, or empty>", "tried": ["<the email of every account you tried>"], "exported": <how many downloads you started, 0-3>, "note": "<anything wrong, under 15 words>"}
 Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write nothing else.`,
         }, (k, o) => { if (k === 'GSC') g = o; }, out);
         if (!g) throw new Error(await noAnswer(r, 'Flash couldn’t verify the Search Console property. Open Search Console in the connected browser and try again.'));
         if (g.logged_in === false) throw new Error('Google is asking you to sign in. Select Open Search Console, sign in there, then try again.');
-        if (g.found !== true) throw new Error('This Google account can’t access the Search Console property for ' + host + '. Switch accounts in Search Console or ask the property owner for access, then try again.');
+        if (g.found !== true) throw new Error(acct.noAccessMessage(host, acct.cleanEmails(g.tried)));
+        // The account that sees it (1.10.0): every Search Console link opens as it from now on.
+        const account = acct.cleanEmail(g.account);
+        if (account && account !== s.gsc_account) await S.patchSite(bid, { gsc_account: account });
         const reportName = gscExportName(host);
         await dl.newDownload(since, reportName, new Set(), 8_000, r.downloadDir);
         ctx.signal.throwIfAborted();

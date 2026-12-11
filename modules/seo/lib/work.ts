@@ -25,6 +25,7 @@ import { q } from '../../../src/db.ts';
 import { enqueue } from '../../../src/heartbeat.ts';
 import { fullBrowser } from '../../../src/browser.ts';
 import { plannerProfile, rememberedPlanner } from './planner.ts';
+import { cleanEmail } from './gsc-account.ts';
 
 const PAGES_PER_RUN = 6;
 const skill = (name: string) => readFileSync(join(ROOT, 'modules', 'seo', 'skills', name), 'utf8');
@@ -37,8 +38,9 @@ const SECTIONS = new Set(['about', 'sell', 'buyers', 'voice', 'proof', 'never', 
 async function seoBrowser(bid: number, site: any) {
   const more: string[] = [];
   if (site.gsc_property) {
-    const rid = encodeURIComponent(site.gsc_property);
-    more.push(`- **Search Console**, property ${site.gsc_property}:
+    // As the Google account that sees it (1.10.0, lib/gsc-account.ts): Chrome may be signed in to several.
+    const rid = encodeURIComponent(site.gsc_property) + (cleanEmail(site.gsc_account) ? `&authuser=${encodeURIComponent(cleanEmail(site.gsc_account))}` : '');
+    more.push(`- **Search Console**, property ${site.gsc_property}${cleanEmail(site.gsc_account) ? `, as the Google account ${cleanEmail(site.gsc_account)} (keep authuser in every address)` : ''}:
   - One page as Google sees it: https://search.google.com/search-console/inspect?resource_id=${rid}&id=<the page's full URL, URL-encoded>,
     or type the URL into the inspect bar at the top of Search Console (indexed or not and why, Google-selected and
     user-declared canonical, last crawl, crawl allowed). "Test live URL" is fine; "Request indexing" isn't.

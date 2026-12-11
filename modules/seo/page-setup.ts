@@ -64,10 +64,13 @@ const lock = () => `<p class="cn-note">${icon('lock', 12)} It goes straight to F
 function googleSignIn(d: any, service: 'gsc' | 'planner') {
   const search = service === 'gsc';
   const label = search ? 'Search Console' : 'Keyword Planner';
-  const account = search ? `Choose the Google account that can see <b>${esc(host(d))}</b> in Search Console.`
-    : 'Choose the Google account that has access to your Google Ads account.';
+  // Several Google accounts in one Chrome (1.10.0): Flash tries each and remembers the one that sees the site.
+  const known = String(d?.site?.gsc_account ?? '');
+  const account = !search ? 'Choose the Google account that has access to your Google Ads account.'
+    : known ? `Flash opens Search Console as <b>${esc(known)}</b>, the account that sees <b>${esc(host(d))}</b>.`
+    : `Sign in to Google with the account that can see <b>${esc(host(d))}</b> in Search Console. Signed in to several? Flash tries each one and remembers the one that has it.`;
   if (d?.computer?.agent === 'claude' || !d?.computer?.agent) {
-    const url = search ? 'https://search.google.com/search-console' : 'https://ads.google.com/aw/keywordplanner/home';
+    const url = search ? `https://search.google.com/search-console${known ? `?authuser=${encodeURIComponent(known)}` : ''}` : 'https://ads.google.com/aw/keywordplanner/home';
     return p(`Open <a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a> in the Chrome profile with <b>Claude in Chrome</b> installed. ${account}`);
   }
   const profileName = esc(d?.computer?.chromeProfile?.name ?? 'FlashForward');

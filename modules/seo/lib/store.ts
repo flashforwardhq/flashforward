@@ -26,6 +26,8 @@ export type Site = {
   brand_names: string[];
   goals: { market?: string; lead?: string; buyers?: string };
   gsc_via: '' | 'key' | 'chrome' | 'upload'; gsc_property: string; gsc_totals: any;
+  /** The Google account (email) that sees the property in Chrome (1.10.0); empty: not found yet. lib/gsc-account.ts */
+  gsc_account: string;
   checks: Record<string, Check>;
   /** The monthly trust review's verdict (lib/trust.ts): topic level, reputation, summary. */
   trust?: { level?: string; why?: string; reputation?: string; summary?: string; at?: string; doc?: string };
@@ -38,8 +40,8 @@ export type Site = {
   research_work: any;
 };
 
-const EMPTY: Site = { url: '', platform: '', host: '', source: '', folder: '', repo: '', branch: '', publish: '', publish_paused: false, brand_names: [], goals: {}, gsc_via: '', gsc_property: '', gsc_totals: {}, checks: {}, first_pass: 'report', first_report_at: null, research_work: {} };
-const COLS = ['url', 'platform', 'host', 'source', 'folder', 'repo', 'branch', 'publish', 'publish_paused', 'brand_names', 'goals', 'gsc_via', 'gsc_property', 'gsc_totals', 'checks', 'new_pages_month', 'trust', 'first_pass', 'first_report_at', 'research_work'] as const;
+const EMPTY: Site = { url: '', platform: '', host: '', source: '', folder: '', repo: '', branch: '', publish: '', publish_paused: false, brand_names: [], goals: {}, gsc_via: '', gsc_property: '', gsc_account: '', gsc_totals: {}, checks: {}, first_pass: 'report', first_report_at: null, research_work: {} };
+const COLS = ['url', 'platform', 'host', 'source', 'folder', 'repo', 'branch', 'publish', 'publish_paused', 'brand_names', 'goals', 'gsc_via', 'gsc_property', 'gsc_account', 'gsc_totals', 'checks', 'new_pages_month', 'trust', 'first_pass', 'first_report_at', 'research_work'] as const;
 const JSONB = new Set(['goals', 'gsc_totals', 'checks', 'brand_names', 'trust', 'research_work']);
 
 /** Checks that belong to this computer, not to one business: saved once (in settings) for every business. */

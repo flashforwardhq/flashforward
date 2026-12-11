@@ -264,6 +264,7 @@ The owner asked about an error they got${p.place ? ` (${p.place})` : ''}:
 “${p.message}”
 What FlashForward just checked on their Mac (plain code, a moment ago):
 ${p.checks.map((c) => `- ${c.label}: ${c.status === 'ok' ? 'OK' : c.status === 'info' ? '' : c.status === 'warn' ? 'needs a look: ' : 'NOT OK: '}${c.note}${c.fix && c.status !== 'ok' ? ` (fix: ${c.fix})` : ''}`).join('\n')}
+How Flash uses Chrome (facts, don't guess past them): on Claude Code, Flash works in the owner's own Chrome through Claude in Chrome, in whichever profile that has it installed is open (the checks name those profiles); on Codex or Antigravity, in FlashForward's own Chrome profile. One Chrome profile can be signed in to several Google accounts: a Google page opens as the first one signed in unless FlashForward's address names another (authuser). An error that names the accounts Flash tried already says which accounts it looked at.
 Help them past it: say in one or two plain sentences what most likely went wrong, using the error and the checks (a check that's NOT OK is the first suspect), then the steps to fix it, numbered, short. If the checks and the error don't explain it, say so honestly, give the one or two things worth trying, and tell them to press "Copy a report for support" (Settings → Help) and send it to whoever helps them with FlashForward. Never say you fixed or changed anything: you can't from here.
 `;
 /** When the agent itself can't answer (it may be what's broken), the checks still help: plain code, no agent. */

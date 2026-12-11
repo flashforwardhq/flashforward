@@ -4,6 +4,14 @@ The app's own changes: the loop, approvals, connectors, the database and the das
 own changelog in its folder (`modules/<id>/CHANGELOG.md`). How versions work: [AGENTS.md → Versions](AGENTS.md#versions)
 and [RELEASING.md](RELEASING.md).
 
+## 1.12.1 (2026-12-11)
+
+- **Ask Flash about an error knows how Flash uses Chrome** (onboarding phase 5). Asked about Search Console's "can't
+  access", Flash guessed about other Chrome profiles and said it didn't know which one FlashForward uses. Its prompt
+  now says: on Claude Code, the owner's own Chrome, in whichever profile with Claude in Chrome is open (the checks name
+  them); on Codex or Antigravity, FlashForward's own profile; and that one profile can hold several Google accounts,
+  with Google opening the first unless the address names another (`src/flash.ts`).
+
 ## 1.12.0 (2026-12-11)
 
 **Onboarding, phase 4: Chrome tasks in Ready for you** (owner's call, 2026-12-10). Chrome is one setting for the Mac,
