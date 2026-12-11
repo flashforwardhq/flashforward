@@ -8,6 +8,10 @@ How to add one: date, the decision in plain words, **Why**, and where it's built
 
 ## 2026-12-11
 
+- **Several Search Console sites: Flash lists them and you pick yours; a bigger property is allowed.** When no
+  property is exactly the website, Flash shows the sites your accounts have. The whole domain (acme.com for
+  blog.acme.com) can be picked: Flash keeps only your site's pages and says the totals cover the whole domain.
+  **Why:** before, Flash only said "can't see it" and refused a whole-domain property. *Built: SEO 1.12.0.*
 - **Signed out of Google: Flash says which account to sign in with and gives a Sign in to Google button; you sign in,
   Flash never does.** Covers never signed in, signed out later, and the remembered account removed. A job that hits it
   later raises a Ready for you task that closes by itself once Google works. **Why:** the old message pointed at a

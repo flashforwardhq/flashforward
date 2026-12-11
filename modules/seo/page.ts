@@ -842,7 +842,7 @@ function setup(c: ViewCtx): string {
     <section class="card"><div class="sec-h"><h3>Google Search Console</h3>
         ${site.gsc_property ? `<div class="hd-r">${ok}${kebab('gsc', 'seoDisc', 'gsc')}</div>` : go('google', 'Connect')}</div>
       <div class="li-row">${svcLogo('gsc', 30)}<div class="grow"><b>${site.gsc_property ? esc(site.gsc_property.replace(/^sc-domain:/, '')) : 'Not connected'}</b>
-        <span>${site.gsc_property ? `${site.gsc_via === 'key' ? 'By key, every day' : site.gsc_via === 'upload' ? 'Uploaded report · manual refresh' : 'Read in Chrome'}${T.at ? ` · ${fmt(T.clicks ?? 0)} clicks in ${T.days ?? 28} days` : ''}` : 'Without it, Analytics has no Google numbers'}</span></div></div></section>
+        <span>${site.gsc_property ? `${site.gsc_via === 'key' ? 'By key, every day' : site.gsc_via === 'upload' ? 'Uploaded report · manual refresh' : 'Read in Chrome'}${T.at ? ` · ${fmt(T.clicks ?? 0)} clicks in ${T.days ?? 28} days` : ''}${T.wider ? ` · totals and searches cover all of ${esc(String(T.wider).replace(/^sc-domain:/, ''))}` : ''}` : 'Without it, Analytics has no Google numbers'}</span></div></div></section>
     <section class="card"><div class="sec-h"><h3>Website</h3>
         ${site.source ? `<div class="hd-r">${ok}${kebab('site', 'seoDisc', 'site')}</div>` : go('website', site.url ? 'Continue' : 'Connect')}</div>
       <div class="li-row">${svcLogo(site.source === 'github' ? 'github' : 'site', 30) || `<span class="rv-av">${icon('globe', 14)}</span>`}<div class="grow"><b>${site.url ? esc(site.url.replace(/^https?:\/\//, '')) : 'Not connected'}${site.platform ? ` · ${esc(site.platform)}` : ''}${site.host ? ` on ${esc(site.host)}` : ''}</b>

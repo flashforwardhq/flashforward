@@ -71,3 +71,59 @@ export function googleSignedOut(error: unknown) {
   if (/can’t see .+ in Search Console|can't see .+ in Search Console/.test(e)) return false;
   return SIGNED_OUT.test(e);
 }
+
+// Several sites (onboarding phase 5, owner's call 2026-12-11): when no property is exactly the business's website,
+// Flash lists the sites the accounts have and the owner picks theirs. A bigger property (the whole domain acme.com for
+// blog.acme.com) is allowed: only the site's own pages are kept, and the card says the totals cover the whole domain.
+
+const DOMAIN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/;
+/** A Search Console property id Flash wrote back (sc-domain:acme.com or https://www.acme.com/), or ''. */
+export function cleanProperty(x: unknown): string {
+  const s = String(x ?? '').trim();
+  const dom = /^sc-domain:(.+)$/i.exec(s);
+  if (dom) return DOMAIN.test(dom[1].toLowerCase()) ? `sc-domain:${dom[1].toLowerCase()}` : '';
+  try {
+    const u = new URL(s);
+    if (!/^https?:$/.test(u.protocol) || !DOMAIN.test(u.hostname) || u.search || u.hash || u.username || s.length > 200) return '';
+    return u.toString().endsWith('/') ? u.toString() : '';
+  } catch { return ''; }
+}
+
+export type GscSite = { property: string; account: string };
+/** The sites Flash saw, each once, at most 50 (only property and email shapes are kept: page text is data). */
+export function cleanSites(x: unknown): GscSite[] {
+  const seen = new Set<string>();
+  const out: GscSite[] = [];
+  for (const it of Array.isArray(x) ? x : []) {
+    const property = cleanProperty((it as any)?.property), account = cleanEmail((it as any)?.account);
+    if (!property || seen.has(property)) continue;
+    seen.add(property); out.push({ property, account });
+    if (out.length >= 50) break;
+  }
+  return out;
+}
+
+const hostOf = (siteUrl: string) => new URL(siteUrl).hostname.toLowerCase().replace(/^www\./, '');
+/** How a property fits the website: `exact` (it is the site), `bigger` (the whole domain the site is part of), or
+ *  `other` (another site, or only part of this one). */
+export function propertyFit(property: string, siteUrl: string): 'exact' | 'bigger' | 'other' {
+  const host = hostOf(siteUrl);
+  const p = cleanProperty(property);
+  if (!p) return 'other';
+  if ([`sc-domain:${host}`, `https://${host}/`, `https://www.${host}/`, `http://${host}/`, `http://www.${host}/`].includes(p)) return 'exact';
+  if (p.startsWith('sc-domain:') && host.endsWith(`.${p.slice(10)}`)) return 'bigger';
+  return 'other';
+}
+
+/** A property as the owner reads it: acme.com (the whole domain) or the address. */
+export const propertyName = (property: string) => property.replace(/^sc-domain:/, '');
+
+/** The owner-facing reason when the accounts have sites but none is exactly this one: pick yours. Worded without
+ *  "sign in" (it isn't a signed-out Google). */
+export function pickMessage(host: string, sites: GscSite[], key = false) {
+  const fits = sites.filter((s) => propertyFit(s.property, `https://${host}/`) !== 'other');
+  const names = sites.slice(0, 6).map((s) => propertyName(s.property)).join(', ') + (sites.length > 6 ? ` and ${sites.length - 6} more` : '');
+  return fits.length
+    ? `None of your Search Console sites is exactly ${host}, but ${fits.map((s) => propertyName(s.property)).join(' or ')} includes it. ${key ? 'Pick it in the list next to the key file, choose the file again and press Connect' : 'Press This is my site next to it and Flash reads it'} (only ${host}’s pages are kept).`
+    : `Your Google account${new Set(sites.map((s) => s.account)).size > 1 ? 's have' : ' has'} these Search Console sites: ${names}. None of them is ${host}. If your website moved, change its address in Connect your website; or add ${host} in Search Console (Add property), then press Retry.`;
+}

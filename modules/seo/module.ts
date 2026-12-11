@@ -217,7 +217,8 @@ ${DATA}`,
 
 async function saveGscExport(bid: number, site: S.Site, property: string, source: 'chrome' | 'upload', reports: ReturnType<typeof readGscExport>[]) {
   const data = combineGscExports(reports);
-  const totals = { ...data.totals, via: source, at: new Date().toISOString() };
+  // A bigger property (1.12.0): the totals and searches cover the whole domain; the card says so.
+  const totals = { ...data.totals, via: source, at: new Date().toISOString(), ...(acct.propertyFit(property, site.url) === 'bigger' ? { wider: property } : {}) };
   await S.saveGsc(bid, 'chrome', data, { siteUrl: site.url, property, source, totals });
   if (source === 'chrome' && site.gsc_via !== 'key') {
     await store.setConnector(bid, 'gsc', { status: 'on', account: `${property.replace(/^sc-domain:/, '')} · read in Chrome`, secret: null, data: { property, via: 'chrome' } });
@@ -310,8 +311,15 @@ async function pullGscByKey(bid: number) {
   if (!sec?.key || !s.gsc_property) throw new Error('Search Console isn’t connected by key.');
   const tok = await gsc.accessToken(gsc.parseKey(sec.key));
   const d = await gsc.pull(tok, s.gsc_property);
+  // A bigger property (1.12.0): only the site's own pages; the totals cover the whole domain (the card says so).
+  const wider = acct.propertyFit(s.gsc_property, s.url) === 'bigger';
+  if (wider) {
+    const host = new URL(s.url).hostname.replace(/^www\./, '');
+    const mine = (r: any) => { try { const n = new URL(String(r.keys?.[0] ?? '')).hostname; return n === host || n.endsWith(`.${host}`); } catch { return false; } };
+    d.pages = d.pages.filter(mine);
+  }
   await S.saveGsc(bid, 'key', d);
-  await S.patchSite(bid, { gsc_totals: { ...d.totals, via: 'key', at: new Date().toISOString() } });
+  await S.patchSite(bid, { gsc_totals: { ...d.totals, via: 'key', at: new Date().toISOString(), ...(wider ? { wider: s.gsc_property } : {}) } });
   return d.totals;
 }
 
@@ -419,7 +427,7 @@ const everDone = async (bid: number, step: string) =>
 export const seo: Tool = {
   id: 'seo', name: 'SEO & AEO',
   // This module's version: bump it with every change here (AGENTS.md → Versions). Changes: CHANGELOG.md in this folder.
-  version: '1.11.0', requires: '1.11.0',
+  version: '1.12.0', requires: '1.11.0',
   steps: {
     google_download: {
       label: 'Checking Chrome downloads', manual: true, thinks: true, timeoutMs: 3 * 60_000,
@@ -686,6 +694,14 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
         if (ctx.input?.now || s.gsc_via !== 'chrome') await checkGoogleDownloads(ctx);
         const host = new URL(s.url).hostname.replace(/^www\./, '');
         const perf = (rid: string, n = 28) => `https://search.google.com/search-console/performance/search-analytics?resource_id=${encodeURIComponent(rid)}&num_of_days=${n}`;
+        // Several sites (1.12.0): the site the owner picked from the list (a bigger property allowed), else the one that
+        // worked last time, then the site's own addresses.
+        const listed = acct.cleanSites((s.checks as any)?.gsc_sites?.sites);
+        const asked = acct.cleanProperty(ctx.input?.property);
+        const pick = asked && listed.some((x) => x.property === asked) && acct.propertyFit(asked, s.url) !== 'other' ? asked
+          : s.gsc_property && acct.propertyFit(s.gsc_property, s.url) !== 'other' ? s.gsc_property : '';
+        const tries = [...new Set([pick, `sc-domain:${host}`, `https://${host}/`, `https://www.${host}/`, `http://${host}/`, `http://www.${host}/`].filter(Boolean))];
+        const startAs = (asked && listed.find((x) => x.property === asked)?.account) || s.gsc_account;
         const out: any = { items: [] };
         let g: any = null;
         const since = Date.now();
@@ -695,15 +711,16 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
           chrome: [...READ_ONLY_CHROME, 'computer'],
           chromeInteraction: GSC_EXPORT_CHROME,
           prompt: `Export Google Search Console's Performance report for ${host}. The 28-day export is required, then collect the 7-day and 90-day exports if available. ${openTab}
-${acct.findAccountSteps(s.gsc_account)}
-Navigate to ${perf(`sc-domain:${host}`)} and wait for it to load. If it says the property isn't available or you don't have access, try ${perf(`https://${host}/`)}, then ${perf(`https://www.${host}/`)}. Only when none of the three works, try the next account as above.
+${acct.findAccountSteps(startAs)}
+Navigate to ${perf(tries[0])} and wait for it to load. If it says the property isn't available or you don't have access, try ${tries.slice(1).map((t) => perf(t)).join(', then ')}. Only when none of them works, try the next account as above.
+If no account has any of these, list the Search Console sites of each account you tried: open https://search.google.com/search-console with that account's authuser, click the property picker at the top left (the box showing a site's name), read every site in its list, then press Escape. A domain property shows as a bare domain (acme.com): write it as sc-domain:acme.com. A URL-prefix property shows as a full address (https://www.acme.com/): write it exactly.
 1. On the report that works (last 28 days), wait until the page shows the Performance report and Export control. Click "Export" once to open its menu. Use the latest snapshot, or inspect again if the menu is still opening. Click the menu item labelled "CSV" or "Download CSV", then wait 5 seconds for the file. If the control still hasn't appeared, inspect again. Do not move to the next range until you have clicked CSV for 28 days.
 2. Navigate to the same address with num_of_days=7. Wait until the new address and report have loaded, then do the same.
 3. Navigate to the same address with num_of_days=90. Wait until the new address and report have loaded, then do the same.
-Allowed clicks: Export and its "Download CSV" choice only. You may type only in Search Console's own search boxes (the property picker, the search at the top) when you need them to reach this property's report. Never type a password or sign in, never change a filter, the date range or any setting, never accept anything, never open Google Sheets or Excel.
+Allowed clicks: Export and its "Download CSV" choice, and the property picker only to read its list. You may type only in Search Console's own search boxes (the property picker, the search at the top) when you need them to reach this property's report. Never type a password or sign in, never change a filter, the date range or any setting, never accept anything, never open Google Sheets or Excel.
 If Chrome opens a "Save as" window instead of downloading, stop and say so in the note.
 Write one line:
-GSC {"found": true or false, "logged_in": <false only when no Google account is signed in at all: the address without authuser showed Google's sign-in page>, ${s.gsc_account ? '"remembered_signed_in": true or false, ' : ''}"property": "<the resource_id that worked>", "account": "<the email of the account that has it, or empty>", "tried": ["<the email of every account you tried>"], "exported": <how many downloads you started, 0-3>, "note": "<anything wrong, under 15 words>"}
+GSC {"found": true or false, "logged_in": <false only when no Google account is signed in at all: the address without authuser showed Google's sign-in page>, ${s.gsc_account ? '"remembered_signed_in": true or false, ' : ''}"property": "<the resource_id that worked>", "account": "<the email of the account that has it, or empty>", "tried": ["<the email of every account you tried>"], "sites": [{"property": "<sc-domain:… or https://…/>", "account": "<its email>"}] (only when found is false: every site in the lists you read), "exported": <how many downloads you started, 0-3>, "note": "<anything wrong, under 15 words>"}
 Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write nothing else.`,
         }, (k, o) => { if (k === 'GSC') g = o; }, out);
         if (!g) throw new Error(await noAnswer(r, 'Flash couldn’t verify the Search Console property. Open Search Console in the connected browser and try again.'));
@@ -712,10 +729,22 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
         if (g.logged_in === false) throw new Error(acct.signedOutMessage(host, s.gsc_account, false));
         if (g.found !== true && s.gsc_account && g.remembered_signed_in === false && !tried.includes(s.gsc_account))
           throw new Error(acct.signedOutMessage(host, s.gsc_account, true));
-        if (g.found !== true) throw new Error(acct.noAccessMessage(host, tried));
+        if (g.found !== true) {
+          // Several sites (1.12.0): the accounts have sites, none exactly this one: the owner picks theirs on the card.
+          const sites = acct.cleanSites(g.sites);
+          if (sites.length) {
+            await S.setCheck(bid, 'gsc_sites', { ok: false, note: 'Pick your site', sites, source: 'chrome' });
+            throw new Error(acct.pickMessage(host, sites));
+          }
+          throw new Error(acct.noAccessMessage(host, tried));
+        }
         // The account that sees it (1.10.0): every Search Console link opens as it from now on.
         const account = acct.cleanEmail(g.account);
         if (account && account !== s.gsc_account) await S.patchSite(bid, { gsc_account: account });
+        // The site the owner picked (a bigger property: only the site's pages are kept), else the site's own.
+        const got = acct.cleanProperty(g.property);
+        const property = got && got === pick ? got : gsc.pickProperty([{ siteUrl: got }], s.url) || 'sc-domain:' + host;
+        const wider = acct.propertyFit(property, s.url) === 'bigger';
         const reportName = gscExportName(host);
         await dl.newDownload(since, reportName, new Set(), 8_000, r.downloadDir);
         ctx.signal.throwIfAborted();
@@ -723,16 +752,16 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
         if (!zips.length) throw new Error('Google access worked, but FlashForward couldn’t find the export. Try again or choose Upload ZIP on this card.');
         const parsed = await Promise.allSettled(zips.map(async (file) => {
           if ((await stat(file)).size > GSC_ZIP_LIMIT) throw new Error('A Search Console report exceeds the ZIP size limit.');
-          return { report: readGscExport(await readFile(file), host), file };
+          return { report: readGscExport(await readFile(file), host, { wider }), file };
         }));
         const imported = parsed.flatMap((r) => r.status === 'fulfilled' ? [r.value] : []);
         if (!imported.some((x) => x.report.days === 28)) {
           const detail = parsed.find((r) => r.status === 'rejected')?.reason?.message;
           throw new Error('FlashForward couldn’t import the required 28-day report. ' + (detail ?? 'Try again or choose Upload ZIP on this card.'));
         }
-        const property = gsc.pickProperty([{ siteUrl: String(g.property ?? '') }], s.url) || 'sc-domain:' + host;
         const { totals, pages, daily } = await saveGscExport(bid, s, property, 'chrome', imported.map((x) => x.report));
         dl.cleanExports(imported.map((x) => x.file), r.downloadDir);
+        if (listed.length) await S.setCheck(bid, 'gsc_sites', { ok: true, note: `Reading ${acct.propertyName(property)}`, sites: [] });
         const missing = totals.missingRanges.length ? ' · optional reports missing: ' + totals.missingRanges.join(', ') : '';
         return { summary: 'Imported Search Console in Chrome: ' + totals.clicks + ' clicks, ' + totals.impressions + ' impressions in 28 days' + missing,
           output: { ...out, reports: imported.length, daily: daily.length, pages: pages.length, missingRanges: totals.missingRanges } };
@@ -1451,13 +1480,22 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
       const k = gsc.parseKey(body.key);
       const tok = await gsc.accessToken(k).catch((e) => { throw new Error(`Google didn’t accept the key: ${e.message}`); });
       const sites = await gsc.listSites(tok);
-      const property = gsc.pickProperty(sites, site.url);
+      // Several sites (1.12.0): the site's own property, or the bigger one the owner picked from the list.
+      const asked = acct.cleanProperty(body.property);
+      const property = gsc.pickProperty(sites, site.url)
+        || (asked && sites.some((x) => x.siteUrl === asked) && acct.propertyFit(asked, site.url) === 'bigger' ? asked : '');
       const host = new URL(site.url).hostname.replace(/^www\./, '');
+      const listed = acct.cleanSites(sites.map((x) => ({ property: x.siteUrl, account: k.client_email })));
+      if (!property && listed.some((x) => acct.propertyFit(x.property, site.url) === 'bigger')) {
+        await S.setCheck(bid, 'gsc_sites', { ok: false, note: 'Pick your site', sites: listed, source: 'key' });
+        throw new Error(acct.pickMessage(host, listed, true));
+      }
       if (!property) {
         throw new Error(`The key works, but ${k.client_email} can’t see ${host} yet${sites.length ? ` (it sees ${sites.map((s) => s.siteUrl).join(', ')})` : ''}. In Search Console, open ${host} → Settings → Users and permissions → Add user, paste that email, choose Restricted, and try again.`);
       }
       await store.setConnector(bid, 'gsc', { status: 'on', account: `${property.replace(/^sc-domain:/, '')} · ${k.client_email}`, secret: { key: JSON.stringify(JSON.parse(body.key)) }, data: { property, email: k.client_email } });
       await S.patchSite(bid, { gsc_via: 'key', gsc_property: property });
+      if (listed.length) await S.setCheck(bid, 'gsc_sites', { ok: true, note: `Reading ${acct.propertyName(property)}`, sites: [] });
       const totals = await pullGscByKey(bid);
       await syncSetup(bid);
       return { property, totals };

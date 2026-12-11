@@ -4,6 +4,22 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a check, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.12.0 (2026-12-11)
+
+Needs app 1.11.0. **Several sites in Search Console: you pick yours** (onboarding phase 5, owner's call 2026-12-11).
+Flash still finds the site's own property by itself; this is for when none is exactly the business's website.
+- **Flash lists the sites the accounts have** (it reads Search Console's property picker) and says what it saw. One
+  that includes the website, the whole domain (`acme.com` for `blog.acme.com`), gets **This is my site**: pressing it
+  reads that one, and Flash keeps reading it from then on. Before, it only said "can't see it";
+- **a bigger property is allowed:** only the website's own pages are kept, and the card says "totals and searches
+  cover all of acme.com". Before, its export was refused ("pages outside the business website");
+- **none fits** (another site, or the website moved): the list, and what to do (change the address in Connect your
+  website, or add the site in Search Console);
+- **By key:** the same, with the bigger property chosen in a list next to the key file;
+- **old `http://` properties** are tried in Chrome too (By key already did).
+Only property and email shapes are kept from what Flash reads (`lib/gsc-account.ts`: `cleanSites`, `propertyFit`,
+`pickMessage`; `lib/gsc-export.ts`: `wider`; tests in `test/gsc-account.test.ts`).
+
 ## 1.11.0 (2026-12-11)
 
 Needs app 1.11.0. **Signed out of Google** (onboarding phase 5). When Google shows its sign-in page instead of Search

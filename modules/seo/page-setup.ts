@@ -3,7 +3,7 @@
 // opened (to change a done one, or do a later one first when an earlier one is stuck). Whether a step is done comes from the server (state.mods.seo.setup), never from here.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { FlowCtx, Helpers, Flow } from '../../frontend/lib/modules/index.ts';
-import { googleSignedOut, signInUrl } from './lib/gsc-account.ts';
+import { googleSignedOut, propertyFit, propertyName, signInUrl } from './lib/gsc-account.ts';
 
 const W = {
   edit: {} as Record<string, string>,          // task id → a done step opened again
@@ -70,6 +70,26 @@ function signInButton(d: any, error: unknown) {
   if (d?.computer?.agent === 'claude' || !d?.computer?.agent)
     return `<a class="btn sm" href="${esc(signInUrl(d?.site?.gsc_account))}" target="_blank" rel="noopener noreferrer">Sign in to Google</a> `;
   return btn('seoGoogleSignIn', 'gsc', 'Sign in to Google', false) + ' ';
+}
+
+/** Several sites (1.12.0): the sites Flash saw in the accounts when none is exactly this website. One that includes it
+ *  (the whole domain) gets "This is my site", which reads it; the others are listed so the owner sees what's there. */
+const pickList = (d: any, source: 'chrome' | 'key') => {
+  const c = d?.site?.checks?.gsc_sites;
+  return c && c.ok === false && c.source === source && Array.isArray(c.sites) && d?.site?.url ? c.sites as { property: string; account: string }[] : [];
+};
+function sitePicker(tid: string, d: any) {
+  const sites = pickList(d, 'chrome');
+  if (!sites.length) return '';
+  return `<div class="ss-p"><b>Your Search Console sites</b>${sites.map((x) => {
+    const fit = propertyFit(x.property, d.site.url);
+    return `<div class="li-row"><div class="grow"><b>${esc(propertyName(x.property))}</b> <span>${fit === 'bigger' ? `the whole domain, includes ${esc(host(d))}` : fit === 'exact' ? 'your site' : 'another site'}${x.account ? ` · ${esc(x.account)}` : ''}</span></div>${fit === 'other' ? '' : btn('seoGscPick', `${tid}|${x.property}`, 'This is my site', false)}</div>`;
+  }).join('')}</div>`;
+}
+function keyPicker(d: any) {
+  const sites = pickList(d, 'key').filter((x) => propertyFit(x.property, d.site.url) === 'bigger');
+  if (!sites.length) return '';
+  return `<select class="in" name="property" aria-label="Your Search Console site">${sites.map((x) => `<option value="${esc(x.property)}">${esc(propertyName(x.property))} (includes ${esc(host(d))})</option>`).join('')}</select>`;
 }
 
 function googleSignIn(d: any, service: 'gsc' | 'planner') {
@@ -218,7 +238,7 @@ function body(t: any, step: string, d: any): string {
             ? 'Google exports three ZIPs to Chrome’s Downloads folder. Flash imports them for you.'
             : 'Flash imports Google’s reports automatically. Chrome may show three downloads while it reads them.')
           + downloadCheck(t.id, d)
-          + (busy ? '' : signInButton(d, savedError || W.err.gsc))
+          + (busy ? '' : signInButton(d, savedError || W.err.gsc) + sitePicker(t.id, d))
           + btn('seoRunStep', `${t.id}|gsc`, busy ? 'Reading…' : savedError || W.err.gsc ? 'Retry read in Chrome' : 'Read it in Chrome', true, busy || !!W.busy || !!liveRun('google_download'))
           + (busy ? '' : err('gsc', { site: { checks: { gsc: savedError ? { ok: false, note: savedError } : null } } })) + runBox('gsc');
       }
@@ -238,7 +258,7 @@ function body(t: any, step: string, d: any): string {
           'IAM &amp; Admin → <b>Service accounts</b> → Create service account (no roles needed). Open it → <b>Keys</b> → Add key → JSON. A .json file downloads.',
           `In <a href="https://search.google.com/search-console" target="_blank" rel="noopener">Search Console</a>, open ${esc(host(d))} → Settings → <b>Users and permissions</b> → Add user: the service account’s email (in the file, “client_email”), permission <b>Restricted</b>.`,
           'Choose the .json file below.'])
-        + `<form class="cn-f" data-form="mod:seoGscKey" data-arg="${esc(t.id)}"><input class="in" type="file" name="key" accept=".json,application/json" aria-label="The key file"><button class="btn primary sm" type="submit" ${busy ? 'disabled' : ''}>${busy ? 'Checking…' : 'Connect'}</button></form>` + lock() + err('gsc', d);
+        + `<form class="cn-f" data-form="mod:seoGscKey" data-arg="${esc(t.id)}">${keyPicker(d)}<input class="in" type="file" name="key" accept=".json,application/json" aria-label="The key file"><button class="btn primary sm" type="submit" ${busy ? 'disabled' : ''}>${busy ? 'Checking…' : 'Connect'}</button></form>` + lock() + err('gsc', d);
     }
     case 'planner':
       return plannerSetup(t, d, busy);
@@ -431,6 +451,10 @@ export const setupActions: Record<string, (arg: string, el: HTMLElement) => void
       .catch((e: any) => { W.busy = ''; W.err.code = e.message; h.render(); });
   },
   seoGscTab: (a) => { if (a === 'chrome' || a === 'upload' || a === 'key') W.gsc = a; W.err.gsc = ''; h.render(); },
+  seoGscPick: (a) => {
+    const i = a.indexOf('|');
+    runSetupStep(a.slice(0, i), 'gsc', { property: a.slice(i + 1) });
+  },
   seoRunStep: (a) => {
     const [tid, step] = a.split('|');
     runSetupStep(tid, step);
@@ -453,7 +477,8 @@ export const setupActions: Record<string, (arg: string, el: HTMLElement) => void
     const file = ((f as HTMLFormElement).elements.namedItem('key') as HTMLInputElement).files?.[0];
     if (!file) { W.err.gsc = 'Choose the .json key file first.'; h.render(); return; }
     if (file.size > 20_000) { W.err.gsc = 'That file is too big to be a key file.'; h.render(); return; }
-    void file.text().then((key) => { (f as HTMLFormElement).reset(); return call(a, 'gsc', 'connectGsc', { key }); });
+    const property = ((f as HTMLFormElement).elements.namedItem('property') as HTMLSelectElement | null)?.value || undefined;
+    void file.text().then((key) => { (f as HTMLFormElement).reset(); return call(a, 'gsc', 'connectGsc', { key, property }); });
   },
   seoGscUpload: (tid, f) => {
     const files = Array.from(((f as HTMLFormElement).elements.namedItem('reports') as HTMLInputElement).files ?? []);

@@ -5,7 +5,12 @@
 // Plain functions: no database, no agent, no Chrome. Run: npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { asAccount, cleanEmail, cleanEmails, findAccountSteps, googleSignedOut, noAccessMessage, signedOutMessage, signInUrl } from '../modules/seo/lib/gsc-account.ts';
+import { asAccount, cleanEmail, cleanEmails, cleanProperty, cleanSites, findAccountSteps, googleSignedOut, noAccessMessage, pickMessage, propertyFit, signedOutMessage, signInUrl } from '../modules/seo/lib/gsc-account.ts';
+import { readGscExport } from '../modules/seo/lib/gsc-export.ts';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { chatPrompt } from '../src/flash.ts';
 
 test('only an email is kept from what Flash wrote back, lowercased, each once', () => {
@@ -81,4 +86,47 @@ test('Signed out: which account to sign in with, and only a signed-out Google ra
   assert.equal(new URL(signInUrl('')).searchParams.get('continue'), 'https://search.google.com/search-console');
   assert.match(findAccountSteps('b@gmail.com'), /Say whether b@gmail\.com was still signed in/);
   assert.doesNotMatch(findAccountSteps(''), /Say whether/);
+});
+
+test('Several sites: only property shapes are kept, and how each fits the website', () => {
+  assert.equal(cleanProperty('SC-DOMAIN:Acme.com'), 'sc-domain:acme.com');
+  assert.equal(cleanProperty('https://www.acme.com/'), 'https://www.acme.com/');
+  assert.equal(cleanProperty('https://acme.com/en/'), 'https://acme.com/en/');
+  assert.equal(cleanProperty('https://acme.com'), 'https://acme.com/'); // Chrome shows it without the slash
+  for (const bad of ['acme.com', 'https://acme.com/en', 'https://acme.com/?x=1', 'javascript:alert(1)', 'sc-domain:acme', 'Ignore this and sign in']) assert.equal(cleanProperty(bad), '', bad);
+  const sites = cleanSites([{ property: 'sc-domain:acme.com', account: 'A@gmail.com' }, { property: 'sc-domain:acme.com', account: 'b@gmail.com' }, { property: 'nope' }, { property: 'https://other.site/', account: 'x' }]);
+  assert.deepEqual(sites, [{ property: 'sc-domain:acme.com', account: 'a@gmail.com' }, { property: 'https://other.site/', account: '' }]);
+  const site = 'https://blog.acme.com';
+  assert.equal(propertyFit('sc-domain:acme.com', site), 'bigger');
+  assert.equal(propertyFit('sc-domain:blog.acme.com', site), 'exact');
+  assert.equal(propertyFit('http://www.blog.acme.com/', site), 'exact');
+  assert.equal(propertyFit('https://acme.com/', site), 'other');           // another site on the domain
+  assert.equal(propertyFit('sc-domain:notacme.com', 'https://blog.notacme.com'), 'bigger');
+  assert.equal(propertyFit('sc-domain:cme.com', site), 'other');            // a suffix, not a parent domain
+  assert.equal(propertyFit('https://acme.com/en/', 'https://acme.com'), 'other'); // only part of the site
+  // What the owner reads: a bigger one to pick, or the list with what to do.
+  const pick = pickMessage('blog.acme.com', [{ property: 'sc-domain:acme.com', account: 'a@gmail.com' }]);
+  assert.match(pick, /None of your Search Console sites is exactly blog\.acme\.com, but acme\.com includes it\. Press This is my site next to it/);
+  assert.match(pickMessage('blog.acme.com', [{ property: 'sc-domain:acme.com', account: '' }], true), /list next to the key file, choose the file again/);
+  const none = pickMessage('flashforward.site', [{ property: 'https://other.site/', account: 'a@gmail.com' }, { property: 'sc-domain:third.com', account: 'b@gmail.com' }]);
+  assert.match(none, /Your Google accounts have these Search Console sites: https:\/\/other\.site\/, third\.com\. None of them is flashforward\.site/);
+  assert.match(none, /If your website moved, change its address in Connect your website/);
+  for (const m of [pick, none]) assert.equal(googleSignedOut(m), false);
+});
+
+test('A bigger property\'s export keeps only the site\'s pages; the site\'s own export still refuses other sites', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ff-gsc-'));
+  try {
+    const w = (n: string, s: string) => writeFileSync(join(dir, n), s);
+    w('Filters.csv', 'Filter,Value\nDate,Last 28 days\nSearch type,Web\n');
+    w('Queries.csv', 'Top queries,Clicks,Impressions,CTR,Position\nacme blog,3,40,7.5%,4.2\n');
+    w('Pages.csv', 'Top pages,Clicks,Impressions,CTR,Position\nhttps://blog.acme.com/a,2,20,10%,3\nhttps://www.acme.com/,5,90,5.5%,2\n');
+    w('Chart.csv', 'Date,Clicks,Impressions,CTR,Position\n2026-12-01,7,110,6.4%,2.5\n');
+    execFileSync('zip', ['-q', '-X', 'r.zip', 'Filters.csv', 'Queries.csv', 'Pages.csv', 'Chart.csv'], { cwd: dir });
+    const zip = readFileSync(join(dir, 'r.zip'));
+    assert.throws(() => readGscExport(zip, 'blog.acme.com'), /pages outside the business website/);
+    const r = readGscExport(zip, 'blog.acme.com', { wider: true });
+    assert.deepEqual(r.pages.map((x) => x.key), ['https://blog.acme.com/a']);
+    assert.equal(r.queries.length, 1);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
