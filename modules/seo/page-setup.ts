@@ -3,6 +3,7 @@
 // opened (to change a done one, or do a later one first when an earlier one is stuck). Whether a step is done comes from the server (state.mods.seo.setup), never from here.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { FlowCtx, Helpers, Flow } from '../../frontend/lib/modules/index.ts';
+import { ADS_SETUP_PHASES, ADS_STEP_AT, ADS_STEPS } from './lib/ads-setup.ts';
 import { googleSignedOut, noDataNote, noDataYet, propertyFit, propertyName, signInUrl } from './lib/gsc-account.ts';
 
 const W = {
@@ -119,7 +120,7 @@ function downloadCheck(tid: string, d: any) {
 
 function watchPlanner(t: any, check: any) {
   if (W.plannerTimer || check?.profile !== 'dedicated' || !check.tab || check.ok ||
-      !['signed_out', 'choose_account', 'confirm_account', 'needs_browser'].includes(check.phase)) return;
+      !['signed_out', 'choose_account', 'confirm_account', 'needs_browser', ...ADS_SETUP_PHASES].includes(check.phase)) return;
   W.plannerTimer = window.setTimeout(async () => {
     const sameTask = () => S.chatId === t.chat && taskOf(t.id)?.chat === t.chat;
     try {
@@ -148,11 +149,19 @@ function plannerSetup(t: any, d: any, busy: boolean) {
     ? btn('seoPlannerChoose', `${t.id}|current`, `Use ${esc(check.offered?.name || 'this account')}`, true, busy) : '';
   const explanation = busy ? '' : pending ? `<p class="ss-p" role="status">${esc(check.note)}</p>` :
     p(`Flash checks <b>${esc(profile)}</b> for your business’s Keyword Planner account and remembers it after verification.`);
-  return explanation + choices + confirm
+  return explanation + choices + confirm + (busy ? '' : adsChecklist(check))
     + (pending && check.profile === 'dedicated' && check.tab ? btn('seoShowPlanner', t.id, 'Show Google Ads tab', false, busy) : '')
     + btn('seoRunStep', `${t.id}|planner`, busy ? 'Checking…' : pending ? 'Continue' : check?.ok ? 'Check connection' : 'Connect Keyword Planner', !choices && !confirm, busy)
     + (W.err.planner ? err('planner', null) : '') + runBox('planner')
     + (pending && !busy ? `<details><summary>Use an open Planner link</summary><form class="cn-f" data-form="mod:seoPlannerCheck" data-arg="${esc(t.id)}"><input class="in" name="url" type="url" required aria-label="Keyword Planner link" placeholder="Paste the Keyword Planner URL"><button class="btn sm" type="submit">Check link</button></form></details>` : '');
+}
+
+/** No Google Ads account yet, its payment page or a suspended account (1.14.0, lib/ads-setup.ts): the steps the
+ *  owner follows in the Google Ads tab, the one they're at in bold. */
+function adsChecklist(check: any) {
+  if (!ADS_SETUP_PHASES.includes(check?.phase)) return '';
+  const at = ADS_STEP_AT[check.phase] ?? -1;
+  return ol(ADS_STEPS.map((x, i) => i === at ? `<b>${esc(x)}</b>` : esc(x)));
 }
 
 /** The Chrome chain on this card: the same links as Settings → Agent and Chrome (app 1.10.0, src/chrome-doctor.ts). Its

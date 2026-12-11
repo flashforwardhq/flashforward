@@ -72,6 +72,7 @@ import * as dl from './lib/downloads.ts';
 import { combineGscExports, GSC_ZIP_LIMIT, gscExportName, readGscExport } from './lib/gsc-export.ts';
 import { accountChoices, accountFromUrl, checkDedicatedPlanner, plannerUrl, PLANNER_URL, readyPlanner, sameName, showPlannerTab,
   plannerProfile, rememberedPlanner, type PlannerAccount, type PlannerProfile, type PlannerState } from './lib/planner.ts';
+import { ADS_SETUP_PHASES, adsSetupNote, adsSetupPhase, type AdsSetupPhase } from './lib/ads-setup.ts';
 import { publishFixes, verifyLive, undoFix, toPublish, BLOCK_TASK, unblockChat, deployChat } from './lib/publish.ts';
 import { runRankWatch, rankHistory, weekOf } from './lib/ranks.ts';
 import * as idx from './lib/indexing.ts';
@@ -191,7 +192,8 @@ ${saved ? `The remembered account route has ocid=${saved.ocid} and customer ID $
 ${requested ? `The owner chose advertiser customer ID ${requested.id}. Select only that row if it is an exact match.` : 'In the picker, select a row automatically only if it matches the remembered customer ID or, with no remembered account, is the only non-manager row whose name exactly matches the business.'}
 Otherwise leave the picker open and return the account rows. When signed out, leave sign-in open and report signed_out. If you are on an Ads overview and can see a clearly labeled Keyword Planner link for the same account, open it. Only navigate, read, select an authorized account or open Keyword Planner. Never enter credentials or click anything that changes campaigns, billing or account settings.
 Report ready only after seeing Discover new keywords or Get search volume and forecasts. Use the actual account-scoped URL and current tab ID from tabs_context_mcp. Do not close the tab.
-Return one line: PLANNER {"status":"ready|choose_account|signed_out|needs_browser","tab":"<numeric tab id>","url":"<current Planner URL if ready>","name":"<account name as shown>","picked":"<customer ID if you clicked its row>","choices":[{"id":"000-000-0000","name":"<visible account name>","manager":false}]}.
+When Google Ads shows no account to open instead (it offers "New Google Ads account", "Welcome to Google Ads", a first campaign or "Switch to Expert Mode"), report no_ads_account; when it asks for payment or billing details, report billing; when it says the account is suspended, report suspended. Don't click anything on those pages: the owner does them. Put up to 300 characters of the page's visible heading and message in "page".
+Return one line: PLANNER {"status":"ready|choose_account|signed_out|needs_browser|no_ads_account|billing|suspended","page":"<visible heading and message, when not ready>","tab":"<numeric tab id>","url":"<current Planner URL if ready>","name":"<account name as shown>","picked":"<customer ID if you clicked its row>","choices":[{"id":"000-000-0000","name":"<visible account name>","manager":false}]}.
 ${DATA}`,
   }, (key, value) => { if (key === 'PLANNER') result = value; }, { items: [] });
   if (!result && !r.ok) throw new Error(await chromeDown(r));
@@ -212,6 +214,9 @@ ${DATA}`,
   }
   if (result?.status === 'choose_account') return { ok: false, phase: 'choose_account', tab, choices: accountChoices(result.choices), note: 'Which Google Ads account should Flash remember for this business?' };
   if (result?.status === 'signed_out') return { ok: false, phase: 'signed_out', tab, note: 'Sign in to Google in the Chrome tab I left open, then select Continue.' };
+  // No Ads account, its payment page or a suspended account (1.14.0): the agent's status, else the page's own words.
+  const setup: AdsSetupPhase | undefined = ADS_SETUP_PHASES.includes(result?.status) ? result.status : adsSetupPhase(String(result?.page ?? '').slice(0, 300));
+  if (setup) return { ok: false, phase: setup, tab, note: adsSetupNote(setup) };
   return { ok: false, phase: 'needs_browser', tab, note: 'Open Tools → Planning → Keyword Planner in the business’s Ads account, then select Continue.' };
 }
 
@@ -427,7 +432,7 @@ const everDone = async (bid: number, step: string) =>
 export const seo: Tool = {
   id: 'seo', name: 'SEO & AEO',
   // This module's version: bump it with every change here (AGENTS.md → Versions). Changes: CHANGELOG.md in this folder.
-  version: '1.13.0', requires: '1.11.0',
+  version: '1.14.0', requires: '1.11.0',
   steps: {
     google_download: {
       label: 'Checking Chrome downloads', manual: true, thinks: true, timeoutMs: 3 * 60_000,

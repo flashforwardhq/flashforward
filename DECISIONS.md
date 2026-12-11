@@ -50,6 +50,8 @@ How to add one: date, the decision in plain words, **Why**, and where it's built
   *Built: wrong account SEO 1.10.0, signed out 1.11.0, several sites 1.12.0, no data yet 1.13.0.*
 - **Keyword Planner: a step-by-step checklist** (and a video if the owner gives one) to make a Google Ads account.
   Google asks for a card even though nothing is charged; that step is the owner's. **Flash never types card details.**
+  *Built: SEO 1.14.0 (Flash recognises no Ads account, the payment page and a suspended account; the card shows
+  the checklist). No video yet: one can go on the card when the owner records it.*
 - **Real end-to-end Chrome checks are done together at the end**, not after every phase.
 - **Robot checks: free sources only for now; Flash asks the owner to solve it.** When Google or ChatGPT asks "are you
   a robot?", Flash opens debug Chrome in front and asks for help; a job that gets stuck later raises a task.

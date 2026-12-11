@@ -4,6 +4,21 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a check, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.14.0 (2026-12-11)
+
+Needs app 1.11.0. **Keyword Planner without a Google Ads account** (onboarding phase 6).
+- Keyword Planner lives inside Google Ads. An owner with no Ads account landed on Google's sign-up, and Flash said
+  "Open Tools → Planning → Keyword Planner", which they don't have. Now Flash recognises three pages, in FlashForward's
+  Chrome and in Claude in Chrome (`lib/ads-setup.ts`):
+  - **no Ads account yet** (Welcome to Google Ads, New Google Ads account, a first campaign, Switch to Expert Mode);
+  - **payment details** asked: that step is the owner's, nothing is charged while no ad runs, and
+    **Flash never types card details**;
+  - **a suspended account**: why Planner won't open, appeal or make a new one.
+- The Keyword Planner card shows **a 5-step checklist** to make the account (sign in yourself, New Google Ads account,
+  Expert Mode and "Create an account without a campaign", country, time zone and currency, payment yourself, then
+  Continue), with the step the owner is at in bold. In FlashForward's Chrome the card follows the page as it changes.
+- An account's overview still goes on to Keyword Planner first (a "add a payment method" banner there isn't a stop).
+
 ## 1.13.0 (2026-12-11)
 
 Needs app 1.11.0. **A new site with no data yet** (onboarding phase 5, the last Search Console case).
