@@ -16,6 +16,7 @@ import { register, type Helpers, type ViewCtx } from '../../frontend/lib/modules
 import { logo } from '../../frontend/lib/logos.ts';
 import { setupFlows, setupCards, setupActions } from './page-setup.ts';
 import { noDataNote, noDataYet } from './lib/gsc-account.ts';
+import { RANGES_NOTE } from './lib/ads-setup.ts';
 import { taskFlows } from './page-tasks.ts';
 import { backlinksTab, backlinkSettingsCard, backlinkPreviews, backlinkFlows, backlinkActions } from './page-backlinks.ts';
 import './page.css';
@@ -962,7 +963,9 @@ function volumesBar(K: any): string {
   const unchecked = K.targets.filter((k: any) => k.volume == null && !k.vol_range).length;
   if (!K.targets.length) return '';
   const paid = src.dataforseo || src.treg;
-  return `<div class="kw-bar muted sm-t">${unchecked ? `${unchecked} of ${K.targets.length} without monthly searches.` : 'Every target has monthly searches.'}
+  // Ranges from Keyword Planner (1.14.0): said once, so they don't look like something's wrong.
+  const ranges = K.targets.some((k: any) => k.vol_range) ? `<span data-hint="${esc(RANGES_NOTE)}">Ranges like 1K – 10K are normal while no ads run.</span>` : '';
+  return `<div class="kw-bar muted sm-t">${unchecked ? `${unchecked} of ${K.targets.length} without monthly searches.` : 'Every target has monthly searches.'} ${ranges}
     ${paid ? `<button class="btn sm" data-act="seoVolumes" data-arg="key" ${busy ? 'disabled' : ''}>Get them by key (~$0.09)</button>` : ''}
     ${ck.planner?.ok ? `<button class="btn sm" data-act="seoVolumes" data-arg="planner" ${busy ? 'disabled' : ''}>Read them in Keyword Planner (free)</button>` : paid ? '' : '<a href="#/tool/seo/setup">Connect a source on Setup</a>'}</div>
     ${live(K.volumes) ? h.runCard({ run: K.volumes.id, kind: 'seo', title: 'Getting search volumes' }) : ''}${live(K.planner) ? h.runCard({ run: K.planner.id, kind: 'seo', title: 'Reading Keyword Planner' }) : ''}`;

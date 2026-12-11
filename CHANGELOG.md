@@ -4,6 +4,27 @@ The app's own changes: the loop, approvals, connectors, the database and the das
 own changelog in its folder (`modules/<id>/CHANGELOG.md`). How versions work: [AGENTS.md → Versions](AGENTS.md#versions)
 and [RELEASING.md](RELEASING.md).
 
+## 1.14.0 (2026-12-11)
+
+**The extra failure points of the onboarding rebuild**, each detected and said with what to do.
+- **Claude in Chrome in another profile, or switched off.** The Chrome chain reads Chrome's own files: a profile
+  where it's installed but switched off ("installed in “Shop”, but switched off"), and Chrome open in a profile
+  without it ("Chrome is open in “Personal”, but Claude in Chrome is in “Work”"). **Open Chrome now opens the right
+  profile** (before, Chrome's last-used one, which may not have it), or its extensions page when it's off. A failed
+  Chrome run and `ff doctor` name the profile too. (`extensionOn`, `claudeExtensionOff`, `openProfiles` in
+  `src/chrome-doctor.ts`; `claudeExtension` now lists only profiles where it's switched on.)
+- **Chrome's "Save as" window and its own download folder.** When the owner's Chrome asks where to save each file,
+  every export waited for a window nobody answered; Flash now says so before spending a run, and how to switch it
+  off. When Chrome saves somewhere other than ~/Downloads, Flash reads that folder. `ff doctor` shows both
+  (`downloadPrefs`, `claudeProfiles`, `saveAsMessage`).
+- **Google refusing to sign in to FlashForward's Chrome** ("This browser or app may not be secure"). Recognised
+  (`signInBlocked`), and `agentChrome.plainSignIn()` reopens FlashForward's Chrome as a normal window on Google's
+  sign-in, so the owner signs in there; quitting it, Flash's next run reopens it as before, signed in. A start while
+  that window is still open says so at once ("quit that window") instead of failing after 20 seconds.
+- **A website Flash can't read** in the profile interview: why, instead of "Flash found nothing": no such address,
+  down, blocked (403 from a protection like Cloudflare), not found, a broken certificate, or drawn by scripts
+  (`whyUnreadable` in `src/pages.ts`). The interview still offers another address or no website.
+
 ## 1.13.0 (2026-12-11)
 
 **Start-up problems say why and what to do** (onboarding phase 7, `src/startup.ts`, `scripts/preflight.mjs`).

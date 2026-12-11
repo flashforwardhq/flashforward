@@ -4,7 +4,7 @@ import { think } from './brain.ts';
 import { agentChrome } from './chrome.ts';
 import { config } from './config.ts';
 import { q } from './db.ts';
-import { chainState, chromeChain, chromeMessage, explainChrome, type ChromeOutcome } from './chrome-doctor.ts';
+import { chainState, chromeChain, chromeMessage, claudeExtension, claudeExtensionOff, CLAUDE_EXTENSION_ID, explainChrome, type ChromeOutcome } from './chrome-doctor.ts';
 import { chromePath } from './chrome.ts';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -42,6 +42,16 @@ export async function chromeAction(action: string) {
     : action === 'open_in_chrome' ? `http://localhost:${config.port}/`
     : action === 'open_chrome' ? '' : null;
   if (url === null) throw new Error('Unknown action.');
+  // Open Chrome in the profile with Claude in Chrome (1.14.0): Chrome alone opens the last one used, which may not
+  // have it. Switched off there: its extensions page, to switch it on. The profile comes from this Mac, never the page.
+  if (action === 'open_chrome') {
+    const on = claudeExtension(), off = claudeExtensionOff();
+    const dir = on[0] ?? off[0];
+    if (dir) {
+      await promisify(execFile)('open', ['-na', 'Google Chrome', '--args', `--profile-directory=${dir}`, ...(on.length ? [] : [`chrome://extensions/?id=${CLAUDE_EXTENSION_ID}`])], { timeout: 10_000 });
+      return { ok: true };
+    }
+  }
   await promisify(execFile)('open', ['-a', 'Google Chrome', ...(url ? [url] : [])], { timeout: 10_000 });
   return { ok: true };
 }

@@ -40,7 +40,7 @@ import { AGENTS, defaultAgent, savedAgent } from '../../src/agents.ts';
 import { agentChrome } from '../../src/chrome.ts';
 import { checkChromeNow, chromeFailed, withDownloadChallenge } from '../../src/agent-setup.ts';
 import { chooseFolder } from '../../src/choose-folder.ts';
-import { chainState, chromeChain } from '../../src/chrome-doctor.ts';
+import { chainState, chromeChain, saveAsMessage } from '../../src/chrome-doctor.ts';
 import type { ThinkOptions, ThinkResult } from '../../src/brain.ts';
 import { startNow } from '../../src/heartbeat.ts';
 import * as store from '../../src/store.ts';
@@ -72,7 +72,7 @@ import * as dl from './lib/downloads.ts';
 import { combineGscExports, GSC_ZIP_LIMIT, gscExportName, readGscExport } from './lib/gsc-export.ts';
 import { accountChoices, accountFromUrl, checkDedicatedPlanner, plannerUrl, PLANNER_URL, readyPlanner, sameName, showPlannerTab,
   plannerProfile, rememberedPlanner, type PlannerAccount, type PlannerProfile, type PlannerState } from './lib/planner.ts';
-import { ADS_SETUP_PHASES, adsSetupNote, adsSetupPhase, type AdsSetupPhase } from './lib/ads-setup.ts';
+import { ADS_SETUP_PHASES, adsSetupNote, adsSetupPhase, plannerFileProblem, type AdsSetupPhase } from './lib/ads-setup.ts';
 import { publishFixes, verifyLive, undoFix, toPublish, BLOCK_TASK, unblockChat, deployChat } from './lib/publish.ts';
 import { runRankWatch, rankHistory, weekOf } from './lib/ranks.ts';
 import * as idx from './lib/indexing.ts';
@@ -143,6 +143,10 @@ async function checkGoogleDownloads(ctx: StepContext, force = false) {
   const check = (await S.getSite(bid)).checks.google_download;
   if (!force && check?.ok && check.revision === revision) return;
   try {
+    // The owner's Chrome asks where to save each file (1.14.0): every export would wait for a window nobody answers.
+    // Said before an agent run is spent on it.
+    const asking = agent === 'claude' ? dl.askingProfiles() : [];
+    if (asking.length) throw new Error(saveAsMessage(asking));
     ctx.progress({ items: [{ k: 'note', text: 'Checking the connected Chrome with a small local download.' }] });
     await withDownloadChallenge(async (probe) => {
       const since = Date.now();
@@ -156,7 +160,7 @@ async function checkGoogleDownloads(ctx: StepContext, force = false) {
       if (!result.ok) throw new Error(`${AGENTS[agent].name} couldn’t run the Chrome check. Open Settings → Agent and Chrome to check its sign-in or connection. ${result.error}`.trim());
       const file = await dl.newDownload(since, new RegExp('^' + probe.filename.replace('.', '\\.') + '$'), new Set(), 8_000, result.downloadDir);
       if (!file || dl.readText(file).trim() !== probe.id) {
-        throw new Error('FlashForward couldn’t read the test download. Check for a Save dialog in the connected Chrome or choose Upload ZIP to import the report.');
+        throw new Error(`FlashForward couldn’t read the test download. ${dl.noDownloadHelp(result.downloadDir)} Or choose Upload ZIP to import the report.`);
       }
       dl.cleanExports([file], result.downloadDir);
     });
@@ -282,9 +286,10 @@ Write one line: KP {"downloaded": true or false, "note": "<anything wrong, under
 Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write nothing else.`,
   }, (k, o) => { if (k === 'KP') out.kp = o; }, out);
   const file = r.ok ? await dl.newDownload(since, /\.csv$/i, new Set(), 20_000, r.downloadDir) : null;
-  if (!file) throw new Error(r.ok ? `Flash couldn't find the Keyword Planner export${out.kp?.note ? ` (${out.kp.note})` : ''}. ${r.downloadDir ? 'Try again in FlashForward Chrome.' : 'Check your Chrome Downloads settings and allow FlashForward to read the download folder.'}` : await chromeDown(r));
+  if (!file) throw new Error(r.ok ? `Flash couldn't find the Keyword Planner export${out.kp?.note ? ` (${out.kp.note})` : ''}. ${dl.noDownloadHelp(r.downloadDir)}` : await chromeDown(r));
   const text = dl.readText(file);
-  const tbl = dl.table(dl.parseCsv(text, text.includes('\t') ? '\t' : ','), [/^Keyword$/i, /^Avg\. monthly searches$/i]);
+  const csv = dl.parseCsv(text, text.includes('\t') ? '\t' : ',');
+  const tbl = dl.table(csv, [/^Keyword$/i, /^Avg\. monthly searches$/i]);
   for (const x of tbl) {
     if (!x.Keyword) continue;
     const range = x['Avg. monthly searches'] ?? '';
@@ -293,7 +298,7 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
   }
   if (!opts.out) out.rows = rows;
   ctx.progress(out);
-  if (!rows.length) throw new Error('Flash downloaded the Keyword Planner file but found no keywords in it.');
+  if (!rows.length) throw new Error(plannerFileProblem(csv)); // another language, or empty (1.14.0)
   if (ideas) rows.sort((a, b) => (b.volume ?? -1) - (a.volume ?? -1));
   // From the Keywords tab: keep the numbers on the keywords (only ones we have; Planner may spell them its own way).
   if (opts.save) {
@@ -432,7 +437,7 @@ const everDone = async (bid: number, step: string) =>
 export const seo: Tool = {
   id: 'seo', name: 'SEO & AEO',
   // This module's version: bump it with every change here (AGENTS.md → Versions). Changes: CHANGELOG.md in this folder.
-  version: '1.14.0', requires: '1.11.0',
+  version: '1.15.0', requires: '1.14.0',
   steps: {
     google_download: {
       label: 'Checking Chrome downloads', manual: true, thinks: true, timeoutMs: 3 * 60_000,
@@ -645,7 +650,7 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
           rep = await idx.readExport(z).catch(() => null);
           if (rep) { repZip = z; break; }
         }
-        if (!rep) throw new Error(`Flash couldn't read an indexing export${g.note ? ` (${g.note})` : ''}. ${r.downloadDir ? 'Try again in FlashForward Chrome.' : 'Check your Chrome Downloads settings and allow FlashForward to read the download folder.'}`);
+        if (!rep) throw new Error(`Flash couldn't read an indexing export${g.note ? ` (${g.note})` : ''}. ${dl.noDownloadHelp(r.downloadDir)}`);
         ctx.signal.throwIfAborted();
         const [pages, priority] = await Promise.all([S.listPages(bid, 300), idx.pagesToInspect(bid, s.url, 12)]);
         const home = pages.find((p) => p.path === '/')?.url;
@@ -756,7 +761,7 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
         ctx.signal.throwIfAborted();
         const zips = dl.downloadsSince(since, reportName, r.downloadDir);
         const empty = g.no_data === true;
-        if (!zips.length && !empty) throw new Error('Google access worked, but FlashForward couldn’t find the export. Try again or choose Upload ZIP on this card.');
+        if (!zips.length && !empty) throw new Error(`Google access worked, but FlashForward couldn’t find the export. ${dl.noDownloadHelp(r.downloadDir)} Or choose Upload ZIP on this card.`);
         const parsed = await Promise.allSettled(zips.map(async (file) => {
           if ((await stat(file)).size > GSC_ZIP_LIMIT) throw new Error('A Search Console report exceeds the ZIP size limit.');
           return { report: readGscExport(await readFile(file), host, { wider }), file };
@@ -1205,6 +1210,16 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
       const tab = await agentChrome.openTab(url, { front: true }); // Google's account chooser: the owner signs in there now
       tab.client.close();
       return { ok: true, chromeProfile: agentChrome.profileLabel() };
+    },
+    // Google refused to sign in to FlashForward's Chrome (1.14.0): reopen it as a normal window on Google's sign-in.
+    // Not while a job runs (closing Chrome would cut it off); not for Claude Code (the owner's own Chrome).
+    async googleSignInPlain(bid, body) {
+      if (((await savedAgent())?.id ?? defaultAgent()) === 'claude') throw new Error('Sign in to Google in your own Chrome, in the profile with Claude in Chrome.');
+      const [busy] = await q(`SELECT 1 FROM runs WHERE status = 'running' LIMIT 1`);
+      if (busy) throw new Error('Flash is in the middle of a job. Press this again when it’s done (Settings → The loop shows what’s running).');
+      const url = body.service === 'planner' ? PLANNER_URL : acct.signInUrl((await S.getSite(bid)).gsc_account);
+      await agentChrome.plainSignIn(url);
+      return { ok: true };
     },
     async showPlannerTab(bid) {
       const check = (await S.getSite(bid)).checks.planner;

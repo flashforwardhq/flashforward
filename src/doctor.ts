@@ -19,7 +19,7 @@ import { config } from './config.ts';
 import { APP_VERSION, MODULES } from './version.ts';
 import { AGENTS, savedAgent, versionOf, defaultAgent } from './agents.ts';
 import { chromePath, agentChrome, chromeProfile } from './chrome.ts';
-import { claudeExtension, claudeLinked } from './chrome-doctor.ts';
+import { chromeRunning, claudeExtension, claudeExtensionOff, claudeLinked, claudeProfiles, downloadPrefs, openProfiles, profileNames, saveAsMessage } from './chrome-doctor.ts';
 
 // ---------------------------------------------------------------- the server's last warnings
 const TAIL: string[] = [];
@@ -112,8 +112,13 @@ export async function runDoctor(bid?: number | null): Promise<Check[]> {
   add(chrome ? { id: 'chrome', label: 'Google Chrome', status: 'ok', note: 'installed' }
     : { id: 'chrome', label: 'Google Chrome', status: 'fail', note: 'not on this Mac. FlashForward works in Chrome (not Edge or Safari).', fix: 'Download it from google.com/chrome and open it once.' });
   if (id === 'claude') {
-    const profiles = claudeExtension();
-    add(profiles.length ? { id: 'extension', label: 'Claude in Chrome', status: 'ok', note: `installed (${profiles.join(', ')})` }
+    // By the names the owner gave the profiles; switched off, or Chrome open in another profile (1.14.0).
+    const names = profileNames(), named = (ds: string[]) => ds.map((d) => `“${names[d] ?? d}”`).join(', ');
+    const profiles = claudeExtension(), off = claudeExtensionOff(), open = openProfiles();
+    const elsewhere = profiles.length && open.length && !profiles.some((d) => open.includes(d)) && (await chromeRunning());
+    add(profiles.length && !elsewhere ? { id: 'extension', label: 'Claude in Chrome', status: 'ok', note: `installed in ${named(profiles)}` }
+      : profiles.length ? { id: 'extension', label: 'Claude in Chrome', status: 'warn', note: `installed in ${named(profiles)}, but Chrome is open in ${named(open)}`, fix: `Open Chrome in ${named(profiles)} (Chrome’s profile menu at the top right): Claude in Chrome only answers from there.` }
+      : off.length ? { id: 'extension', label: 'Claude in Chrome', status: 'fail', note: `switched off in ${named(off)}`, fix: 'In that Chrome profile, open Manage extensions (the puzzle-piece icon) and switch Claude on.' }
       : { id: 'extension', label: 'Claude in Chrome', status: chrome ? 'fail' : 'info', note: 'not installed in Chrome', fix: 'Install it from claude.com/chrome and sign in with the same Claude account as Claude Code.' });
     add(claudeLinked() ? { id: 'linked', label: 'Claude Code linked to Chrome', status: 'ok', note: 'yes' }
       : { id: 'linked', label: 'Claude Code linked to Chrome', status: chrome ? 'fail' : 'info', note: 'not yet', fix: 'Open Terminal, run claude --chrome once and follow what it asks.' });
@@ -134,8 +139,12 @@ export async function runDoctor(bid?: number | null): Promise<Check[]> {
     : { id: 'browser', label: 'Chrome check', status: 'warn', note: agent.browser === 'skipped' ? 'put off (Set up later)' : 'not done yet', fix: 'Press Check Chrome in Settings → Agent and Chrome.' });
 
   // Search Console and Keyword Planner exports land in Downloads; macOS can refuse FlashForward access to it.
-  const downloads = join(homedir(), 'Downloads');
-  try { await access(downloads, constants.R_OK); await readdir(downloads); add({ id: 'downloads', label: 'Downloads folder', status: 'ok', note: 'FlashForward can read it' }); }
+  // The owner's own Chrome (Claude in Chrome): the folder it saves to, and whether it asks where to save (1.14.0).
+  const mine = id === 'claude' ? claudeProfiles() : [];
+  const asking = mine.filter((d) => downloadPrefs(d).ask);
+  if (asking.length) add({ id: 'save_as', label: 'Chrome downloads', status: 'fail', note: 'Chrome asks where to save each file', fix: saveAsMessage(asking) });
+  const downloads = mine.map((d) => downloadPrefs(d).folder).find(Boolean) || join(homedir(), 'Downloads');
+  try { await access(downloads, constants.R_OK); await readdir(downloads); add({ id: 'downloads', label: 'Downloads folder', status: 'ok', note: `FlashForward can read it (${downloads.replace(homedir(), '~')})` }); }
   catch (e: any) {
     add({ id: 'downloads', label: 'Downloads folder', status: 'warn', note: e?.code === 'EPERM' || e?.code === 'EACCES' ? 'macOS doesn’t let FlashForward read it' : 'not found',
       fix: 'Open System Settings → Privacy & Security → Files and Folders, and allow Terminal (or the app you start FlashForward from) to use Downloads.' });

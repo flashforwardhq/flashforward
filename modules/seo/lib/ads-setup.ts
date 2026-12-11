@@ -38,3 +38,15 @@ export function adsSetupNote(phase: AdsSetupPhase) {
   if (phase === 'billing') return 'Google Ads is asking for payment details. That step is yours: enter them in the Google Ads tab (nothing is charged while no ad is running), then press Continue. Flash never types card details.';
   return 'There’s no Google Ads account in this Chrome yet, and Keyword Planner lives inside Google Ads. Make one with the steps below (about 5 minutes, free), then press Continue.';
 }
+
+/** Keyword Planner's ranges (1.14.0): an Ads account that runs no ads sees "1K – 10K", not exact numbers. Normal. */
+export const RANGES_NOTE = 'Ranges like 1K – 10K are normal: Google shows exact numbers only to Ads accounts that run ads. Flash ranks searches by the middle of the range, which is enough to choose. Nothing to fix.';
+
+/** Why a downloaded Keyword Planner file gave no keywords: Google Ads in another language renames the columns. */
+export function plannerFileProblem(rows: string[][]): string {
+  const filled = rows.filter((r) => r.some((c) => c.trim())).length;
+  if (filled <= 1) return 'Flash downloaded the Keyword Planner file but it was empty: Google had no searches for those words. Try broader words.';
+  const english = rows.some((r) => r.some((c) => /^Keyword$/i.test(c.trim())));
+  return english ? 'Flash downloaded the Keyword Planner file but found no keywords in it.'
+    : 'Flash downloaded the Keyword Planner file, but its columns aren’t in English, so Flash can’t read them: Google Ads is set to another language. In Google Ads, open the gear icon → Preferences, set Display language to English, then try again.';
+}

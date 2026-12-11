@@ -1,6 +1,6 @@
 // Local Chrome profiles controlled through the DevTools protocol.
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { config, ROOT } from './config.ts';
@@ -73,6 +73,10 @@ export async function cdp(wsUrl: string, onEvent?: (event: { method: string; par
 
 export type PageRead = { url: string; title: string; text: string; ms: number };
 export type ChromeTab = { id: string; type: string; title: string; url: string; webSocketDebuggerUrl?: string };
+
+/** FlashForward's Chrome open as a normal window (1.14.0, after the owner signed in to Google there). */
+export const PLAIN_OPEN = 'FlashForward’s Chrome is open as a normal window (after signing in to Google there), so Flash ' +
+  'can’t connect to it. Bring that window to the front, choose Chrome → Quit Google Chrome, then try again.';
 
 export function chromeProfile(port: number, directory: string, downloadDir?: string, profileName?: string) {
   const profile = join(ROOT, 'data', directory);
@@ -195,6 +199,13 @@ export function chromeProfile(port: number, directory: string, downloadDir?: str
     // Something else holds the port: starting ours would fail to open it. Say what, and how to free it.
     const other = await stranger();
     if (other) throw new Error(other);
+    // The profile is open as a normal Chrome (the owner signed in to Google there, 1.14.0): Chrome would hand our
+    // start to it and never open the port. Say so at once instead of after 20 seconds.
+    if (openPlain()) {
+      // Ours may only be slow to answer: give it a few seconds before saying it's a normal window.
+      for (let i = 0; i < 10; i++) { await sleep(500); const late = await alive(); if (late) return late; if (!openPlain()) break; }
+      if (openPlain()) throw new Error(PLAIN_OPEN);
+    }
     const bin = chromePath();
     if (!bin) throw new Error('Google Chrome isn’t installed. Install it from google.com/chrome, then try again.');
     mkdirSync(profile, { recursive: true });
@@ -220,6 +231,40 @@ export function chromeProfile(port: number, directory: string, downloadDir?: str
       if (ok) return ok;
     }
     throw new Error('Chrome started but didn’t open its debugging port. Close the FlashForward Chrome window and try again.');
+  }
+
+  /** Is this profile open in a Chrome without FlashForward's connection? Its lock names a live process. */
+  function openPlain(): boolean {
+    try {
+      const pid = Number(readlinkSync(join(profile, 'SingletonLock')).split('-').pop());
+      if (!Number.isInteger(pid) || pid <= 0) return false;
+      process.kill(pid, 0);
+      return true;
+    } catch (e: any) { return e?.code === 'EPERM'; }
+  }
+
+  /**
+   * Google won't sign in to a Chrome a program controls ("This browser or app may not be secure", 1.14.0). The owner
+   * signs in to the same profile opened as a normal Chrome: FlashForward's Chrome closes, reopens without its
+   * connection on Google's sign-in page, in front. Once the owner quits that window, Flash's next run reopens it as
+   * before, signed in. Only Google's own sign-in addresses.
+   */
+  async function plainSignIn(url: string) {
+    if (!/^https:\/\/(accounts\.google\.com|ads\.google\.com|search\.google\.com)\//.test(url)) throw new Error('Only Google’s sign-in opens this way.');
+    const bin = chromePath();
+    if (!bin) throw new Error('Google Chrome isn’t installed. Install it from google.com/chrome, then try again.');
+    const v = await fetch(`${BASE}/json/version`, { signal: AbortSignal.timeout(1500) }).then((r) => r.ok ? r.json() : null).catch(() => null) as any;
+    if (v?.webSocketDebuggerUrl && !(await stranger(v))) {
+      const c = await cdp(v.webSocketDebuggerUrl);
+      try { await c.send('Browser.close'); } catch { /* it closes as it answers */ } finally { c.close(); }
+      for (let i = 0; i < 20 && (await alive() || openPlain()); i++) await sleep(500);
+    }
+    if (!openPlain()) {
+      const app = process.platform === 'darwin' ? bin.match(/^(.*?\.app)\/Contents\/MacOS\//)?.[1] : undefined;
+      const args = [`--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', url];
+      const child = app ? spawn('open', ['-n', '-a', app, '--args', ...args], { detached: true, stdio: 'ignore' }) : spawn(bin, args, { detached: true, stdio: 'ignore' });
+      child.unref();
+    }
   }
 
   function launch() {
@@ -329,7 +374,7 @@ export function chromeProfile(port: number, directory: string, downloadDir?: str
     }
   }
 
-  return { base: BASE, alive, stranger, launch, openTab, closeTab, closeOpenedBy, readPage, profileLabel, show, listTabs };
+  return { base: BASE, alive, stranger, launch, openTab, closeTab, closeOpenedBy, readPage, profileLabel, show, listTabs, plainSignIn, openPlain };
 }
 
 export const agentDownloads = join(ROOT, 'data', 'agent-downloads');

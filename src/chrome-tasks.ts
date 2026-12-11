@@ -17,7 +17,7 @@ export const connectId = (bid: number) => `t-chrome-connect-${bid}`;
 export const brokenId = (bid: number) => `t-chrome-broken-${bid}`;
 
 /** Chrome's own reasons. The agent's (usage limit, signed out) have the sign-in task; unknown ones aren't sure enough. */
-const CHROME_CODES: ChromeWhy['code'][] = ['no_chrome', 'no_extension', 'not_linked', 'not_connected', 'extension_signed_out', 'site_permission'];
+const CHROME_CODES: ChromeWhy['code'][] = ['no_chrome', 'no_extension', 'extension_off', 'not_linked', 'not_connected', 'extension_signed_out', 'site_permission'];
 
 const clock = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 const UNBLOCKS = 'Everything Flash does in Chrome: Search Console, Keyword Planner, reading pages that need you signed in';

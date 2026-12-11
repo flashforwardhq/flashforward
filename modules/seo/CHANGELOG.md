@@ -4,6 +4,18 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a check, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.15.0 (2026-12-11)
+
+Needs app 1.14.0. The extra failure points (onboarding, after the 7 phases).
+- **Downloads**: an export that didn't arrive says why: Chrome asks where to save each file (said before the test
+  download spends a run), or saves outside the folder Flash reads; Flash now reads Chrome's own download folder.
+  Search Console, Keyword Planner and the indexing report all use it (`noDownloadHelp` in `lib/downloads.ts`).
+- **Google refusing to sign in to FlashForward's Chrome**: Keyword Planner's reader recognises it (`sign_in_blocked`)
+  and the card offers **Sign in without Flash's connection**; Search Console's sign-in has it folded under "Google
+  says the browser may not be secure?" (route `googleSignInPlain`, refused while a job runs).
+- **Keyword Planner**: the Keywords tab says ranges like 1K – 10K are normal while no ads run; a Planner file in
+  another language says to set Google Ads to English instead of "found no keywords".
+
 ## 1.14.0 (2026-12-11)
 
 Needs app 1.11.0. **Keyword Planner without a Google Ads account** (onboarding phase 6).

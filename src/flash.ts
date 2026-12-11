@@ -9,7 +9,7 @@
 import { savedAgent } from './agents.ts';
 import { basename } from 'node:path';
 import { think, type BrainEvent } from './brain.ts';
-import { readPage, pickPages, pageFile, type Page } from './pages.ts';
+import { readPage, pickPages, pageFile, whyUnreadable, type Page } from './pages.ts';
 import type { Ask, Step, StepKind } from '../frontend/lib/ready-kinds.ts';
 
 const MAX_PAGES = 5; // extra pages after the home page
@@ -134,9 +134,15 @@ export async function readSite(url: string, send: Send, signal: AbortSignal) {
   let home: Page | null = null;
   send({ t: 'note', text: 'Reading the home page and the pages it links to.' });
   row('page-0', new URL(url).host, url, 'run');
-  try { home = await readPage(url, signal); row('page-0', new URL(url).host, url, home.text.length > 200 ? 'ok' : 'err'); } catch { row('page-0', new URL(url).host, url, 'err'); }
+  const host = new URL(url).host;
+  let why = '';
+  try { home = await readPage(url, signal); row('page-0', host, url, home.text.length > 200 ? 'ok' : 'err'); } catch (e) { row('page-0', host, url, 'err'); why = whyUnreadable(host, e); }
   if (signal.aborted) return;
   if (!home || home.text.length < 200) { // nothing readable by code: likely a page drawn by scripts, or a block
+    // Why, kept (1.14.0): said if the agent can't read it either.
+    why ||= whyUnreadable(host, null, home?.text.length ?? 0);
+    send({ t: 'why', msg: why });
+    send({ t: 'note', text: `${why} Asking your agent to read it another way.` });
     const r = await think({ prompt: readPrompt(url), tools: 'WebFetch', signal, onEvent: relay(send) });
     if (r.error && !signal.aborted) send({ t: 'error', msg: r.error });
     return;

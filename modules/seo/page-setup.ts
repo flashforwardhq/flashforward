@@ -70,7 +70,15 @@ function signInButton(d: any, error: unknown) {
   if (!googleSignedOut(error)) return '';
   if (d?.computer?.agent === 'claude' || !d?.computer?.agent)
     return `<a class="btn sm" href="${esc(signInUrl(d?.site?.gsc_account))}" target="_blank" rel="noopener noreferrer">Sign in to Google</a> `;
-  return btn('seoGoogleSignIn', 'gsc', 'Sign in to Google', false) + ' ';
+  return btn('seoGoogleSignIn', 'gsc', 'Sign in to Google', false) + ' ' + plainSignIn('gsc');
+}
+
+/** Google refusing to sign in to FlashForward's Chrome ("This browser or app may not be secure", 1.14.0): reopen it
+ *  as a normal Chrome window on Google's sign-in. Folded away unless Google said so (`open`). */
+function plainSignIn(service: 'gsc' | 'planner', open = false) {
+  const go = btn('seoGooglePlain', service, 'Sign in without Flash’s connection', open);
+  if (open) return go;
+  return `<details class="ss-more"><summary>Google says the browser may not be secure?</summary>${p('Google won’t sign in to a Chrome a program controls. This reopens FlashForward’s Chrome as a normal window on Google’s sign-in: sign in, quit that window (Chrome → Quit Google Chrome, with it in front), then press Retry. The sign-in stays.')}${go}</details>`;
 }
 
 /** Several sites (1.12.0): the sites Flash saw in the accounts when none is exactly this website. One that includes it
@@ -107,7 +115,7 @@ function googleSignIn(d: any, service: 'gsc' | 'planner') {
   }
   const profileName = esc(d?.computer?.chromeProfile?.name ?? 'FlashForward');
   return p(`Chrome profile <b>${profileName}</b>. Flash reopens this profile each time. ${account}`)
-    + btn('seoGoogleSignIn', service, `Open ${label} to sign in`, false);
+    + btn('seoGoogleSignIn', service, `Open ${label} to sign in`, false) + ' ' + plainSignIn(service);
 }
 
 function downloadCheck(tid: string, d: any) {
@@ -120,7 +128,7 @@ function downloadCheck(tid: string, d: any) {
 
 function watchPlanner(t: any, check: any) {
   if (W.plannerTimer || check?.profile !== 'dedicated' || !check.tab || check.ok ||
-      !['signed_out', 'choose_account', 'confirm_account', 'needs_browser', ...ADS_SETUP_PHASES].includes(check.phase)) return;
+      !['signed_out', 'sign_in_blocked', 'choose_account', 'confirm_account', 'needs_browser', ...ADS_SETUP_PHASES].includes(check.phase)) return;
   W.plannerTimer = window.setTimeout(async () => {
     const sameTask = () => S.chatId === t.chat && taskOf(t.id)?.chat === t.chat;
     try {
@@ -150,6 +158,7 @@ function plannerSetup(t: any, d: any, busy: boolean) {
   const explanation = busy ? '' : pending ? `<p class="ss-p" role="status">${esc(check.note)}</p>` :
     p(`Flash checks <b>${esc(profile)}</b> for your business’s Keyword Planner account and remembers it after verification.`);
   return explanation + choices + confirm + (busy ? '' : adsChecklist(check))
+    + (pending === 'sign_in_blocked' && !busy ? plainSignIn('planner', true) + ' ' : '')
     + (pending && check.profile === 'dedicated' && check.tab ? btn('seoShowPlanner', t.id, 'Show Google Ads tab', false, busy) : '')
     + btn('seoRunStep', `${t.id}|planner`, busy ? 'Checking…' : pending ? 'Continue' : check?.ok ? 'Check connection' : 'Connect Keyword Planner', !choices && !confirm, busy)
     + (W.err.planner ? err('planner', null) : '') + runBox('planner')
@@ -441,6 +450,11 @@ export const setupActions: Record<string, (arg: string, el: HTMLElement) => void
   },
   seoShowPlanner: () => {
     void h.call('seo', 'showPlannerTab').catch((e) => h.toast(esc(e.message), 'alert'));
+  },
+  seoGooglePlain: (service) => {
+    void h.call('seo', 'googleSignInPlain', { service })
+      .then(() => h.toast('FlashForward’s Chrome opened as a normal window on Google’s sign-in. Sign in, quit that window (Chrome → Quit Google Chrome), then press Retry.', 'globe'))
+      .catch(e => h.toast(esc(e.message), 'alert'));
   },
   seoGoogleSignIn: (service) => {
     void h.call('seo', 'openGoogleSignIn', { service })
