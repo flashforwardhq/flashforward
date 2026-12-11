@@ -644,7 +644,7 @@ p + .pt { border-top: 0; }
 .t-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 12px; }
 .t-card { display: flex; flex-direction: column; gap: 6px; color: var(--text); transition: border-color .15s, transform .15s; }
 .t-card:hover { border-color: var(--border-strong); transform: translateY(-1px); }
-.t-top { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.t-top { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin-bottom: 4px; }
 .t-top .mi { width: 26px; height: 26px; border-radius: 7px; }
 .t-top .sm-t { display: inline-flex; align-items: center; gap: 4px; }
 .k-l { font-size: 11.5px; font-weight: 650; text-transform: uppercase; letter-spacing: .05em; }

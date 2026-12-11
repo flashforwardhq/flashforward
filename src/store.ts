@@ -52,8 +52,12 @@ export const hostOf = (url: string) => url.trim().replace(/^https?:\/\//i, '').r
 /** Every business, with how many things wait for you in each (for the switcher). */
 export async function listBusinesses(): Promise<Business[]> {
   return q(`SELECT b.id, b.name, b.site, b.line, b.settings,
-              (SELECT count(*)::int FROM items i WHERE i.business_id = b.id AND i.status = 'ready')
-            + (SELECT count(*)::int FROM tasks t WHERE t.business_id = b.id AND t.status <> 'done') AS waiting
+              (SELECT count(*)::int FROM items i WHERE i.business_id = b.id AND i.status = 'ready'
+                 AND (i.later IS NULL OR i.later <= now())
+                 AND coalesce(b.settings->'tools'->>i.tool, 'true') <> 'false')
+            + (SELECT count(*)::int FROM tasks t WHERE t.business_id = b.id AND t.status <> 'done'
+                 AND (t.later IS NULL OR t.later <= now())
+                 AND coalesce(b.settings->'tools'->>(coalesce(nullif(t.payload->>'tool', ''), CASE WHEN t.payload->>'flow' IN ('profile', 'competitors') THEN 'business' WHEN t.payload->>'flow' LIKE 'seo%' THEN 'seo' ELSE 'core' END)), 'true') <> 'false') AS waiting
             FROM businesses b ORDER BY b.created_at, b.id`);
 }
 export async function getBusinessRow(bid: number): Promise<Business | null> {
@@ -87,7 +91,7 @@ export async function addBusiness(name: string, site = ''): Promise<Business> {
       'INSERT INTO businesses (name, site) VALUES ($1, $2) RETURNING id, name, site, line, settings', [n, host]);
     await c.query(`INSERT INTO tasks (id, business_id, kind, title, payload) VALUES ($1, $2, 'answer', 'Create your business profile', $3)`, [
       newId('t'), row.id, JSON.stringify({
-        flow: 'profile', mins: 5,
+        flow: 'profile', tool: 'business', mins: 5,
         sub: 'Flash reads your website, fills in what it finds, then asks you about the gaps.',
         unblocks: 'Every post and page fix is written from it',
       }),
@@ -177,10 +181,23 @@ export async function deliver(bid: number, id: string, to: 'approved' | 'schedul
 }
 
 // ---------------------------------------------------------------- Ready for you: Flash tasks
+/** Which module/tool a task belongs to (older rows without `tool` fall back from their `flow`). */
+export function taskTool(t: any): string {
+  if (t?.tool) return String(t.tool);
+  if (t?.flow === 'profile' || t?.flow === 'competitors') return 'business';
+  if (String(t?.flow ?? '').startsWith('seo')) return 'seo';
+  return 'core';
+}
+/** Whether a module/tool is switched on for this business (core/business tools are always on). */
+export const toolOn = (b: { settings?: Record<string, any> } | null | undefined, id?: string) => !id || b?.settings?.tools?.[id] !== false;
+
 export async function listTasks(bid: number) {
   const rows = await q('SELECT * FROM tasks WHERE business_id = $1 ORDER BY position, created_at', [bid]);
-  return rows.map((r) => ({ ...r.payload, id: r.id, kind: r.kind, title: r.title, status: r.status, note: r.note,
-    later: r.later ?? undefined, discarded_at: r.discarded_at ?? undefined }));
+  return rows.map((r) => {
+    const t = { ...r.payload, id: r.id, kind: r.kind, title: r.title, status: r.status, note: r.note,
+      later: r.later ?? undefined, discarded_at: r.discarded_at ?? undefined };
+    return { ...t, tool: taskTool(t) };
+  });
 }
 export async function putTask(bid: number, t: { id?: string; kind: string; title: string; position?: number; [k: string]: unknown }) {
   const { id = newId('t'), kind, title, position = 0, status: _s, note: _n, ...payload } = t as any;

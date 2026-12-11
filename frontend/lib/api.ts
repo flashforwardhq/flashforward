@@ -139,6 +139,13 @@ let timer = 0;
 /** Your business was just reloaded from the server: that's what it has now. */
 export function rebase(S: any) { if (last) last.biz = keyOf(facts(S.biz)); }
 
+/** Save settings right away (e.g. toggling a module) and update the sync baseline so sync() doesn't double-send. */
+export function saveSettings(S: any) {
+  const s = settings(S);
+  if (last) last.settings = keyOf(s);
+  return call(b('/settings'), s);
+}
+
 /** Remember the server's view, right after loading. */
 export function baseline(S: any) {
   last = { biz: keyOf(facts(S.biz)), settings: keyOf(settings(S)), tasks: tasks(S), conns: conns(S), chats: chats(S) };

@@ -4,6 +4,12 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a style, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.3.1 (2026-12-11)
+
+- **Merged from main (was 1.2.1 there):** the second music search in the **Create a post** modal works: it reads the
+  live `#soc-cr-mus-q` input, searches on Enter, ignores out-of-order answers, stops stale preview audio, shows mood
+  chips, and shows loading, error and no-result states.
+
 ## 1.3.0 (2026-12-10)
 
 - **Flash asks before skipping a day or dropping an idea** (owner's call, 2026-12-10, with app 1.7.0): after you ask for

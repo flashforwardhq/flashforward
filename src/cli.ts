@@ -265,7 +265,7 @@ async function main() {
 
     case 'tasks': {
       const tasks = await store.listTasks(bid);
-      out(() => { if (!tasks.length) console.log('No Flash tasks.'); for (const t of tasks) console.log(`${t.id.padEnd(10)} ${t.status.padEnd(6)} ${t.kind.padEnd(7)} ${t.title}`); }, tasks);
+      out(() => { if (!tasks.length) console.log('No Flash tasks.'); for (const t of tasks) console.log(`${t.id.padEnd(10)} ${t.status.padEnd(6)} ${t.kind.padEnd(7)} ${String(t.tool ?? '').padEnd(9)} ${t.title}`); }, tasks);
       break;
     }
     case 'done': {

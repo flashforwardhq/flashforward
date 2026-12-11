@@ -10,12 +10,12 @@ import { ago, answerDeferred, profTask, readFile, runCtl } from './profile.ts';
 import { addRival, rivalTask, rivalsSearch } from './rivals.ts';
 import { go, isDark, parse, resetItem } from './routing.ts';
 import { goesUp, igPost, modCtx, postMissing, postOn } from './social.ts';
-import { bizName, chat, conn, firstSel, fuNew, fuSel, gkey, groupHeads, groupOf, newChat, render, S, toast, tool } from './store.ts';
+import { bizName, chat, conn, firstSel, fuNew, fuSel, gkey, groupHeads, groupOf, newChat, readyItems, render, S, selOk, taskTool, toast, tool, toolMeta, toolOn } from './store.ts';
 import { refresh, saveTask, watchRun } from './tasks.ts';
 import { clock, esc } from './util.ts';
 import { bringBack, checkNow, confirmProposal, declineProposal } from './ready-chat.ts';
 // ---------------------------------------------------------------- actions
-export const current = () => S.ready.find((x: any) => x.id === S.sel) ?? S.ready[0];
+export const current = () => { const list = readyItems(); return list.find((x: any) => x.id === S.sel) ?? list[0]; };
 function reviewBusy(r: any, includeEditing = false) {
   if (!r) return false;
   if (includeEditing && S.editing) return true;
@@ -24,10 +24,17 @@ function reviewBusy(r: any, includeEditing = false) {
 }
 // Take an item out of the queue and keep the selection sensible.
 export function takeOut(id: string) {
+  const activeBefore = readyItems();
+  const activeIdx = activeBefore.findIndex((x: any) => x.id === id);
   const i = S.ready.findIndex((x: any) => x.id === id);
   if (i < 0) return null;
   const r = S.ready.splice(i, 1)[0];
-  if (S.sel === id) { S.sel = S.ready[Math.min(i, S.ready.length - 1)]?.id ?? ''; resetItem(); if (S.route === 'ready' && S.sel) history.replaceState(null, '', `#/ready/${S.sel}`); }
+  if (S.sel === id) {
+    const active = readyItems();
+    S.sel = (activeIdx >= 0 ? active[Math.min(activeIdx, active.length - 1)]?.id : active[0]?.id) ?? firstSel();
+    resetItem();
+    if (S.route === 'ready') history.replaceState(null, '', S.sel ? `#/ready/${S.sel}` : '#/ready');
+  }
   r.at = new Date().toISOString();
   return r;
 }
@@ -92,14 +99,17 @@ export function unapproveItem(id: string) {
   const r = S.approved.splice(i, 1)[0];
   putBack(r);
   api.moveItem(id, 'unapprove');
-  toast('Back in Ready for you. It won’t go out.', 'refresh');
+  const m = toolMeta(r.tool);
+  toast(toolOn(r.tool) ? 'Back in Ready for you. It won’t go out.' : `Moved back (hidden until ${esc(m.name)} is turned on).`, 'refresh');
 }
 export function restoreItem(id: string) {
   const i = S.discarded.findIndex((x: any) => x.id === id);
   if (i < 0) return;
-  putBack(S.discarded.splice(i, 1)[0]);
+  const r = S.discarded.splice(i, 1)[0];
+  putBack(r);
   api.moveItem(id, 'restore');
-  toast('Back in Ready for you.', 'refresh');
+  const m = toolMeta(r.tool);
+  toast(toolOn(r.tool) ? 'Back in Ready for you.' : `Restored (hidden until ${esc(m.name)} is turned on).`, 'refresh');
 }
 
 export function findFact(key: string) { const [sid, i] = key.split(':'); const sec = S.biz.find((s: any) => s.id === sid); return { sec, i: +i }; }
@@ -154,8 +164,12 @@ export const ACT: Record<string, (arg: string, el: HTMLElement) => void> = {
   laterBack: (a) => { const [what, id] = a.split('|'); void bringBack(what === 'items' ? 'items' : 'tasks', id); },
   taskBack: (id) => {
     const t = S.tasks.find((x: any) => x.id === id);
-    void api.reopenTask(id).then(async () => { if (t) Object.assign(t, { status: 'open', note: '', discarded_at: undefined }); await refresh(); render(); toast('Back in Ready for you.', 'check'); })
-      .catch((e) => toast(esc(e.message), 'alert'));
+    void api.reopenTask(id).then(async () => {
+      if (t) Object.assign(t, { status: 'open', note: '', discarded_at: undefined });
+      await refresh(); render();
+      const tid = t ? taskTool(t) : '';
+      toast(!t || toolOn(tid) ? 'Back in Ready for you.' : `Brought back (hidden until ${esc(toolMeta(tid).name)} is turned on).`, 'check');
+    }).catch((e) => toast(esc(e.message), 'alert'));
   },
   // businesses
   menu: () => {
@@ -181,7 +195,7 @@ export const ACT: Record<string, (arg: string, el: HTMLElement) => void> = {
   rdEdit: (a) => { const it = S.ready.find((x: any) => x.id === a) ?? current(); if (reviewBusy(it, false)) return; S.sel = a; S.editing = true; S.rdOpen[a] = true; render(); (document.getElementById('edit-text') as HTMLTextAreaElement | null)?.focus(); },
   rdDiscard: () => { if (reviewBusy(current(), true)) return; S.drawer = false; S.editing = false; S.fb = 'discard'; render(); (document.getElementById('fb-text') as HTMLTextAreaElement | null)?.focus(); },
   approveId: (a) => { const it = S.ready.find((x: any) => x.id === a); if (reviewBusy(it, false)) return; approveItem(a); render(); },
-  approveAll: () => { const n = S.ready.length; [...S.ready].forEach((r: any) => approveItem(r.id, true)); toast(`Approved ${n}. You can undo any of them on <a href="#/ready">Ready for you</a>.`); push({ from: 'did', text: `Approved ${n} items` }); render(); },
+  approveAll: () => { const list = readyItems(); const n = list.length; [...list].forEach((r: any) => approveItem(r.id, true)); toast(`Approved ${n}. You can undo any of them on <a href="#/ready">Ready for you</a>.`); push({ from: 'did', text: `Approved ${n} items` }); render(); },
   discard: () => { if (reviewBusy(current(), true)) return; discardItem(current().id); render(); },
   fbOpen: (a) => { if (a && reviewBusy(current(), true)) return; S.fb = a as any; S.editing = false; render(); (document.getElementById('fb-text') as HTMLTextAreaElement | null)?.focus(); },
   fuOpen: (a) => { S.fuOpen = Number(a) || 0; S.fuReply = 0; S.drawer = false; render(); },
@@ -364,7 +378,15 @@ export const ACT: Record<string, (arg: string, el: HTMLElement) => void> = {
   tz: (a) => { S.tz = a; render(); },
   ask: (a) => { S.ask = a; render(); },
   pause: () => { S.paused = !S.paused; toast(S.paused ? `${esc(bizName())} is paused. Nothing runs for it until you resume.` : 'Working again.', S.paused ? 'pause' : 'play'); render(); },
-  toggleTool: (a) => { const t = tool(a); t.on = !t.on; toast(`${t.name} is ${t.on ? 'on' : 'off'} for ${esc(bizName())}.`, t.on ? 'check' : 'pause'); render(); },
+  toggleTool: (a) => {
+    const t = tool(a);
+    if (!t) return;
+    t.on = !t.on;
+    if (!selOk(S.sel)) { S.sel = firstSel(); resetItem(); }
+    toast(`${t.name} is ${t.on ? 'on' : 'off'} for ${esc(bizName())}.`, t.on ? 'check' : 'pause');
+    render();
+    void api.saveSettings(S).then(async () => { if (t.on) { await refresh(); if (!selOk(S.sel)) S.sel = firstSel(); render(); } }).catch((e) => toast(`Couldn’t save: ${esc(e.message)}`, 'alert'));
+  },
   copyCmd: () => { try { navigator.clipboard?.writeText('npm run ff -- help'); } catch { /* clipboard unavailable */ } toast('Copied.', 'copy'); },
   theme: () => {
     const el = document.documentElement;
@@ -507,7 +529,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && S.drawer) { S.drawer = false; S.editing = false; render(); return; }
   if (S.route !== 'ready' || S.editing || S.drawer || (e.target as HTMLElement).closest('input, textarea')) return;
   const ids = [...fuNew().map((f: any) => `fu-${f.id}`), ...groupHeads().map((h: any) => h.id)];
-  const fx = fuSel(), i = fx ? ids.indexOf(`fu-${fx.id}`) : ids.findIndex((id) => { const h = S.ready.find((r: any) => r.id === id); return h && gkey(h) === gkey(current()); });
+  const fx = fuSel(), i = fx ? ids.indexOf(`fu-${fx.id}`) : ids.findIndex((id) => { const h = readyItems().find((r: any) => r.id === id); return h && gkey(h) === gkey(current()); });
   if (e.key === 'j' || e.key === 'ArrowDown') { const n = ids[i + 1]; if (n) go(`#/ready/${n}`); }
   if (e.key === 'k' || e.key === 'ArrowUp') { const p = ids[i - 1]; if (p) go(`#/ready/${p}`); }
 });

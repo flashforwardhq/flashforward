@@ -10,7 +10,7 @@ import { rivalsOpen, rivalsStep } from './rivals.ts';
 import { go } from './routing.ts';
 import { runCard } from './runs.ts';
 import { loadDoc, md } from './social.ts';
-import { S, chat, conn, mergeServerMsgs, newChat, openChat, openTasks, render, takeLive, toast } from './store.ts';
+import { chat, conn, mergeServerMsgs, newChat, openChat, openTasks, render, S, takeLive, taskTool, toast, toolMeta, toolOn } from './store.ts';
 import type { Msg } from './store.ts';
 import { clock, esc } from './util.ts';
 import { checkNow, proposeIn } from './ready-chat.ts';
@@ -18,6 +18,12 @@ import { checkNow, proposeIn } from './ready-chat.ts';
 export function startTask(id: string) {
   const t = S.tasks.find((x: any) => x.id === id);
   if (!t) return;
+  const tid = taskTool(t);
+  if (t.status !== 'done' && !toolOn(tid)) {
+    toast(`${toolMeta(tid).name} is off. Turn it on to work on this task.`, 'pause');
+    location.replace(`#/tool/${tid}`);
+    return;
+  }
   if (t.chat && S.chats.some((c: any) => c.id === t.chat)) { openChat(t.chat); location.replace(`#/flash/${t.chat}`); return; }
   const c = newChat(t.title, [{ from: 'flash', time: clock(), card: { type: 'task', id } }]);
   t.chat = c.id; if (t.status === 'open') t.status = 'doing';

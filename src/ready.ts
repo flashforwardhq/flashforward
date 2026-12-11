@@ -342,7 +342,7 @@ export async function taskFollowUp(bid: number, t: any, source: 'research' | 'ch
   if (source === 'change' && askOf({ kind: 'task', task: t }) === 'tell') {
     throw Object.assign(new Error('This task is a question for you: answer it in the chat, and Flash saves it once you say yes. There’s nothing for Flash to change.'), { code: 400 });
   }
-  let tool = String(t.tool || (String(t.flow ?? '').startsWith('seo') ? 'seo' : 'core'));
+  let tool = store.taskTool(t);
   if (!toolById(tool)) tool = 'core';
   let items: any[] = [];
   if (t.item) { const it = await store.getItem(bid, String(t.item)); if (it) items = [it]; }

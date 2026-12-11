@@ -4,6 +4,18 @@ The app's own changes: the loop, approvals, connectors, the database and the das
 own changelog in its folder (`modules/<id>/CHANGELOG.md`). How versions work: [AGENTS.md → Versions](AGENTS.md#versions)
 and [RELEASING.md](RELEASING.md).
 
+## 1.15.0 (2026-12-11)
+
+**Merged from main (was 1.3.1 there): module names on tasks, and a module turned off hides its items.**
+- Flash tasks in Ready for you show which module they belong to (`Social posts`, `SEO & AEO`, `Your business`,
+  `FlashForward`), also under Later and History. `store.taskTool(t)` says it (a task without `tool` falls back from
+  its `flow`), and `listTasks` adds it to every task.
+- Turning a module off hides its tasks, approvals and updates from Ready for you, the counts and Flash's context,
+  without deleting them; turning it back on brings them back. The switch now saves at once.
+- With the redesign: a task with Flash and a task of a module that's off both stay out of "Do these with Flash";
+  Flash's note on a task card and "sent back to Flash for a new version" in History stay; a follow-up on a task uses
+  `taskTool` for its module.
+
 ## 1.14.0 (2026-12-11)
 
 **The extra failure points of the onboarding rebuild**, each detected and said with what to do.
