@@ -25,6 +25,7 @@ import { checkBusinessPatch, checkEnginePatch, engineOf, SETTINGS } from './loop
 import { applyOffer, continueFollowUp, declineOffer, undoFollowUp } from './followup.ts';
 import * as ready from './ready.ts';
 import { captureLog, getProblem, noteProblem, runDoctor, supportReport } from './doctor.ts';
+import { portMessage, portProblem, flashforwardAt, whoListens } from './startup.ts';
 import { askOf, cleanStep, discardable, takeProposal } from '../frontend/lib/ready-kinds.ts';
 import { PERMIT_TOKEN, askPermit, answerPermit, watchPermits, closeScope } from './permits.ts';
 
@@ -565,11 +566,32 @@ const server = createServer(async (req, res) => {
 });
 
 captureLog(); // the server's last warnings, for "Copy a report for support" (src/doctor.ts)
-await connect();
-heartbeat.start();
-server.listen(config.port, '127.0.0.1', () => {
-  console.log(`[flashforward] ${APP_VERSION}  ·  open http://localhost:${config.port}  ·  database: ${config.databaseUrl ? 'DATABASE_URL' : 'data/postgres'}  ·  Ctrl+C to stop`);
-});
+// Start-up problems (app 1.13.0, src/startup.ts). The port first: taken, FlashForward used to go on with no dashboard
+// and a second heartbeat (the listen error fell to the last-resort handler below). Then the database, which says why
+// it didn't start. The heartbeat starts only once the dashboard listens.
+// Stopping on a problem lets the process end by itself (a forced exit makes a library print a scary notice), with a
+// backstop in case something still holds it open.
+const stopWith = (message: string) => {
+  console.error(`\n[flashforward] ${message}\n`);
+  process.exitCode = 1;
+  setTimeout(() => process.exit(1), 5000).unref();
+};
+const problem = (await portProblem(config.port)) ??
+  (await connect().then(() => null, (e: any) => e?.message || 'FlashForward’s database didn’t start. Run npm run ff -- doctor to see why.'));
+if (problem) stopWith(problem);
+else {
+  server.once('error', async (e: any) => {
+    const why = e?.code === 'EADDRINUSE'
+      ? portMessage(config.port, { flashforward: await flashforwardAt(config.port), app: whoListens(config.port) })
+      : `The dashboard couldn’t start on port ${config.port}: ${e?.message ?? e}.`;
+    await close(); // only this process's connections: the database may be another FlashForward's
+    stopWith(why);
+  });
+  server.listen(config.port, '127.0.0.1', () => {
+    heartbeat.start();
+    console.log(`[flashforward] ${APP_VERSION}  ·  open http://localhost:${config.port}  ·  database: ${config.databaseUrl ? 'DATABASE_URL' : 'data/postgres'}  ·  Ctrl+C to stop`);
+  });
+}
 
 let closing = false;
 async function shutdown(sig: string) {

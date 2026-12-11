@@ -207,6 +207,9 @@ src/chrome-doctor.ts  why a Chrome run failed, in plain words with what to do (`
 src/choose-folder.ts  the Mac's "Choose a folder" window, in front (`chooseFolder`, 1.11.0)
 src/chrome-tasks.ts   the Chrome tasks in Ready for you: "Connect Chrome…" (put off) and "Chrome stopped working for
                    Flash" (broke for a job), opened and closed by themselves (1.12.0)
+src/startup.ts     start-up problems in plain words (1.13.0): a taken port (`portProblem`), a database that didn't start
+                   (`dbStartMessage`, `clearStaleLock`), an agent CLI that failed without a word (`agentExitMessage`);
+                   scripts/preflight.mjs runs first and catches an old Node or a missing npm install
 src/profile.ts     the business profile interview (one turn at a time, structured answers)
 src/first-run.ts   firstRun(): a step that must finish once, tried each morning, then a Flash task
 src/usage.ts       usage: the label each call is recorded under (set around every run), recording, the Usage page's numbers

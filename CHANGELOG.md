@@ -4,6 +4,26 @@ The app's own changes: the loop, approvals, connectors, the database and the das
 own changelog in its folder (`modules/<id>/CHANGELOG.md`). How versions work: [AGENTS.md → Versions](AGENTS.md#versions)
 and [RELEASING.md](RELEASING.md).
 
+## 1.13.0 (2026-12-11)
+
+**Start-up problems say why and what to do** (onboarding phase 7, `src/startup.ts`, `scripts/preflight.mjs`).
+- **Old Node.js or no `npm install`**: `npm start`, `npm run dev` and `npm run ff` check first, in plain JavaScript
+  that runs on any Node. Before, an old Node failed with "Unknown file extension .ts". Now: "FlashForward needs
+  Node.js 22.18.0 or newer, and this Mac has v20.11.1. Install the current LTS from nodejs.org…".
+- **The dashboard's port taken**: FlashForward used to go on running with no dashboard (and a second heartbeat),
+  because the listen error fell to the last-resort handler. Now it stops and says whether FlashForward is already
+  running there ("open http://localhost:4390") or which app has the port, with a free one to put in `.env`
+  (`FF_PORT=4392`). The heartbeat starts only once the dashboard listens.
+- **The database didn't start**: it said nothing (embedded-postgres rejects with no reason, and Postgres's log was
+  dropped). Now Postgres's last lines are kept and turned into what to do: port taken (`FF_PG_PORT`), already running,
+  made by another Postgres version (nothing changed; run `npm install`), disk full, no permission, out of shared
+  memory, program missing. A lock file left by a crash whose process number now belongs to another program is moved
+  aside (renamed, not deleted), the one case Postgres can't clear itself. `data/postgres` is never offered for deletion.
+- **"claude exited with code 1"**: Claude Code often gives its reason in its own output, not on stderr. Flash now
+  reads it there and says what to do: not signed in (`/login`), no credit, usage limit (the job still waits for the
+  reset), busy, no internet, too many steps; with nothing at all, what to run in Terminal to see it. Claude Code not
+  found says to start FlashForward from the Terminal where `claude` works.
+
 ## 1.12.1 (2026-12-11)
 
 - **Ask Flash about an error knows how Flash uses Chrome** (onboarding phase 5). Asked about Search Console's "can't

@@ -42,6 +42,7 @@ How to add one: date, the decision in plain words, **Why**, and where it's built
   with the owner.** Built in 7 phases: 1 reasons kept, 2 safety net, 3 Chrome chain + Edge, 4 Chrome tasks,
   5 Search Console, 6 Keyword Planner, 7 start-up (Node, port, database, agent CLI). **Why:** a customer got stuck at
   Chrome, then Claude in Chrome, then sign-in, with errors that never said what to do.
+  *Built: phases 1–4 app 1.8–1.12, phase 5 SEO 1.10–1.13, phase 6 SEO 1.14.0, phase 7 app 1.13.0.*
 - **An error no one recognises still has a way out:** "Ask Flash about this", a support report (keys and emails
   removed, the owner decides whether to send it) and `ff doctor`. Errors are kept for the next release.
   *Built: app 1.9.0.*

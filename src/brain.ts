@@ -13,6 +13,7 @@ import { recordUse } from './usage.ts';
 import { PERMIT_TOKEN } from './permits.ts';
 import { defaultAgent, resolvedModel, savedAgent, type AgentId } from './agents.ts';
 import { thinkWithCli } from './other-agents.ts';
+import { agentExitMessage } from './startup.ts';
 import { agentChrome, agentDownloads } from './chrome.ts';
 import type { ChromeInteraction } from './chrome-session.ts';
 
@@ -125,6 +126,7 @@ function thinkWithClaude(o: ThinkOptions): Promise<ThinkResult> {
   return new Promise((resolve) => {
     let text = '';
     let err = '';
+    let said = ''; // Claude Code's own reason, from its result line or an error message (app 1.13.0)
     let ok = false;
     let settled = false;
     let used: ThinkResult['used'];
@@ -158,6 +160,7 @@ function thinkWithClaude(o: ThinkOptions): Promise<ThinkResult> {
         const s = (e.mcp_servers ?? []).find((x: any) => x?.name === 'claude-in-chrome');
         if (browser.length) chrome.status = s ? String(s.status ?? '') : 'missing';
       } else if (e.type === 'assistant') {
+        if (e.error) said = [e.error, ...(e.message?.content ?? []).map((c: any) => c?.text ?? '')].filter(Boolean).join(': ');
         for (const c of e.message?.content ?? []) {
           if (c.type === 'text') { text += c.text; o.onEvent?.({ t: 'text', text: c.text }); }
           if (c.type === 'tool_use') { toolName.set(c.id, String(c.name ?? '')); o.onEvent?.({ t: 'tool', id: c.id, name: c.name, input: c.input }); }
@@ -173,6 +176,7 @@ function thinkWithClaude(o: ThinkOptions): Promise<ThinkResult> {
         }
       } else if (e.type === 'result') {
         ok = e.subtype === 'success';
+        if (!ok || e.is_error) said = String(e.result || (Array.isArray(e.errors) ? e.errors.join(' · ') : '') || said || e.subtype || '');
         // With a schema, the answer is the structured output (the text around its tool call is dropped).
         if (o.outputSchema && e.structured_output !== undefined) text = JSON.stringify(e.structured_output);
         const u = e.usage ?? {};
@@ -187,9 +191,13 @@ function thinkWithClaude(o: ThinkOptions): Promise<ThinkResult> {
       if (killT) clearTimeout(killT);
       o.signal?.removeEventListener('abort', abort);
       const aborted = !!o.signal?.aborted;
-      const error = aborted ? 'Stopped.' : code ? (err.trim().split('\n').pop() || `claude exited with code ${code}`).slice(0, 300) : '';
+      // Its reason in plain words, never an empty "exited with code 1" (src/startup.ts).
+      const failed = !!code || (!ok && !!said);
+      const error = aborted ? 'Stopped.' : failed ? agentExitMessage({ code, stderr: err, result: said, text }) : '';
       done({ ok: ok && !code && !aborted, error });
     });
-    child.on('error', (e) => { o.signal?.removeEventListener('abort', abort); done({ ok: false, error: `Couldn't start claude: ${e.message}. Is Claude Code installed?` }); });
+    child.on('error', (e: any) => { o.signal?.removeEventListener('abort', abort); done({ ok: false, error: e?.code === 'ENOENT'
+      ? 'FlashForward can’t find Claude Code (claude) on this Mac. Run claude --version in Terminal: if it works there, stop FlashForward and start it from that same Terminal; if not, install Claude Code first.'
+      : `Couldn't start claude: ${e.message}. Is Claude Code installed?` }); });
   });
 }
