@@ -29,6 +29,7 @@ export function taskOpen(t: any) {
   if (t.flow === 'competitors') { rivalsOpen(t); return; }
   if (t.flow === 'connect') { connectOpen(t); return; }
   if (t.flow === 'retry_step') { retryOpen(t); return; }
+  if (t.flow === 'chrome') { chromeOpen(t); return; }
   const f = flowOf(t);
   if (f) { f.flow.open(t, f.ctx); return; }
   push({ from: 'flash', time: clock(), text: `**${esc(t.title)}**${t.sub ? `\n\n${esc(t.sub)}` : ''}\n\nTell me when it’s done, ask me about it, or tell me to do it another day.`, chips: ['It’s done'] });
@@ -45,6 +46,7 @@ export function taskStep(t: any, raw: string) {
   if (t.flow === 'competitors') { rivalsStep(t, raw); return; }
   if (t.flow === 'connect') { connectStep(t, raw); return; }
   if (t.flow === 'retry_step') { retryStep(t, raw); return; }
+  if (t.flow === 'chrome') { chromeStep(t, raw); return; }
   const f = flowOf(t);
   if (f) { if (!f.flow.say?.(t, raw, f.ctx)) void ask(chat()); return; }
   // A task of the core's own: "it's done" is proposed like everything else, and closes once the owner says yes.
@@ -61,6 +63,22 @@ function retryStep(t: any, raw: string) {
   // The button: the task's check at once (app 1.6.0). It stays open until the step works (it used to close on start).
   if (raw.trim() === 'Try again now') { void checkNow(t); return; }
   if (/^not now/.test(x)) { push({ from: 'flash', time: clock(), text: 'OK. It waits here until you try again.' }); return; }
+  void ask(chat());
+}
+
+// The Chrome tasks (app 1.12.0, src/chrome-tasks.ts): "Connect Chrome…" and "Chrome stopped working for Flash". The
+// chat shows the Chrome checklist (the `chrome` card: what's fine, the first thing to fix, a button where FlashForward
+// can do it), and Check Chrome runs the task's check: a job, and the task closes only if Chrome really works.
+function chromeOpen(t: any) {
+  const broken = t.id.startsWith('t-chrome-broken-');
+  push({ from: 'flash', time: clock(), text: `**${esc(t.title)}**\n\n${esc(t.sub ?? '')}\n\n${broken
+    ? 'Here’s what I can see on this Mac. Fix the first thing marked, then press **Check Chrome**: I open a test page in Chrome, type and click. If it works, this task closes and the jobs that need Chrome carry on.'
+    : 'Here’s what Flash needs, one step at a time. Do the first one that isn’t ticked, then press **Check Chrome**: I open a test page in Chrome, type and click. If it works, this task closes.'}`,
+  card: { type: 'chrome', id: t.id }, chips: ['Check Chrome', 'Not now'] });
+}
+function chromeStep(t: any, raw: string) {
+  if (raw.trim() === 'Check Chrome') { void checkNow(t); return; }
+  if (/^not now/i.test(raw.trim())) { push({ from: 'flash', time: clock(), text: 'OK. It waits here. You can also press Check Chrome in Settings → Agent and Chrome.' }); return; }
   void ask(chat());
 }
 

@@ -10,6 +10,7 @@ import { Icon, Mark } from '../../components/icons.tsx';
 import { Html, KindIcon, ToolIcon } from '../../components/ui.tsx';
 import { RunCard } from '../../components/RunCard.tsx';
 import { RivalRow } from '../../components/RivalRow.tsx';
+import { ChromeTaskCard } from '../../components/ChromeChain.tsx';
 import type { Shell } from '../../lib/use-shell.ts';
 import { stamp } from '../../lib/format.ts';
 import { stepLabel, type CardStep } from '../../lib/ready-kinds.ts';
@@ -42,6 +43,18 @@ function Proposal({ shell, c }: { shell: Shell; c: any }) {
         <span className="muted sm-t">or type yes / no, or what to change</span></div> : null}
     </div>
   );
+}
+
+/** The Chrome tasks' card (app 1.12.0): the Chrome chain as it is now, looked at again after each check. */
+function ChromeCard({ shell, id }: { shell: Shell; id: string }) {
+  const t = shell.S.tasks.find((x: any) => x.id === id);
+  const [chain, setChain] = useState<api.ChainLink[] | null>(null);
+  const load = async () => { try { setChain((await api.agents()).chain ?? []); } catch { setChain([]); } };
+  const checking = t?.checking?.run ?? 0;
+  useEffect(() => { void load(); }, [checking, t?.status]);
+  // Closed because Chrome works (a check, or a job that used it), or otherwise (discarded, gone): said differently.
+  const done = !t ? 'closed' : t.status !== 'done' ? '' : /^Chrome works|^Checked by Flash/.test(String(t.note ?? '')) ? 'works' : 'closed';
+  return <ChromeTaskCard chain={chain} busy={!!checking} done={done} onCheck={shell.on('taskCheck', id)} onReload={load} />;
 }
 
 function Card({ shell, c }: { shell: Shell; c: any }) {
@@ -88,6 +101,7 @@ function Card({ shell, c }: { shell: Shell; c: any }) {
   if (c.type === 'approveAll') {
     return <div className="fc">{S.ready.length ? <button className="btn primary" onClick={shell.on('approveAll')}><Icon name="check" size={14} /> Approve all {shell.groupHeads().length}</button> : <div className="fc-done"><Icon name="check" size={14} /> All done</div>}</div>;
   }
+  if (c.type === 'chrome') return <ChromeCard shell={shell} id={String(c.id)} />;
   if (c.type === 'proposal') return <Proposal shell={shell} c={c} />;
   if (c.type === 'link') return <div className="fc"><a className="btn sm" href={c.href}>{c.label} <Icon name="arrow" size={13} /></a></div>;
   return <Html html={shell.cardHTML(c)} />;

@@ -36,6 +36,17 @@ const CORE_READY: Record<string, ReadyHooks> = {
       return { run: await startNow(bid, String(t.tool || 'core'), String(t.step), (t.input as Record<string, unknown>) ?? {}, 'You said it’s sorted: trying again') };
     },
   },
+  // The Chrome tasks (app 1.12.0, src/chrome-tasks.ts): "it's done" is the live Chrome check, a job (core.chrome_check).
+  // Strict: it closes only when Chrome really works for Flash.
+  chrome: {
+    strict: true,
+    hint: () => ({ check: 'run the Chrome check now (about a minute): Flash opens a test page in Chrome, types and clicks. The task closes only if it works.' }),
+    async check(bid) {
+      const { startNow } = await import('./heartbeat.ts');
+      return { run: await startNow(bid, 'core', 'chrome_check', {}, 'You pressed Check Chrome'),
+        saw: 'I’m checking Chrome now: I open a test page, type and click (about a minute). If it works, the task closes by itself.' };
+    },
+  },
   // "Find your competitors" (app 1.7.0): competitors the owner names are added once they say yes; "done" keeps Flash's
   // list. The task stays open while they add, so they can keep reviewing.
   competitors: {

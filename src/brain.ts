@@ -80,10 +80,16 @@ export async function think(o: ThinkOptions, checkAgent?: AgentId): Promise<Thin
   if (o.ask) o = { ...o, ask: undefined, writeDirs: o.dirs ?? [] };
   if (o.chrome?.includes('computer') && !o.chromeInteraction?.anyOrigin && !o.chromeInteraction?.origins.length) return fail('This task needs a site configured for Chrome interactions.');
   if (o.chrome?.length && !checkAgent) {
-    try { await agentChrome.launch(); } catch (e: any) { return fail(e.message); }
+    try { await agentChrome.launch(); } catch (e: any) { chromeAfter(id, { ok: false, error: e.message, launch: true }); return fail(e.message); }
   }
   const result = await thinkWithCli(id, { ...o, model });
+  if (o.chrome?.length && !checkAgent) chromeAfter(id, result);
   return o.chrome?.length && !checkAgent ? { ...result, downloadDir: agentDownloads } : result;
+}
+
+/** A job's Chrome run broke or worked: the Chrome tasks (app 1.12.0, src/chrome-tasks.ts). Never holds up the run. */
+function chromeAfter(id: AgentId, r: Parameters<typeof import('./chrome-tasks.ts').afterChromeRun>[1]) {
+  void import('./chrome-tasks.ts').then((m) => m.afterChromeRun(id, r)).catch((e: any) => console.error(`[chrome] tasks: ${e.message}`));
 }
 
 function thinkWithClaude(o: ThinkOptions): Promise<ThinkResult> {

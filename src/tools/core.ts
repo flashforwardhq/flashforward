@@ -70,12 +70,30 @@ export const core: Tool = {
         return { summary: `Agent CLI ready and signed in: ${a.name} ${v}`, output: { brain: id, version: v } };
       },
     },
+    // The Chrome tasks' button (app 1.12.0, src/chrome-tasks.ts): the live Chrome check, run again even when Chrome is
+    // marked connected (it may have stopped working since). Passing marks it connected and closes both Chrome tasks; a
+    // failure says why and what to do. A job, so it survives a reload; the owner is waiting, so the quick lane.
+    chrome_check: {
+      label: 'Checking Chrome for Flash',
+      anytime: true,
+      manual: true,
+      lane: 'quick',
+      timeoutMs: 3 * 60_000,
+      async run(ctx) {
+        const { checkChromeNow } = await import('../agent-setup.ts');
+        await checkChromeNow(ctx.signal, true);
+        return { summary: 'Chrome works for Flash: it opened a page, typed and clicked.', output: { chrome: 'connected' } };
+      },
+    },
   },
   async plan({ businesses }) {
     // Tasks' checks that were a job and have ended (app 1.6.0): written on the task and in its chat even with no
     // dashboard open (the dashboard does it too, when it loads).
     const { settleChecks } = await import('../ready.ts');
     for (const b of businesses) await settleChecks(b.id).catch((e: any) => console.error(`[core] checks: ${e.message}`));
+    // The Chrome tasks (app 1.12.0): "Connect Chrome…" open while Chrome isn't connected, closed once it is. Plain code.
+    const { syncChromeTasks } = await import('../chrome-tasks.ts');
+    await syncChromeTasks().catch((e: any) => console.error(`[core] chrome tasks: ${e.message}`));
     const id = (await savedAgent())?.id ?? ((await store.current()) ? defaultAgent() : null);
     if (!id) return [];
     const due: Planned[] = [{ step: 'check', why: 'Daily check', key: `core.check:${id}:${today()}` }];

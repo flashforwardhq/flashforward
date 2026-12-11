@@ -70,6 +70,8 @@ export async function connectAgent(id: unknown, signal: AbortSignal, rawModel?: 
       AND NOT (EXCLUDED.value->>'id' = 'codex' AND settings.value ? 'codexChromeThread')
       THEN jsonb_set(EXCLUDED.value, '{browser}', settings.value->'browser') ELSE EXCLUDED.value END, updated_at = now()`,
   [JSON.stringify(next)]);
+  // Another agent: Chrome isn't checked for it yet, so "Connect Chrome…" shows (app 1.12.0). The same one: no change.
+  await import('./chrome-tasks.ts').then((m) => m.syncChromeTasks()).catch((e: any) => console.error(`[chrome] tasks: ${e.message}`));
 }
 
 export async function setAgentModel(rawModel: unknown, revision?: unknown) {
@@ -112,12 +114,15 @@ export async function configureBrowser(action: string, revision: unknown, signal
  * Chrome put off ("Set up later") is only "not yet": a check that passes marks it connected for every job, so nobody
  * gets stuck behind "skipped" again. Throws a plain reason with what to do (src/chrome-doctor.ts) when it fails.
  */
-export async function checkChromeNow(signal: AbortSignal) {
+export async function checkChromeNow(signal: AbortSignal, again = false) {
   const agent = await savedAgent();
   if (!agent) throw new Error('Choose your agent first: Settings → Agent and Chrome.');
-  if (agent.browser === 'connected') return agent;
+  if (agent.browser === 'connected' && !again) return agent;
   await liveChromeCheck(agent, signal);
-  return saveBrowser(agent, agent.revision, 'connected');
+  const saved = await saveBrowser(agent, agent.revision, 'connected');
+  // "again" (app 1.12.0): connected, but a job's Chrome run broke since. The check passing is the proof it works.
+  if (again) await import('./chrome-tasks.ts').then((m) => m.chromeWorks()).catch(() => {});
+  return saved;
 }
 
 /** Open a local test page in Chrome, type and click: the proof Flash can use it. Throws why, never an empty error. */
@@ -161,7 +166,11 @@ async function saveBrowser(agent: AgentSetup, revision: unknown, browser: 'conne
     WHERE key = 'agent_setup' AND value->>'revision' = $1
       AND ($2::text <> 'skipped' OR value->>'browser' <> 'connected' OR
         (value->>'id' = 'codex' AND value ? 'codexChromeThread')) RETURNING value`, [agent.revision, browser]);
-  if (row) return row.value as AgentSetup;
+  if (row) {
+    // The Chrome tasks follow at once (app 1.12.0): "Set up later" raises "Connect Chrome…", a check that passes closes it.
+    await import('./chrome-tasks.ts').then((m) => m.syncChromeTasks()).catch((e: any) => console.error(`[chrome] tasks: ${e.message}`));
+    return row.value as AgentSetup;
+  }
   const latest = await savedAgent();
   if (latest && latest.revision === revision && latest.browser === 'connected') return latest;
   throw new Error('The selected agent changed. Reload this page and try again.');

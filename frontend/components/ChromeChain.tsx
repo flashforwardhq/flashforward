@@ -16,7 +16,7 @@ function Copy({ text }: { text: string }) {
 }
 
 /** The links. `onCheck`: the live check (Check Chrome); `onReload`: look again (free); `busy`: a check is running. */
-export function ChromeChain({ chain, onCheck, onReload, busy }: { chain: api.ChainLink[]; onCheck: () => void; onReload: () => Promise<void>; busy?: boolean }) {
+export function ChromeChain({ chain, onCheck, onReload, busy }: { chain: api.ChainLink[]; onCheck: (e?: any) => void; onReload: () => Promise<void>; busy?: boolean }) {
   const [doing, setDoing] = useState('');
   const [err, setErr] = useState('');
   const first = chain.findIndex((l) => !l.ok);
@@ -56,6 +56,20 @@ export function ChromeChain({ chain, onCheck, onReload, busy }: { chain: api.Cha
       {err ? <p className="add-err" role="alert">{err}</p> : null}
     </div>
   );
+}
+
+/**
+ * The Chrome tasks' card (app 1.12.0, onboarding phase 4): the chain as it is on this Mac now, in the task's chat.
+ * Check Chrome is the task's own check (a job, `taskCheck`), so the task closes only when Chrome really works. When
+ * nothing on this Mac looks wrong (Chrome stopped working for a reason only the check can see), the button is under it.
+ */
+export function ChromeTaskCard({ chain, busy, done, onCheck, onReload }: { chain: api.ChainLink[] | null; busy: boolean; done: '' | 'works' | 'closed'; onCheck: (e?: any) => void; onReload: () => Promise<void> }) {
+  if (done === 'works') return <div className="fc"><div className="fc-done"><Icon name="check" size={14} /> Chrome works for Flash</div></div>;
+  if (done) return <div className="fc"><span className="muted sm-t">This task is closed. Settings → Agent and Chrome has Check Chrome any time.</span></div>;
+  if (!chain) return <div className="fc"><span className="muted sm-t">Looking at Chrome on this Mac…</span></div>;
+  // The live link is the check itself: here it's always to do (the task exists because Chrome didn't work for a job).
+  const links = chain.map((l) => (l.id === 'live' && l.ok ? { ...l, ok: false, say: 'Not checked since it stopped working.', fix: 'Press Check Chrome.', action: 'check' as const } : l));
+  return <div className="fc"><ChromeChain chain={links} busy={busy} onCheck={onCheck} onReload={onReload} /></div>;
 }
 
 /** Opened in Microsoft Edge: FlashForward works only in Google Chrome (owner's call, 2026-12-10). Before anything else. */

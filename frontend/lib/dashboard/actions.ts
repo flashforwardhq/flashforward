@@ -13,7 +13,7 @@ import { goesUp, igPost, modCtx, postMissing, postOn } from './social.ts';
 import { bizName, chat, conn, firstSel, fuNew, fuSel, gkey, groupHeads, groupOf, newChat, render, S, toast, tool } from './store.ts';
 import { refresh, saveTask, watchRun } from './tasks.ts';
 import { clock, esc } from './util.ts';
-import { bringBack, confirmProposal, declineProposal } from './ready-chat.ts';
+import { bringBack, checkNow, confirmProposal, declineProposal } from './ready-chat.ts';
 // ---------------------------------------------------------------- actions
 export const current = () => S.ready.find((x: any) => x.id === S.sel) ?? S.ready[0];
 function reviewBusy(r: any, includeEditing = false) {
@@ -145,6 +145,8 @@ export const ACT: Record<string, (arg: string, el: HTMLElement) => void> = {
   // The Chrome chain on a module's card (app 1.10.0): open Chrome or Claude in Chrome's page, copy a command, look again.
   chromeOpen: (a) => { if (a !== 'open_chrome' && a !== 'open_extension') return; void api.chromeAction(a).then(() => setTimeout(() => void refresh(), 1500)).catch((e) => toast(esc(e.message), 'alert')); },
   chromeReload: () => { void refresh().then(() => toast('Looked again.', 'check')); },
+  // A task's own check, from a card in its chat (app 1.12.0: the Chrome tasks' Check Chrome).
+  taskCheck: (id) => { const t = S.tasks.find((x: any) => x.id === id); if (t) void checkNow(t); },
   copyText: (a) => { void navigator.clipboard?.writeText(a).then(() => toast('Copied.', 'copy')).catch(() => {}); },
   // Ready for you, from a chat (ready-chat.ts): Yes / No on what Flash proposed (a typed yes / no does the same).
   proposalConfirm: (a) => { void confirmProposal(Number(a)); },

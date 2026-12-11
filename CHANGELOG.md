@@ -4,6 +4,24 @@ The app's own changes: the loop, approvals, connectors, the database and the das
 own changelog in its folder (`modules/<id>/CHANGELOG.md`). How versions work: [AGENTS.md → Versions](AGENTS.md#versions)
 and [RELEASING.md](RELEASING.md).
 
+## 1.12.0 (2026-12-11)
+
+**Onboarding, phase 4: Chrome tasks in Ready for you** (owner's call, 2026-12-10). Chrome is one setting for the Mac,
+so every business gets the same task, the way "Sign in to … again" works (`src/chrome-tasks.ts`):
+- **"Connect Chrome so Flash can work in it"**: Chrome put off at the start ("Set up later"), or not checked yet for
+  the agent chosen now. It shows at once (and from the plan, every 15 minutes), and closes by itself once a Chrome
+  check passes, from anywhere. Discarded, it isn't raised again by itself (Settings → Agent and Chrome still checks).
+- **"Chrome stopped working for Flash"**: Chrome was connected, then a job's Chrome run failed for a reason that's
+  Chrome's (Claude in Chrome gone, off or signed out, Chrome closed, the link to Claude Code lost, a site permission,
+  FlashForward's own Chrome not starting). It says why and what to do; a second failure brings the reason up to date;
+  it closes on a check that passes, or by itself the next time a Chrome run works. Only Chrome's own state counts (the
+  connection Claude Code reports, the Chrome tools' errors, what's on this Mac): a page saying "you're signed out", a
+  page's error, a timeout or the agent's usage limit raise nothing (those have their own tasks and messages).
+- Both chats show **the Chrome chain** as it is on this Mac now, with its buttons, and **Check Chrome**: the task's
+  check, a job (`core.chrome_check`, quick lane, any hour), so it survives a reload and waits under With Flash. It runs
+  the live check again even when Chrome is marked connected (`checkChromeNow(signal, again)`), and the task closes
+  only if it works (strict). Checked in `test/chrome-tasks.test.ts` (no agent, no Chrome: runs' outcomes made up).
+
 ## 1.11.0 (2026-12-11)
 
 - **Choose a folder instead of typing its path** (owner's call, 2026-12-11). `chooseFolder(prompt, start?)`
