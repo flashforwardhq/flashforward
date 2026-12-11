@@ -8,7 +8,8 @@ agent) are their guide: help them set it up, explain what it's doing, and use th
 
 Building FlashForward itself (the team, or anyone adding a module)? Also read [Working on the dashboard](#working-on-the-dashboard),
 [Building a module](#building-a-module), [PLAN.md](PLAN.md) (who owns which files, the working rules) and
-[RELEASING.md](RELEASING.md) (versions, migrations).
+[RELEASING.md](RELEASING.md) (versions, migrations) and [DECISIONS.md](DECISIONS.md) (every decision the owner made,
+and why: follow them, and add a line there whenever the owner decides something new).
 
 ## What runs
 
@@ -103,6 +104,9 @@ npm run ff -- loop set --app <k> <n>   every business: quick | long (jobs at onc
 - **Database changes only through migrations**: `npm run migration -- <name>` creates `migrations/<timestamp>_<name>.sql`
   with an Up and a Down part. Migrations run on every start, under a lock. Never edit a migration that has already run
   anywhere; add a new one. `npm run ff -- migrate down` undoes the last one. How: [RELEASING.md → Migrations](RELEASING.md#migrations).
+- **Every decision goes in [DECISIONS.md](DECISIONS.md)** (the owner's rule, 2026-12-11): when the owner decides how
+  something should work (design, behaviour, scope, what's later), add a dated line there, newest first, with the why,
+  in the same change as the work. A changed decision: strike the old line and add the new one on top; never delete.
 - **Keep it light.** Ask before adding a dependency. Today: `pg`, `node-pg-migrate`, `embedded-postgres`,
   `@modelcontextprotocol/sdk`, and for the dashboard `next`, `react`, `react-dom` (plus fonts). Node runs the TypeScript
   in `src/` directly, so there is no build step for the server.
