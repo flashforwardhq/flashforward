@@ -3,7 +3,7 @@
 // opened (to change a done one, or do a later one first when an earlier one is stuck). Whether a step is done comes from the server (state.mods.seo.setup), never from here.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { FlowCtx, Helpers, Flow } from '../../frontend/lib/modules/index.ts';
-import { googleSignedOut, propertyFit, propertyName, signInUrl } from './lib/gsc-account.ts';
+import { googleSignedOut, noDataNote, noDataYet, propertyFit, propertyName, signInUrl } from './lib/gsc-account.ts';
 
 const W = {
   edit: {} as Record<string, string>,          // task id → a done step opened again
@@ -341,6 +341,8 @@ const SAID: Record<string, (d: any) => string> = {
   gsc: (d) => {
     const totals = d.gsc?.totals ?? {};
     const source = totals.via === 'upload' ? 'Search Console report imported. Upload a fresh ZIP to refresh it.' : 'Search Console is connected.';
+    // A new site (1.13.0): connected, nothing to show yet.
+    if (noDataYet(totals)) return `${source} ${noDataNote(totals.via)}`;
     const missing = totals.missingRanges?.length ? ` Optional ranges still missing: ${totals.missingRanges.join(', ')}.` : '';
     return `${source} The 28-day report shows **${(totals.clicks ?? 0).toLocaleString()} clicks** and ${(totals.impressions ?? 0).toLocaleString()} impressions${totals.asOf ? ` through ${totals.asOf}` : ''}.${missing}`;
   },

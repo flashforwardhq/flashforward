@@ -4,6 +4,17 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a check, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.13.0 (2026-12-11)
+
+Needs app 1.11.0. **A new site with no data yet** (onboarding phase 5, the last Search Console case).
+- When Search Console has the site but says "Processing data" or "No data" (Google hasn't counted any searches yet),
+  Flash no longer fails with "couldn’t find the export": **Search Console counts as connected**, with zero numbers,
+  and the nightly read brings the numbers once Google has them.
+- The setup chat, the Search Console card and Analytics say so plainly: "Google has no searches for this site yet.
+  New sites usually take a few days to a few weeks to show up. Flash reads it again every night." (An uploaded report:
+  "Upload a fresh ZIP in a week or two.")
+- A site that had numbers before and shows none one day keeps its last numbers (Google catching up), with a note.
+
 ## 1.12.0 (2026-12-11)
 
 Needs app 1.11.0. **Several sites in Search Console: you pick yours** (onboarding phase 5, owner's call 2026-12-11).

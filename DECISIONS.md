@@ -47,6 +47,7 @@ How to add one: date, the decision in plain words, **Why**, and where it's built
   *Built: app 1.9.0.*
 - **Search Console help covers every case:** never set up, set up but signed out, wrong Google account, several sites
   in one account (owner picks), new site with no data yet.
+  *Built: wrong account SEO 1.10.0, signed out 1.11.0, several sites 1.12.0, no data yet 1.13.0.*
 - **Keyword Planner: a step-by-step checklist** (and a video if the owner gives one) to make a Google Ads account.
   Google asks for a card even though nothing is charged; that step is the owner's. **Flash never types card details.**
 - **Real end-to-end Chrome checks are done together at the end**, not after every phase.

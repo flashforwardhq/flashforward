@@ -5,8 +5,8 @@
 // Plain functions: no database, no agent, no Chrome. Run: npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { asAccount, cleanEmail, cleanEmails, cleanProperty, cleanSites, findAccountSteps, googleSignedOut, noAccessMessage, pickMessage, propertyFit, signedOutMessage, signInUrl } from '../modules/seo/lib/gsc-account.ts';
-import { readGscExport } from '../modules/seo/lib/gsc-export.ts';
+import { asAccount, cleanEmail, cleanEmails, cleanProperty, cleanSites, findAccountSteps, googleSignedOut, noAccessMessage, noDataAgainMessage, noDataNote, noDataYet, pickMessage, propertyFit, signedOutMessage, signInUrl } from '../modules/seo/lib/gsc-account.ts';
+import { combineGscExports, readGscExport } from '../modules/seo/lib/gsc-export.ts';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -129,4 +129,20 @@ test('A bigger property\'s export keeps only the site\'s pages; the site\'s own 
     assert.deepEqual(r.pages.map((x) => x.key), ['https://blog.acme.com/a']);
     assert.equal(r.queries.length, 1);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// A new site (SEO 1.13.0): Search Console has it but Google has no searches yet. Connected with zeros, not an error.
+test('a new site with no data yet counts as connected, with a plain note', () => {
+  const at = '2026-12-11T10:00:00Z';
+  assert.equal(noDataYet({ at, clicks: 0, impressions: 0 }), true);
+  assert.equal(noDataYet({ at, clicks: 0, impressions: 3 }), false);
+  assert.equal(noDataYet({}), false, 'never read is not "no data yet"');
+  // What the Chrome step saves when Search Console says "Processing data": an empty 28-day report.
+  const t = combineGscExports([{ days: 28, queries: [], pages: [], dates: [] }]).totals;
+  assert.equal(t.clicks, 0); assert.equal(t.impressions, 0); assert.equal(t.position, 0);
+  assert.equal(noDataYet({ ...t, at }), true);
+  assert.match(noDataNote('chrome'), /no searches for this site yet.*every night/);
+  assert.match(noDataNote('upload'), /Upload a fresh ZIP/);
+  assert.doesNotMatch(noDataNote('chrome'), /error|failed|couldn/i);
+  assert.match(noDataAgainMessage('acme.com'), /last numbers are kept/);
 });

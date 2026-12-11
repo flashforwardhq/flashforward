@@ -427,7 +427,7 @@ const everDone = async (bid: number, step: string) =>
 export const seo: Tool = {
   id: 'seo', name: 'SEO & AEO',
   // This module's version: bump it with every change here (AGENTS.md → Versions). Changes: CHANGELOG.md in this folder.
-  version: '1.12.0', requires: '1.11.0',
+  version: '1.13.0', requires: '1.11.0',
   steps: {
     google_download: {
       label: 'Checking Chrome downloads', manual: true, thinks: true, timeoutMs: 3 * 60_000,
@@ -717,10 +717,11 @@ If no account has any of these, list the Search Console sites of each account yo
 1. On the report that works (last 28 days), wait until the page shows the Performance report and Export control. Click "Export" once to open its menu. Use the latest snapshot, or inspect again if the menu is still opening. Click the menu item labelled "CSV" or "Download CSV", then wait 5 seconds for the file. If the control still hasn't appeared, inspect again. Do not move to the next range until you have clicked CSV for 28 days.
 2. Navigate to the same address with num_of_days=7. Wait until the new address and report have loaded, then do the same.
 3. Navigate to the same address with num_of_days=90. Wait until the new address and report have loaded, then do the same.
+A new site: if the report for the property that works has no data yet (it says "Processing data", "Waiting for data" or "No data", or there is no Export because there is nothing to export), don't wait for Export: set no_data to true and stop there.
 Allowed clicks: Export and its "Download CSV" choice, and the property picker only to read its list. You may type only in Search Console's own search boxes (the property picker, the search at the top) when you need them to reach this property's report. Never type a password or sign in, never change a filter, the date range or any setting, never accept anything, never open Google Sheets or Excel.
 If Chrome opens a "Save as" window instead of downloading, stop and say so in the note.
 Write one line:
-GSC {"found": true or false, "logged_in": <false only when no Google account is signed in at all: the address without authuser showed Google's sign-in page>, ${s.gsc_account ? '"remembered_signed_in": true or false, ' : ''}"property": "<the resource_id that worked>", "account": "<the email of the account that has it, or empty>", "tried": ["<the email of every account you tried>"], "sites": [{"property": "<sc-domain:… or https://…/>", "account": "<its email>"}] (only when found is false: every site in the lists you read), "exported": <how many downloads you started, 0-3>, "note": "<anything wrong, under 15 words>"}
+GSC {"found": true or false, "logged_in": <false only when no Google account is signed in at all: the address without authuser showed Google's sign-in page>, ${s.gsc_account ? '"remembered_signed_in": true or false, ' : ''}"property": "<the resource_id that worked>", "account": "<the email of the account that has it, or empty>", "tried": ["<the email of every account you tried>"], "sites": [{"property": "<sc-domain:… or https://…/>", "account": "<its email>"}] (only when found is false: every site in the lists you read), "no_data": true or false, "exported": <how many downloads you started, 0-3>, "note": "<anything wrong, under 15 words>"}
 Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write nothing else.`,
         }, (k, o) => { if (k === 'GSC') g = o; }, out);
         if (!g) throw new Error(await noAnswer(r, 'Flash couldn’t verify the Search Console property. Open Search Console in the connected browser and try again.'));
@@ -749,12 +750,23 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
         await dl.newDownload(since, reportName, new Set(), 8_000, r.downloadDir);
         ctx.signal.throwIfAborted();
         const zips = dl.downloadsSince(since, reportName, r.downloadDir);
-        if (!zips.length) throw new Error('Google access worked, but FlashForward couldn’t find the export. Try again or choose Upload ZIP on this card.');
+        const empty = g.no_data === true;
+        if (!zips.length && !empty) throw new Error('Google access worked, but FlashForward couldn’t find the export. Try again or choose Upload ZIP on this card.');
         const parsed = await Promise.allSettled(zips.map(async (file) => {
           if ((await stat(file)).size > GSC_ZIP_LIMIT) throw new Error('A Search Console report exceeds the ZIP size limit.');
           return { report: readGscExport(await readFile(file), host, { wider }), file };
         }));
         const imported = parsed.flatMap((r) => r.status === 'fulfilled' ? [r.value] : []);
+        // A new site (1.13.0): Google has no searches for it yet. Connected with zero numbers, not an error; the nightly
+        // read brings them. A site that had numbers before keeps them (Google catching up for a day).
+        if (empty && !imported.some((x) => x.report.days === 28)) {
+          if (Number(s.gsc_totals?.impressions) > 0) throw new Error(acct.noDataAgainMessage(host));
+          await saveGscExport(bid, s, property, 'chrome', [{ days: 28, queries: [], pages: [], dates: [] }]);
+          dl.cleanExports(zips, r.downloadDir);
+          if (listed.length) await S.setCheck(bid, 'gsc_sites', { ok: true, note: `Reading ${acct.propertyName(property)}`, sites: [] });
+          return { summary: `Search Console is connected (${acct.propertyName(property)}). Google has no searches for ${host} yet; Flash reads it again every night.`,
+            output: { ...out, reports: 0, noData: true } };
+        }
         if (!imported.some((x) => x.report.days === 28)) {
           const detail = parsed.find((r) => r.status === 'rejected')?.reason?.message;
           throw new Error('FlashForward couldn’t import the required 28-day report. ' + (detail ?? 'Try again or choose Upload ZIP on this card.'));

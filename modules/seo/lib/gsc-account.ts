@@ -127,3 +127,19 @@ export function pickMessage(host: string, sites: GscSite[], key = false) {
     ? `None of your Search Console sites is exactly ${host}, but ${fits.map((s) => propertyName(s.property)).join(' or ')} includes it. ${key ? 'Pick it in the list next to the key file, choose the file again and press Connect' : 'Press This is my site next to it and Flash reads it'} (only ${host}’s pages are kept).`
     : `Your Google account${new Set(sites.map((s) => s.account)).size > 1 ? 's have' : ' has'} these Search Console sites: ${names}. None of them is ${host}. If your website moved, change its address in Connect your website; or add ${host} in Search Console (Add property), then press Retry.`;
 }
+
+/** A new site (SEO 1.13.0): Search Console has the site, but Google has no searches for it yet (0 clicks and 0
+ *  impressions, or "Processing data"). It's connected, not an error; the numbers come by themselves. */
+export function noDataYet(totals: any): boolean {
+  return !!totals?.at && !(Number(totals.clicks) > 0) && !(Number(totals.impressions) > 0);
+}
+/** What the owner reads then: why there's nothing, and what happens next (by key or in Chrome every night; an upload
+ *  is refreshed by the owner). */
+export function noDataNote(via: string) {
+  return 'Google has no searches for this site yet. New sites usually take a few days to a few weeks to show up. ' +
+    (via === 'upload' ? 'Upload a fresh ZIP in a week or two.' : 'Flash reads it again every night, and the numbers show up on their own.');
+}
+/** Search Console showed no data, but it had numbers before: Google catching up, not a new site. Nothing is replaced. */
+export function noDataAgainMessage(host: string) {
+  return `Search Console showed no data for ${host} today, though it had numbers before. That’s usually Google catching up for a day. Flash reads it again tonight; your last numbers are kept.`;
+}
