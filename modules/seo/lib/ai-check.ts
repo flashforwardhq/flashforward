@@ -10,6 +10,7 @@ import * as S from './store.ts';
 import * as data from './data.ts';
 import * as dbg from './debug-chrome.ts';
 import * as robot from './robot.ts';
+import { PAUSED_RE } from './google-pause.ts';
 
 export const ENGINE_NAME: Record<data.AiEngine, string> = { ai_overview: 'Google AI Overview', ai_mode: 'Google AI Mode', chatgpt: 'ChatGPT' };
 const ENGINES: data.AiEngine[] = ['ai_overview', 'ai_mode', 'chatgpt'];
@@ -58,6 +59,7 @@ export async function runAiCheck(ctx: StepContext, o: { ask?: typeof data.aiAnsw
   const brand = await S.brandNames(bid); // "Pillar", "Pillar AI", its domain… (Setup → Settings)
   const m = data.marketOf(site.goals?.market);
   const via = await aiSource(bid, ctx.input?.source as string | undefined);
+  const firstPass = site.first_pass === 'report' && !site.first_report_at;
   if (!via) throw new Error('That source isn’t connected.');
   if (via === 'debug_chrome' && !o.ask) await dbg.launch();
   const engines = (Array.isArray(ctx.input?.engines) ? ctx.input.engines : ENGINES).filter((e: string) => ENGINES.includes(e as data.AiEngine)) as data.AiEngine[];
@@ -113,6 +115,10 @@ export async function runAiCheck(ctx: StepContext, o: { ask?: typeof data.aiAnsw
       } catch (err: any) {
         rec.error = String(err?.message ?? err); rec.failed = true; row.status = 'err';
         const kind = failKind(err);
+        // A new site's first pass (1.16.1): Google refusing Debug Chrome for now isn't a lasting block. The check stops
+        // and carries on where it stopped once Google's break is over (input.fill), instead of going on without Google.
+        if (firstPass && SITE[e] === 'google' && PAUSED_RE.test(rec.error))
+          throw new Error(`${rec.error} The AI answers check carries on where it stopped after that (${out.asked} answer${out.asked === 1 ? '' : 's'} kept).`);
         if (kind === 'error' && ++broken >= 3) throw new Error(`The check stopped: ${rec.error} three times in a row. It isn’t counted as complete, so the questions it didn’t get to are asked tomorrow morning.`);
         const why = kind === 'timeout' && (slow[e] = (slow[e] ?? 0) + 1) >= 2 ? `it didn’t answer in time twice in a row (${rec.error})` : kind === 'blocked' ? rec.error : '';
         if (why) {
@@ -133,6 +139,12 @@ export async function runAiCheck(ctx: StepContext, o: { ask?: typeof data.aiAnsw
     if (!engines.some((x) => !blockedBy[SITE[x]])) break;
   }
   out.blocked = blockedBy;
+  // A new site's first pass (1.16.0): the first report needs real AI answers, so a check where no engine answered
+  // fails with why, and the owner is asked ("Your first plan is stuck") instead of the report going on without them.
+  if (site.first_pass === 'report' && !site.first_report_at && !out.asked && !have.size) {
+    const why = Object.entries(blockedBy).map(([k, b]) => `${SITE_NAME[k as 'google']}: ${b!.why}`).join('; ');
+    throw new Error(`No AI engine answered${why ? ` (${why})` : ''}. Flash never gets around a block: if Ready for you asks you to solve a check in Debug Chrome, do that, then press Try again.`);
+  }
   // Every question was asked on every site that didn't block us: the check is complete (a crash or a stop never gets here).
   out.complete = true;
   await noteRepeatedBlocks(bid, blockedBy).catch((e) => ctx.log(`couldn’t leave the note about blocks: ${e.message}`));

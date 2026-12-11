@@ -25,7 +25,7 @@ export type Site = {
   /** Names an AI answer may use for the business ("Pillar", "Pillar AI"); empty: made from its name and domain. */
   brand_names: string[];
   goals: { market?: string; lead?: string; buyers?: string };
-  gsc_via: '' | 'key' | 'chrome' | 'upload'; gsc_property: string; gsc_totals: any;
+  gsc_via: '' | 'key' | 'chrome'; gsc_property: string; gsc_totals: any;
   /** The Google account (email) that sees the property in Chrome (1.10.0); empty: not found yet. lib/gsc-account.ts */
   gsc_account: string;
   checks: Record<string, Check>;
@@ -91,18 +91,15 @@ type GscRows = { daily?: any[]; queries: any[]; pages: any[]; queries7?: any[]; 
 type DbWrite = (sql: string, params: unknown[]) => Promise<unknown>;
 
 export async function saveGsc(bid: number, via: 'key' | 'chrome', d: GscRows,
-  report?: { siteUrl: string; property: string; source: 'chrome' | 'upload'; totals: unknown }) {
+  report?: { siteUrl: string; property: string; source: 'chrome'; totals: unknown }) {
   await tx(async (client) => {
     const { rows: [site] } = await client.query('SELECT url, gsc_via FROM seo_sites WHERE business_id = $1 FOR UPDATE', [bid]);
     if (report && site?.url !== report.siteUrl) throw new Error('The business website changed. Refresh setup and try again.');
     const write: DbWrite = (sql, params) => client.query(sql, params);
     await saveGscRows(write, bid, via, d);
     if (!report) return;
-    const preserve = ['key', 'chrome'].includes(site.gsc_via) && report.source === 'upload';
-    await client.query(`UPDATE seo_sites SET gsc_totals = $2::jsonb, updated_at = now(),
-      gsc_via = CASE WHEN $3 THEN gsc_via ELSE $4 END,
-      gsc_property = CASE WHEN $3 THEN gsc_property ELSE $5 END WHERE business_id = $1`,
-    [bid, JSON.stringify(report.totals), preserve, report.source, report.property]);
+    await client.query(`UPDATE seo_sites SET gsc_totals = $2::jsonb, updated_at = now(), gsc_via = $3, gsc_property = $4 WHERE business_id = $1`,
+    [bid, JSON.stringify(report.totals), report.source, report.property]);
   });
 }
 

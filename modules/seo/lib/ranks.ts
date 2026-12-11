@@ -75,8 +75,12 @@ export async function runRankWatch(ctx: StepContext) {
 
   // 2. Google's first page, logged out.
   const src = await data.connected(bid);
-  const via: data.Source | null = src.dataforseo ? 'dataforseo' : src.treg ? 'treg' : src.debug_chrome ? 'debug_chrome' : null;
-  let read = 0, found = 0;
+  let via: data.Source | null = src.dataforseo ? 'dataforseo' : src.treg ? 'treg' : src.debug_chrome ? 'debug_chrome' : null;
+  // A new site's first pass (1.16.0): Google has to be read, so Flash starts Debug Chrome itself, and reading nothing
+  // fails the step with why (the competitor study and the first report need who ranks).
+  const firstPass = site.first_pass === 'report' && !site.first_report_at;
+  if (!via && firstPass) { note('Starting Debug Chrome to read Google'); via = 'debug_chrome'; }
+  let read = 0, found = 0, lastError = '';
   if (via && host) {
     if (via === 'debug_chrome') await dbg.launch();
     const m = data.marketOf(site.goals?.market);
@@ -94,8 +98,9 @@ export async function runRankWatch(ctx: StepContext) {
         await save(bid, { keyword: k, week, source: 'google', position: mine?.pos ?? null, url: mine?.url ?? '', via, top, ai: (r.ai?.links ?? []).slice(0, 15) });
         read++; if (mine) found++;
       } catch (e: any) {
+        lastError = String(e.message).slice(0, 200);
         note(`${k}: ${String(e.message).slice(0, 120)}`);
-        if (/instead of results|captcha|unusual traffic|bot check/i.test(e.message)) { // Google wants a person: stop, and ask the owner (1.7.0)
+        if (/instead of results|captcha|unusual traffic|bot check|refusing Debug Chrome/i.test(e.message)) { // Google wants a person: stop, and ask the owner (1.7.0)
           if (via === 'debug_chrome' && robot.isRobot(e.message)) { await robot.raiseRobot(bid, 'google', ctx.run); note('Google showed a robot check: Flash asks you to solve it (a task in Ready for you), then carries on'); }
           break;
         }
@@ -103,6 +108,8 @@ export async function runRankWatch(ctx: StepContext) {
       if (via === 'debug_chrome' && i < list.length - 1) await pause(20_000 + Math.random() * 15_000, ctx.signal);
     }
   } else note('No way to read Google yet (open debug Chrome on Setup, or connect DataForSEO / treg)');
+  if (firstPass && !read && !ctx.signal.aborted)
+    throw new Error(`Google couldn’t be read for any target search${lastError ? ` (${lastError})` : ''}. Open Debug Chrome on SEO & AEO → Setup and check it shows Google, then press Try again.`);
 
   const moves = await movers(bid, week);
   const summary = `Ranking watch: ${read ? `in Google's top 20 for ${found} of ${read} searches` : 'Google not read'}${site.gsc_property ? `, Search Console has ${fromGsc}` : ''}${moves.length ? ` · ${moves.slice(0, 3).map((x) => x.text).join('; ')}` : ''}`;

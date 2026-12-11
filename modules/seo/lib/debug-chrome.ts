@@ -17,8 +17,11 @@ export async function readPage(url: string, o?: { settleMs?: number; timeoutMs?:
 }
 
 /** A page that answered but isn't the real thing: a bot check, a consent wall, a login wall. */
+/** Google's own refusal page: "403. That's an error. Your client does not have permission to get URL…" (SEO 1.16.1). */
+export const FORBIDDEN_RE = /\b403\b[\s\S]{0,40}That[’']s an error|does not have permission to get URL|Error 403 \(Forbidden\)/i;
 export function blocked(p: PageRead): string {
   const s = `${p.title}\n${p.text.slice(0, 1500)}`;
+  if (FORBIDDEN_RE.test(s)) return 'Google’s “403 Forbidden” page';
   if (/just a moment|verify you are human|unusual traffic|captcha|are you a robot/i.test(s)) return 'a bot check';
   if (/before you continue|consent\.google/i.test(s) || /consent\./.test(p.url)) return 'a cookie consent page';
   if (/too many requests|rate limit|you(’|')ve reached (the|our) limit|try again later|unusual activity/i.test(s)) return 'a “too many requests” page';

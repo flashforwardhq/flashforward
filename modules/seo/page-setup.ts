@@ -12,7 +12,7 @@ const W = {
   err: {} as Record<string, string>,           // step → what went wrong, in plain words
   busy: '' as string,
   code: 'folder' as 'folder' | 'github',
-  gsc: 'chrome' as 'chrome' | 'key' | 'upload',
+  gsc: 'chrome' as 'chrome' | 'key',
   plannerTimer: 0,
   told: new Set<string>(),                     // "task:step" Flash already said was done
 };
@@ -248,7 +248,7 @@ function body(t: any, step: string, d: any): string {
             <button class="btn primary sm" type="submit" ${busy ? 'disabled' : ''}>Save</button></form>` + err('goals', d);
     }
     case 'gsc': {
-      const tabs = `<div class="cn-tabs">${[['chrome', 'In Chrome'], ['upload', 'Upload ZIP'], ['key', 'By key']].map(([k, l]) => `<button class="mk-cat ${W.gsc === k ? 'on' : ''}" data-act="seoGscTab" data-arg="${k}" aria-pressed="${W.gsc === k}">${l}</button>`).join('')}</div>`;
+      const tabs = `<div class="cn-tabs">${[['chrome', 'In Chrome'], ['key', 'By key']].map(([k, l]) => `<button class="mk-cat ${W.gsc === k ? 'on' : ''}" data-act="seoGscTab" data-arg="${k}" aria-pressed="${W.gsc === k}">${l}</button>`).join('')}</div>`;
       if (W.gsc === 'chrome') {
         const savedError = d?.gsc?.error;
         return tabs + googleSignIn(d, 'gsc') + p('Once the property appears in Search Console, return here and select <b>Read it in Chrome</b>.')
@@ -259,16 +259,6 @@ function body(t: any, step: string, d: any): string {
           + (busy ? '' : signInButton(d, savedError || W.err.gsc) + sitePicker(t.id, d))
           + btn('seoRunStep', `${t.id}|gsc`, busy ? 'Reading…' : savedError || W.err.gsc ? 'Retry read in Chrome' : 'Read it in Chrome', true, busy || !!W.busy || !!liveRun('google_download'))
           + (busy ? '' : err('gsc', { site: { checks: { gsc: savedError ? { ok: false, note: savedError } : null } } })) + runBox('gsc');
-      }
-      if (W.gsc === 'upload') {
-        return tabs + p('Import a snapshot of your Search Console numbers. Upload a new report whenever you want to refresh it.')
-          + ol([
-            `In <a href="https://search.google.com/search-console" target="_blank" rel="noopener noreferrer">Search Console</a>, open the property for <b>${esc(host(d))}</b> and go to <b>Performance → Search results</b>.`,
-            'Select <b>Last 28 days</b> and <b>Web</b>. Clear any other report filters, then choose <b>Export → Download CSV</b>.',
-            'Choose the original ZIP below. You can also include the 7-day and 3-month ZIPs.',
-          ])
-          + `<form class="cn-f col" data-form="mod:seoGscUpload" data-arg="${esc(t.id)}"><label class="ss-l">Search Console ZIP files<input class="in" type="file" name="reports" accept=".zip,application/zip" multiple required ${busy ? 'disabled' : ''}></label><button class="btn primary sm" type="submit" ${busy ? 'disabled' : ''}>${busy ? 'Importing…' : 'Import report'}</button></form>`
-          + err('gsc', d);
       }
       return tabs + p(`A read-only service account: Search Console every day, with the daily numbers, and no Claude needed. About 5 minutes, once:`)
         + ol(['In <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud</a>, create a project (any name).',
@@ -358,9 +348,9 @@ const SAID: Record<string, (d: any) => string> = {
   goals: () => 'Saved. I’ll aim for searches that bring those buyers.',
   gsc: (d) => {
     const totals = d.gsc?.totals ?? {};
-    const source = totals.via === 'upload' ? 'Search Console report imported. Upload a fresh ZIP to refresh it.' : 'Search Console is connected.';
+    const source = 'Search Console is connected.';
     // A new site (1.13.0): connected, nothing to show yet.
-    if (noDataYet(totals)) return `${source} ${noDataNote(totals.via)}`;
+    if (noDataYet(totals)) return `${source} ${noDataNote()}`;
     const missing = totals.missingRanges?.length ? ` Optional ranges still missing: ${totals.missingRanges.join(', ')}.` : '';
     return `${source} The 28-day report shows **${(totals.clicks ?? 0).toLocaleString()} clicks** and ${(totals.impressions ?? 0).toLocaleString()} impressions${totals.asOf ? ` through ${totals.asOf}` : ''}.${missing}`;
   },
@@ -475,7 +465,7 @@ export const setupActions: Record<string, (arg: string, el: HTMLElement) => void
       .then((r: any) => { W.busy = ''; if (r?.folder) return call(tid, 'code', 'saveCode', { source: 'folder', folder: r.folder }); h.render(); })
       .catch((e: any) => { W.busy = ''; W.err.code = e.message; h.render(); });
   },
-  seoGscTab: (a) => { if (a === 'chrome' || a === 'upload' || a === 'key') W.gsc = a; W.err.gsc = ''; h.render(); },
+  seoGscTab: (a) => { if (a === 'chrome' || a === 'key') W.gsc = a; W.err.gsc = ''; h.render(); },
   seoGscPick: (a) => {
     const i = a.indexOf('|');
     runSetupStep(a.slice(0, i), 'gsc', { property: a.slice(i + 1) });
@@ -504,24 +494,6 @@ export const setupActions: Record<string, (arg: string, el: HTMLElement) => void
     if (file.size > 20_000) { W.err.gsc = 'That file is too big to be a key file.'; h.render(); return; }
     const property = ((f as HTMLFormElement).elements.namedItem('property') as HTMLSelectElement | null)?.value || undefined;
     void file.text().then((key) => { (f as HTMLFormElement).reset(); return call(a, 'gsc', 'connectGsc', { key, property }); });
-  },
-  seoGscUpload: (tid, f) => {
-    const files = Array.from(((f as HTMLFormElement).elements.namedItem('reports') as HTMLInputElement).files ?? []);
-    if (!files.length || files.length > 3 || files.some((file) => file.size > 8 * 1024 * 1024) ||
-        files.reduce((sum, file) => sum + file.size, 0) > 12 * 1024 * 1024) {
-      W.err.gsc = 'Choose one to three ZIPs under 8 MB each and 12 MB total.';
-      h.render(); return;
-    }
-    W.busy = 'gsc'; W.err.gsc = ''; h.render();
-    const read = (file: File) => new Promise<{ name: string; data: string }>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve({ name: file.name, data: String(reader.result).split(',')[1] ?? '' });
-      reader.onerror = () => reject(new Error('Chrome couldn’t read the selected ZIP. Choose it again.'));
-      reader.readAsDataURL(file);
-    });
-    void Promise.all(files.map(read)).then((reports) => call(tid, 'gsc', 'importGsc', { files: reports })).catch((e) => {
-      W.busy = ''; W.err.gsc = e.message; h.render();
-    });
   },
   seoPlannerCheck: (tid, f) => {
     const url = ((f as HTMLFormElement).elements.namedItem('url') as HTMLInputElement).value.trim();

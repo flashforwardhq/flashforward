@@ -133,11 +133,11 @@ export function pickMessage(host: string, sites: GscSite[], key = false) {
 export function noDataYet(totals: any): boolean {
   return !!totals?.at && !(Number(totals.clicks) > 0) && !(Number(totals.impressions) > 0);
 }
-/** What the owner reads then: why there's nothing, and what happens next (by key or in Chrome every night; an upload
- *  is refreshed by the owner). */
-export function noDataNote(via: string) {
+/** What the owner reads then: why there's nothing, and what happens next (Flash reads it every night, in Chrome or by
+ *  key; uploading a ZIP was removed in 1.16.0). */
+export function noDataNote() {
   return 'Google has no searches for this site yet. New sites usually take a few days to a few weeks to show up. ' +
-    (via === 'upload' ? 'Upload a fresh ZIP in a week or two.' : 'Flash reads it again every night, and the numbers show up on their own.');
+    'Flash reads it again every night, and the numbers show up on their own.';
 }
 /** Search Console showed no data, but it had numbers before: Google catching up, not a new site. Nothing is replaced. */
 export function noDataAgainMessage(host: string) {

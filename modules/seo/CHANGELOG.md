@@ -4,6 +4,37 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a check, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.16.1 (2026-12-11)
+
+Needs app 1.14.0. **Google refusing Debug Chrome** (`lib/google-pause.ts`). In the first real pass, Google answered the
+ranking watch with "403. That's an error. Your client does not have permission…" after about 20 searches in 6
+minutes, and Flash saved every search as "not in the top 20".
+- That page is now a block (`debug-chrome.ts → blocked`), never a result.
+- After one, Google gets a 2-hour break: no Google read from this computer, then Flash carries on by itself. No task
+  (there's nothing to click); the Game plan says "Starts at 20:15: Google refused Debug Chrome…". Only 3 refusals of
+  one step in a day raise "Your first plan is stuck".
+- A Google search read in the last 6 hours is reused (the ranking watch right after "Google results", the AI
+  Overview of the same search), not read again.
+- The first pass leaves 30 minutes between two steps that read Google.
+- In the first pass, the AI answers check stops when Google refuses and carries on where it stopped after the break.
+
+## 1.16.0 (2026-12-11)
+
+Needs app 1.14.0. **The first pass, connected first** (owner's calls, DECISIONS.md 2026-12-11).
+- Only the audit starts before setup is done; the rest waits for Chrome, Debug Chrome, the goals, Search Console and
+  Keyword Planner (`lib/setup.ts → passGate`). The Game plan says "Waiting for you: …", why a queued step hasn't
+  started (the loop's reason), and when quiet hours end.
+- The pass's jobs run like work the owner started (`now`): past the daily limit (they still count), tried twice. They
+  aren't queued in quiet hours.
+- **Your first plan is stuck**: one task as soon as a step fails, with what failed and why, and Try again (step
+  `pass_retry`). Not while a task about the cause is open; it closes once the steps work. The pass no longer uses
+  `firstRun()` (`passRun` / `passNext` instead), so no "… keeps failing" task for it.
+- A failed step runs again as soon as its cause is fixed (`FIX_SIGNALS`: a check passed, a task closed); any Search
+  Console read that worked counts for step 2.
+- Ranking watch starts Debug Chrome itself in the first pass and fails when it read nothing; the AI answers check fails
+  when no engine answered.
+- Uploading a Search Console ZIP is removed (the tab, the `importGsc` route, the upload branches).
+
 ## 1.15.0 (2026-12-11)
 
 Needs app 1.14.0. The extra failure points (onboarding, after the 7 phases).

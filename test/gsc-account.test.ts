@@ -141,8 +141,7 @@ test('a new site with no data yet counts as connected, with a plain note', () =>
   const t = combineGscExports([{ days: 28, queries: [], pages: [], dates: [] }]).totals;
   assert.equal(t.clicks, 0); assert.equal(t.impressions, 0); assert.equal(t.position, 0);
   assert.equal(noDataYet({ ...t, at }), true);
-  assert.match(noDataNote('chrome'), /no searches for this site yet.*every night/);
-  assert.match(noDataNote('upload'), /Upload a fresh ZIP/);
-  assert.doesNotMatch(noDataNote('chrome'), /error|failed|couldn/i);
+  assert.match(noDataNote(), /no searches for this site yet.*every night/);
+  assert.doesNotMatch(noDataNote(), /error|failed|couldn|upload|ZIP/i);
   assert.match(noDataAgainMessage('acme.com'), /last numbers are kept/);
 });

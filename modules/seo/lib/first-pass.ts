@@ -26,7 +26,10 @@ export const FIRST_PASS: PassStep[] = [
 /**
  * A new site's first pass (1.5.0, seo_sites.first_pass = 'report'): every research step, none skipped, and the first
  * report only once all of them are done. It waits for as long as a step needs: a step that can't do its part fails
- * with the reason, is tried again each morning, becomes a Flash task after 3 failed days, and the rest waits for it.
+ * with the reason, and the rest waits for it. Since 1.16.0 (owner's call, 2026-12-11): only the audit starts before
+ * everything the pass reads is connected (setup.ts → passGate); a failed step is tried once more 5 minutes later, then
+ * one task, "Your first plan is stuck", asks the owner at once; it runs again as soon as its cause is fixed
+ * (FIX_SIGNALS), else each morning.
  *
  *   audit → gsc_read → research_seeds → kw_planner → serp_read → research ─┬→ questions → ai_check ──┐
  *                                                                          ├→ rank_watch → serp_study ┼→ first_report
@@ -49,19 +52,96 @@ export const REPORT_PASS: PassStep[] = [
 
 /** Where each step of a pass is, for the Game plan before the first report. */
 export type PassRow = { step: string; label: string; status: 'done' | 'running' | 'queued' | 'retry' | 'you' | 'waiting'; detail: string; at: string | null };
-export function passRows(steps: PassStep[], last: Record<string, { status: string; error?: string; summary?: string; at?: string } | null | undefined>, failing: Set<string>): PassRow[] {
+/**
+ * What else the Game plan knows (1.16.0): `gate`, the setup tasks the pass still waits for (the audit doesn't);
+ * `reasons`, why a queued step hasn't started (the loop's words); `stuck`, failed steps the "Your first plan is stuck"
+ * task asks the owner about; `quietUntil`, when quiet hours end if they hold the next step.
+ */
+export type PassRowsMore = { gate?: string; reasons?: Record<string, string>; stuck?: Set<string>; quietUntil?: string; pauses?: Record<string, string> };
+export function passRows(steps: PassStep[], last: Record<string, { status: string; error?: string; summary?: string; at?: string } | null | undefined>, failing: Set<string>, more: PassRowsMore = {}): PassRow[] {
   const done = new Set(steps.filter((s) => last[s.step]?.status === 'done').map((s) => s.step));
   const ever = (s: string) => done.has(s);
+  const gated = (s: PassStep) => !!more.gate && s.step !== 'audit';
   return steps.map((s) => {
     const r = last[s.step];
-    if (r?.status === 'done') return { step: s.step, label: s.label, status: 'done', detail: r.summary ?? '', at: r.at ?? null };
-    if (r?.status === 'running') return { step: s.step, label: s.label, status: 'running', detail: '', at: r.at ?? null };
-    if (r?.status === 'queued') return { step: s.step, label: s.label, status: 'queued', detail: '', at: r.at ?? null };
-    if (failing.has(s.step)) return { step: s.step, label: s.label, status: 'you', detail: r?.error ?? '', at: r?.at ?? null };
-    if (r && (r.status === 'failed' || r.status === 'stopped')) return { step: s.step, label: s.label, status: 'retry', detail: r.error ?? '', at: r.at ?? null };
+    const row = (status: PassRow['status'], detail: string, at: string | null = r?.at ?? null): PassRow => ({ step: s.step, label: s.label, status, detail, at });
+    if (r?.status === 'done') return row('done', r.summary ?? '');
+    if (r?.status === 'running') return row('running', '');
+    if (r?.status === 'queued') return row('queued', more.reasons?.[s.step] ?? '');
+    if (failing.has(s.step)) return row('you', r?.error ?? '');
+    const waitDeps = s.after.some((a) => !ever(a));
+    if (!waitDeps && !gated(s) && more.pauses?.[s.step] && !more.stuck?.has(s.step) && r?.status !== 'skipped') return row('waiting', more.pauses[s.step], null);
+    if (more.stuck?.has(s.step)) return row('you', `${String(r?.error ?? 'It failed.').replace(/\s+$/, '')} Fix it, then press Try again on “Your first plan is stuck” in Ready for you.`);
     const wait = s.after.filter((a) => !ever(a)).map((a) => steps.find((x) => x.step === a)?.label ?? a);
-    return { step: s.step, label: s.label, status: 'waiting', detail: wait.length ? `After ${wait.join(' and ')}` : 'Next', at: null };
+    if (!wait.length && gated(s)) return row('you', `Waiting for you: ${more.gate}`, null);
+    if (r?.status === 'skipped') return row('retry', 'You stopped it. Flash tries again tomorrow morning.');
+    if (r?.status === 'failed') return row('retry', r.error ?? '');
+    if (wait.length) return row('waiting', `After ${wait.join(' and ')}`, null);
+    return row('waiting', more.quietUntil ? `Starts at ${more.quietUntil}, after quiet hours` : 'Next', null);
   });
+}
+
+// ---------------------------------------------------------------- a new site's pass, step by step (1.16.0)
+/**
+ * What can fix a failed step: a check that passed, a task that closed, or a read that worked, after the failure. Each
+ * step listens only to what can break it, so an unrelated fix never costs an agent run.
+ *   agent         the agent CLI's "Sign in … again" task closed
+ *   chrome        the connected Chrome works again (SEO's Chrome check, or the Chrome tasks closed)
+ *   google        the "Sign in to Google" task closed
+ *   gsc           Search Console connected, or read, again
+ *   planner       the Keyword Planner check passed
+ *   debug_chrome  the Debug Chrome check passed
+ *   robot         the owner solved a robot check
+ */
+export type FixSignal = 'agent' | 'chrome' | 'google' | 'gsc' | 'planner' | 'debug_chrome' | 'robot';
+export const FIX_SIGNALS: Record<string, FixSignal[]> = {
+  audit: ['agent'],
+  gsc_read: ['agent', 'chrome', 'google', 'gsc'],
+  research_seeds: ['agent'],
+  kw_planner: ['agent', 'chrome', 'google', 'planner'],
+  serp_read: ['debug_chrome', 'robot'],
+  research: ['agent'],
+  questions: ['agent'],
+  ai_check: ['debug_chrome', 'robot'],
+  rank_watch: ['debug_chrome', 'robot'],
+  serp_study: ['agent'],
+  index_watch: ['agent', 'chrome', 'google', 'gsc'],
+  first_report: ['agent'],
+};
+
+/** The date (YYYY-MM-DD) and hour of `at` on a business's clock (as src/first-run.ts judges a day). */
+export function localDay(tz: string, at: Date) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit' })
+    .formatToParts(at).map((x) => [x.type, x.value]));
+  return { day: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) };
+}
+
+export type PassNext = 'done' | null | { kind: 'first' } | { kind: 'fixed'; at: string } | { kind: 'retry'; day: string };
+/**
+ * One step of a new site's pass: done, nothing to queue (waiting, running, or not its time), or what to queue. Like
+ * firstRun() (src/first-run.ts): never tried, now; failed or stopped, the next morning, once a day, up to `failDays`
+ * days. Added: a step that failed and whose cause was fixed afterwards (`fixedAt`) runs again at once. After 3 failed
+ * days the owner's "Your first plan is stuck" task is what's left, not a task of its own.
+ * `runs` are the step's runs, newest first.
+ */
+export function passNext(runs: { status: string; at: Date | string }[], o: { fixedAt: Date | null; now: Date; tz: string; retryHour: number; failDays: number }): PassNext {
+  if (runs.some((r) => r.status === 'done')) return 'done';
+  if (runs.some((r) => r.status === 'queued' || r.status === 'running')) return null;
+  if (!runs.length) return { kind: 'first' };
+  const last = runs[0];
+  if (last.status === 'failed' && o.fixedAt && o.fixedAt > new Date(last.at)) return { kind: 'fixed', at: o.fixedAt.toISOString() };
+  const failDays = new Set(runs.filter((r) => r.status === 'failed').map((r) => localDay(o.tz, new Date(r.at)).day));
+  if (failDays.size >= o.failDays) return null;
+  const today = localDay(o.tz, o.now);
+  if (localDay(o.tz, new Date(last.at)).day === today.day || today.hour < o.retryHour) return null;
+  return { kind: 'retry', day: today.day };
+}
+
+/** The "Your first plan is stuck" task's words: each failed step with why, and what happens next. */
+export function stuckText(failed: { label: string; error: string }[]) {
+  const lines = failed.map((f) => `${f.label}: ${String(f.error || 'it failed without saying why').replace(/\s+/g, ' ').slice(0, 300)}`);
+  return `${failed.length === 1 ? 'This step failed' : `${failed.length} steps failed`}, so the steps after ${failed.length === 1 ? 'it wait' : 'them wait'}. ${lines.join(' · ')}. `
+    + 'Fix what it says, then press Try again. Flash also tries again by itself tomorrow morning, and right away once the cause is fixed. This task closes by itself once it works.';
 }
 
 /** firstRun() from src/first-run.ts, bound to one business and tool. */

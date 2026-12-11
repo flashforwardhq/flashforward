@@ -215,7 +215,7 @@ function realOverview(): string {
       <div class="an-ax">${both ? '<span>30 days before</span><span>Last 30 days</span>' : `<span>${D60[0].w}</span><span>${D60[D60.length - 1].w}</span>`}</div></div>`;
   } else if (T?.at) {
     visits = `<div class="an-row"><span class="an-n">${fmt(T.clicks ?? 0)}</span></div>
-      <p class="an-sub">${noDataYet(T) ? esc(noDataNote(T.via)) : `in the last ${T.days ?? 28} days, from ${fmt(T.impressions ?? 0)} times you showed up (${((T.ctr ?? 0) * 100).toFixed(1)}% clicked).`}</p>
+      <p class="an-sub">${noDataYet(T) ? esc(noDataNote()) : `in the last ${T.days ?? 28} days, from ${fmt(T.impressions ?? 0)} times you showed up (${((T.ctr ?? 0) * 100).toFixed(1)}% clicked).`}</p>
       <div class="an-viz">${NR}</div>`;
   } else visits = NR;
 
@@ -770,7 +770,7 @@ function rtRows(): any[] {
     about: 'For about 5 target searches a week (oldest first, or where the top 3 changed): reads the pages Google ranks highest and yours, then writes a brief: what searchers want, what every top page has, why #1 is #1, what yours lacks, and what you can add that nobody has.',
     why: 'Every page change and new page starts from the brief, so Flash writes what is working for that search, not guesses.',
     when: 'Mondays, after the ranking watch', last: K.targets.some((k: any) => k.brief) ? `${K.targets.filter((k: any) => k.brief).length} of ${K.targets.length} searches have a brief` : 'Not run yet' });
-  if (D?.gsc?.property && D.gsc.via !== 'upload') real.push({ every: 'Weekly', what: 'Watch Google’s indexing problems', real: true,
+  if (D?.gsc?.property) real.push({ every: 'Weekly', what: 'Watch Google’s indexing problems', real: true,
     about: D.gsc.via === 'key' ? 'Asks Google (URL Inspection) whether your target pages and most-clicked pages are indexed, and why not.' : 'Reads Search Console’s indexing report and matches Google’s URL lists to the Pages tab. Uses URL Inspection for priority pages missing from the lists.',
     why: 'A page Google doesn’t index can’t rank. A new problem, or one that grows, goes on the Game plan the same day.',
     when: live(D.indexing?.run) ? 'Running now' : 'Mondays from 09:00', run: live(D.indexing?.run) ? '' : 'seoIndexWatch',
@@ -844,7 +844,7 @@ function setup(c: ViewCtx): string {
     <section class="card"><div class="sec-h"><h3>Google Search Console</h3>
         ${site.gsc_property ? `<div class="hd-r">${ok}${kebab('gsc', 'seoDisc', 'gsc')}</div>` : go('google', 'Connect')}</div>
       <div class="li-row">${svcLogo('gsc', 30)}<div class="grow"><b>${site.gsc_property ? esc(site.gsc_property.replace(/^sc-domain:/, '')) : 'Not connected'}</b>
-        <span>${site.gsc_property ? `${site.gsc_via === 'key' ? 'By key, every day' : site.gsc_via === 'upload' ? 'Uploaded report · manual refresh' : 'Read in Chrome'}${T.at ? noDataYet(T) ? ' · no searches yet' : ` · ${fmt(T.clicks ?? 0)} clicks in ${T.days ?? 28} days` : ''}${T.wider ? ` · totals and searches cover all of ${esc(String(T.wider).replace(/^sc-domain:/, ''))}` : ''}` : 'Without it, Analytics has no Google numbers'}</span></div></div></section>
+        <span>${site.gsc_property ? `${site.gsc_via === 'key' ? 'By key, every day' : 'Read in Chrome'}${T.at ? noDataYet(T) ? ' · no searches yet' : ` · ${fmt(T.clicks ?? 0)} clicks in ${T.days ?? 28} days` : ''}${T.wider ? ` · totals and searches cover all of ${esc(String(T.wider).replace(/^sc-domain:/, ''))}` : ''}` : 'Without it, Analytics has no Google numbers'}</span></div></div></section>
     <section class="card"><div class="sec-h"><h3>Website</h3>
         ${site.source ? `<div class="hd-r">${ok}${kebab('site', 'seoDisc', 'site')}</div>` : go('website', site.url ? 'Continue' : 'Connect')}</div>
       <div class="li-row">${svcLogo(site.source === 'github' ? 'github' : 'site', 30) || `<span class="rv-av">${icon('globe', 14)}</span>`}<div class="grow"><b>${site.url ? esc(site.url.replace(/^https?:\/\//, '')) : 'Not connected'}${site.platform ? ` · ${esc(site.platform)}` : ''}${site.host ? ` on ${esc(site.host)}` : ''}</b>
@@ -1076,7 +1076,7 @@ function targetsPreview(r: any, c: any): string {
 /** Site-wide counts are available on demand. Individual results appear inside each page. */
 function indexingDetails(): string {
   const I = D?.indexing;
-  const connected = D?.gsc?.property && D.gsc.via !== 'upload';
+  const connected = !!D?.gsc?.property;
   if (!connected && !I?.totals) return '';
   const t = I?.totals ?? {};
   const run = I?.run;
@@ -1106,7 +1106,7 @@ function pagesTab(): string {
   const bad = list.filter((r) => r.health && (r.health.fail || r.health.warn)).length;
   const badge = (r: any) => !r.health ? '' : r.health.fail ? `<span class="chip c-red">${r.health.fail} to fix</span>` : r.health.warn ? `<span class="chip c-yellow">${r.health.warn} to watch</span>` : `<span class="chip c-green">All good</span>`;
   const googleIndex = (i: any) => {
-    if (!i && (!D?.gsc?.property || D.gsc.via === 'upload')) return '';
+    if (!i && !D?.gsc?.property) return '';
     const checked = D?.indexing?.totals?.at;
     return `<div class="pg-google sm-t"><b>Google indexing</b>
       <span>${i ? (i.indexed ? 'Indexed' : `Not indexed${i.reason && i.reason !== 'Not indexed' ? ` · ${esc(i.reason)}` : ''}`) : 'Not yet verified'}</span>

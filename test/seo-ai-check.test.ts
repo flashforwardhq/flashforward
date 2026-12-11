@@ -124,10 +124,16 @@ test('failed answers are kept but left out of the numbers; no AI Overview is a r
 });
 
 test('both sites blocked: the check stops early and is still complete', async () => {
+  await S.patchSite(bid, { first_report_at: new Date().toISOString() } as any); // a site past its first pass
   const r = await check(() => { throw new dbg.EngineError('The page showed a bot check instead of results.', 'blocked'); });
   assert.equal(r.output.complete, true);
   assert.ok(r.output.blocked.google && r.output.blocked.chatgpt);
   assert.equal((await saved()).length, 2, 'one try on each site, then nothing more');
+});
+
+test('in the first pass (SEO 1.16.0), a check where no engine answered fails with why instead of passing empty', async () => {
+  await assert.rejects(check(() => { throw new dbg.EngineError('The page showed a bot check instead of results.', 'blocked'); }),
+    /No AI engine answered \(Google: .*bot check.*ChatGPT: .*\)\. Flash never gets around a block/);
 });
 
 test('our own side breaking is a crash, not a complete check', async () => {

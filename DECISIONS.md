@@ -8,6 +8,46 @@ How to add one: date, the decision in plain words, **Why**, and where it's built
 
 ## 2026-12-11
 
+- **When Google refuses Debug Chrome ("403 Forbidden"), Flash never saves it as a result: it gives Google a 2-hour
+  break and carries on by itself, without a task.** It also reuses a search it read in the last few hours instead of
+  asking Google again, and leaves 30 minutes between two first-pass steps that read Google. Only if the same step is
+  refused 3 times in a day does "Your first plan is stuck" ask you. **Why:** the ranking watch read 10 searches right
+  after "Google results" read 10, Google refused, and Flash saved "not in the top 20" for every one. The 7 wrong rows
+  were deleted with the owner's yes. *Built: SEO 1.16.1.*
+- **The SEO first pass waits until everything it reads is connected.** Only the site audit starts as soon as the
+  website is connected; the rest waits for Chrome, Debug Chrome, your goals, Search Console and Keyword Planner, and
+  the Game plan says "Waiting for you: …". **Why:** step 2 (Search Console) ran before Search Console was connected,
+  failed, and then waited until the next morning even after the owner connected it; and research ran without the
+  market set. This replaces "get it done yourself first" for the first pass only. *Built: SEO 1.16.0.*
+- **A failed first-pass step asks you at once, with one task: "Your first plan is stuck".** It says what failed and
+  why, with Try again; Flash first tries once more by itself 5 minutes later. No second task when one already asks
+  about the cause (Chrome, Google sign-in, a robot check); none when you stopped the step; it closes by itself once
+  the steps work. **Why:** the first pass decides the Game plan, so waiting 3 days for a "keeps failing" task was too
+  late. *Built: SEO 1.16.0.*
+- **A failed step runs again as soon as its cause is fixed**, not the next morning: a check that passed or a task that
+  closed after the failure starts it again; any Search Console read that worked counts for step 2. **Why:** the
+  owner's Search Console read worked at 12:43 but step 2 still said "Trying again tomorrow". *Built: SEO 1.16.0.*
+- **The first pass doesn't wait for the daily limit** (its runs still count) and doesn't run in quiet hours; a waiting
+  step says why. **Why:** the first pass takes about 9 agent runs plus setup's, and the default limit is 10, so a new
+  owner's plan would have stopped halfway with no reason given. *Built: SEO 1.16.0.*
+- **No step of the first pass passes empty.** Ranking watch starts Debug Chrome itself, and it and the AI answers check
+  fail with why when they read nothing. **Why:** the first report was written without competitor data when Debug
+  Chrome happened to be closed. *Built: SEO 1.16.0.*
+- **Search Console connects in Chrome or by key; uploading a ZIP is removed.** A Google sign-in comes later as the
+  third way. **Why:** the owner doesn't allow it; the upload also couldn't give the indexing report, so the first
+  report could never come. *Built: SEO 1.16.0.*
+- **Flash closes every Chrome tab and window it opened when the job ends, unless a task asks you to look at that
+  tab.** Done, failed or stopped by you: closed. Kept open only when Flash raises a task in Ready for you about it
+  (Keyword Planner waiting for you to pick your Google Ads account, a Google sign-in, a robot check); it closes once
+  that task closes. Only tabs Flash opened in that job, never yours. FlashForward's own code decides, not Claude.
+  **Why:** a failed or stopped job's tab is clutter unless Flash wants you to see it, and then it says so with a task.
+  *How FlashForward closes them in the owner's own Chrome: not decided yet.*
+- ~~**Flash closes the Chrome tabs and windows it opened, but only when the job is finished.** A job that isn't
+  finished (it stopped, failed, or left a tab for you to act in, like Keyword Planner waiting for you to pick your
+  Google Ads account) leaves its tabs open; a tab waiting for you closes once that step is done. Everywhere Flash
+  works in Chrome. **Why:** onboarding's Search Console check left its Claude in Chrome tab group open after it was
+  done; but closing a tab while something is still unfinished would lose what the owner needs to see or do.~~
+  Changed the same day: see above.
 - **Several Search Console sites: Flash lists them and you pick yours; a bigger property is allowed.** When no
   property is exactly the website, Flash shows the sites your accounts have. The whole domain (acme.com for
   blog.acme.com) can be picked: Flash keeps only your site's pages and says the totals cover the whole domain.

@@ -43,6 +43,22 @@ study, Google indexing → the first report (`lib/first-report.ts`). Until the r
 `noted` and nothing is worked; the Game plan shows the steps. The report waits for as long as a step needs. Businesses
 from before 1.5.0 (`seo_sites.first_pass = 'legacy'`) keep the flow below.
 
+**Everything connected first (1.16.0, owner's call 2026-12-11).** Only the audit starts as soon as the website is
+connected. The rest waits until Chrome, Debug Chrome, the goals, Search Console and Keyword Planner are done in setup
+(`lib/setup.ts → passGate`); the Game plan says "Waiting for you: …". The pass's jobs don't wait for the daily limit
+(they still count toward it) and don't start in quiet hours. A failed step is tried once more 5 minutes later; then one
+task, **Your first plan is stuck**, says what failed and why, with Try again (`pass_retry`), unless a task about the
+cause is already open (Chrome, Google sign-in, a robot check, the agent signed out). A failed step runs again as soon as
+its cause is fixed (a check passed or such a task closed after the failure: `FIX_SIGNALS`), else each morning. Any
+Search Console read that worked counts for step 2. Ranking watch starts Debug Chrome itself and, like the AI answers
+check, fails when it read nothing, instead of passing empty. Search Console connects in Chrome or by key; uploading a
+ZIP was removed.
+
+**Google refusing Debug Chrome (1.16.1, `lib/google-pause.ts`).** Google's "403 Forbidden" page is a block, never a
+result. After one, no Google read from this computer for 2 hours, then Flash carries on by itself (no task; 3 refusals of
+one step in a day raise "Your first plan is stuck"). A search read in the last 6 hours is reused. The first pass leaves
+30 minutes between two steps that read Google (`GOOGLE_READERS`).
+
 **Targets that aren't moving (1.5.0, every site).** Each week (and in the first report) plain code compares every
 target search's last 28 days with the 28 before (`lib/trend.ts`, `lib/stuck.ts`). Top 5: the page is left as it is.
 Below it: climbing is left alone; neither place nor impressions moving means a task is required (the review picks the

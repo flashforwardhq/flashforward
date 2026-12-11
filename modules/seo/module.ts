@@ -34,7 +34,6 @@
 // an Ads account. The later volume read enters the requested keywords.
 import { homedir } from 'node:os';
 import { readFile, stat } from 'node:fs/promises';
-import { basename } from 'node:path';
 import { relay } from '../../src/flash.ts';
 import { AGENTS, defaultAgent, savedAgent } from '../../src/agents.ts';
 import { agentChrome } from '../../src/chrome.ts';
@@ -42,14 +41,16 @@ import { checkChromeNow, chromeFailed, withDownloadChallenge } from '../../src/a
 import { chooseFolder } from '../../src/choose-folder.ts';
 import { chainState, chromeChain, saveAsMessage } from '../../src/chrome-doctor.ts';
 import type { ThinkOptions, ThinkResult } from '../../src/brain.ts';
-import { startNow } from '../../src/heartbeat.ts';
+import { startNow, loopState } from '../../src/heartbeat.ts';
 import * as store from '../../src/store.ts';
 import { runSummarize, unsummed } from './lib/summary.ts';
 import { seoFollowUp, asksBack } from './lib/followup.ts';
 import { startFollowUp } from '../../src/followup.ts';
 import { q } from '../../src/db.ts';
-import { firstRun } from '../../src/first-run.ts';
-import { firstPass, REPORT_PASS, passRows } from './lib/first-pass.ts';
+import { firstRun, RETRY_HOUR, FAIL_DAYS } from '../../src/first-run.ts';
+import { businessLoop, inQuiet } from '../../src/loop-settings.ts';
+import { brokenId, connectId } from '../../src/chrome-tasks.ts';
+import { firstPass, REPORT_PASS, passRows, passNext, FIX_SIGNALS, stuckText, type PassStep } from './lib/first-pass.ts';
 import { runFirstReport } from './lib/first-report.ts';
 import { secretOf, disconnect } from '../../src/connectors.ts';
 import { today, isoWeek } from '../../src/files.ts';
@@ -57,7 +58,8 @@ import type { Tool, StepContext } from '../../src/tools/types.ts';
 import type { FollowUpDrafts, ReadyHookMap } from '../../src/ready-hooks.ts';
 import * as S from './lib/store.ts';
 import * as acct from './lib/gsc-account.ts';
-import { syncSetup, claudeExtension } from './lib/setup.ts';
+import { syncSetup, claudeExtension, passGate } from './lib/setup.ts';
+import * as gp from './lib/google-pause.ts';
 import { checkProof } from './lib/check.ts';
 import { siteUrl, readHome, sitemapUrls, fileFor, readFolder, readGithub, platformFromFiles } from './lib/site.ts';
 import * as gsc from './lib/gsc.ts';
@@ -224,7 +226,7 @@ ${DATA}`,
   return { ok: false, phase: 'needs_browser', tab, note: 'Open Tools → Planning → Keyword Planner in the business’s Ads account, then select Continue.' };
 }
 
-async function saveGscExport(bid: number, site: S.Site, property: string, source: 'chrome' | 'upload', reports: ReturnType<typeof readGscExport>[]) {
+async function saveGscExport(bid: number, site: S.Site, property: string, source: 'chrome', reports: ReturnType<typeof readGscExport>[]) {
   const data = combineGscExports(reports);
   // A bigger property (1.12.0): the totals and searches cover the whole domain; the card says so.
   const totals = { ...data.totals, via: source, at: new Date().toISOString(), ...(acct.propertyFit(property, site.url) === 'bigger' ? { wider: property } : {}) };
@@ -423,13 +425,121 @@ async function passState(bid: number, site: S.Site) {
   if (site.first_pass !== 'report') return null;
   const last: Record<string, any> = {};
   for (const p of REPORT_PASS) {
-    const [done] = await q(`SELECT status, summary, error, coalesce(ended_at, started_at, created_at) AS at FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = $2 AND status = 'done' ORDER BY id DESC LIMIT 1`, [bid, p.step]);
+    const [done] = await q(`SELECT status, summary, error, coalesce(ended_at, started_at, created_at) AS at FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = ANY($2) AND status = 'done' ORDER BY id DESC LIMIT 1`, [bid, passSteps(p.step)]);
     last[p.step] = done ?? (await S.lastRun(bid, p.step).then((r: any) => r && { status: r.status, summary: r.summary, error: r.error, at: r.ended_at ?? r.started_at ?? r.created_at }));
   }
   const failing = new Set((await q(`SELECT payload->>'step' AS step FROM tasks WHERE business_id = $1 AND id LIKE 't-failing-seo-%' AND status <> 'done'`, [bid])).map((r: any) => r.step));
   const [n] = await q(`SELECT count(*)::int AS n FROM seo_tasks WHERE business_id = $1 AND status = 'noted'`, [bid]);
-  return { reportAt: site.first_report_at, steps: passRows(REPORT_PASS, last, failing), noted: n?.n ?? 0 };
+  if (site.first_report_at) return { reportAt: site.first_report_at, steps: passRows(REPORT_PASS, last, failing), noted: n?.n ?? 0 };
+  // What the rows add before the first report (1.16.0): the setup it waits for, why a queued step hasn't started, the
+  // steps "Your first plan is stuck" asks about, and quiet hours.
+  const [b] = await q(`SELECT settings FROM businesses WHERE id = $1`, [bid]);
+  const l = businessLoop(b?.settings ?? {});
+  const [stuck] = await q(`SELECT payload FROM tasks WHERE business_id = $1 AND id = $2 AND status <> 'done'`, [bid, stuckId(bid)]);
+  const reasons: Record<string, string> = {};
+  if (Object.values(last).some((r) => r?.status === 'queued'))
+    for (const w of (await loopState(bid))?.waiting ?? []) if (w.tool === 'seo') reasons[w.step] ??= w.reason;
+  const google = await gp.googleWait();
+  const at = google ? google.until.toLocaleTimeString('en-GB', { timeZone: l.tz, hour: '2-digit', minute: '2-digit' }) : '';
+  const pauses = google ? Object.fromEntries([...gp.GOOGLE_READERS].map((st) => [st, `Starts at ${at}: ${google.why}`])) : undefined;
+  const more = { gate: await passGate(bid, site), reasons, stuck: new Set<string>(stuck?.payload?.steps ?? []), quietUntil: inQuiet(l) ? l.quiet.to : undefined, pauses };
+  return { reportAt: site.first_report_at, steps: passRows(REPORT_PASS, last, failing, more), noted: n?.n ?? 0 };
 }
+
+// ---------------------------------------------------------------- a new site's first pass (1.16.0, owner's call 2026-12-11)
+/** Other steps whose success counts for a step of the pass: any Search Console read that worked is step 2's. */
+const PASS_ALSO: Record<string, string[]> = { gsc_read: ['gsc_chrome', 'gsc_sync'] };
+const passSteps = (step: string) => [step, ...(PASS_ALSO[step] ?? [])];
+/** The tasks that already ask the owner about one cause; while one is open, "Your first plan is stuck" isn't added. */
+const specificTasks = (bid: number) => [connectId(bid), brokenId(bid), `t-seo-google-signin-${bid}`, `t-agent-signin-${bid}`, robot.robotTaskId(bid, 'google'), robot.robotTaskId(bid, 'chatgpt')];
+const stuckId = (bid: number) => `t-seo-firstpass-${bid}`;
+
+/** When the cause of a failed step was last fixed (lib/first-pass.ts → FIX_SIGNALS): a check passed, a task closed. */
+async function fixedAt(bid: number, step: string, s: S.Site): Promise<Date | null> {
+  const sig = FIX_SIGNALS[step] ?? [];
+  const ok = (id: string) => (s.checks?.[id]?.ok ? s.checks[id].at : null);
+  const times: unknown[] = [], tasks: string[] = [];
+  if (sig.includes('agent')) tasks.push(`t-agent-signin-${bid}`);
+  if (sig.includes('chrome')) { times.push(ok('claude_chrome')); tasks.push(connectId(bid), brokenId(bid)); }
+  if (sig.includes('google')) tasks.push(`t-seo-google-signin-${bid}`);
+  if (sig.includes('gsc')) times.push(ok('gsc_sites'), s.gsc_totals?.at);
+  if (sig.includes('planner')) times.push(ok('planner'));
+  if (sig.includes('debug_chrome')) times.push(ok('debug_chrome'), await gp.pauseEnded()); // Google's break is over
+  if (sig.includes('robot')) tasks.push(robot.robotTaskId(bid, 'google'), robot.robotTaskId(bid, 'chatgpt'));
+  if (tasks.length) times.push((await q(`SELECT max(done_at) AS at FROM tasks WHERE business_id = $1 AND id = ANY($2) AND status = 'done'`, [bid, tasks]))[0]?.at);
+  const ms = times.map((t) => (t ? new Date(t as string).getTime() : 0)).filter((x) => x > 0);
+  return ms.length ? new Date(Math.max(...ms)) : null;
+}
+
+/**
+ * One step of a new site's pass: 'done', null (waiting, running, not its time) or the job to queue. Instead of
+ * firstRun(): a failed step whose cause was fixed runs again at once, and the owner is asked by one task for the whole
+ * pass. The pass is work the owner set up, so its jobs don't wait for the daily limit (`now`, as a job they start;
+ * they still count toward it), and a failed one is tried once more 5 minutes later before the owner is asked.
+ */
+async function passRun(b: { id: number; settings: Record<string, any> }, p: { step: string; why: string; input?: Record<string, unknown> }, s: S.Site): Promise<'done' | ReturnType<typeof passJob> | null> {
+  const runs = await q(`SELECT step, status, coalesce(ended_at, created_at) AS at FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = ANY($2) ORDER BY id DESC LIMIT 100`, [b.id, passSteps(p.step)]);
+  if (runs.some((r: any) => r.status === 'done')) return 'done';
+  if (runs.some((r: any) => r.status === 'queued' || r.status === 'running')) return null;
+  const next = passNext(runs.filter((r: any) => r.step === p.step), { fixedAt: await fixedAt(b.id, p.step, s), now: new Date(), tz: businessLoop(b.settings).tz, retryHour: RETRY_HOUR, failDays: FAIL_DAYS });
+  if (next === 'done' || next === null) return next;
+  if (next.kind === 'first') return passJob(b.id, p, p.why, 'first');
+  if (next.kind === 'fixed') return passJob(b.id, p, `${p.why} (the cause was fixed: trying again)`, `fixed:${next.at}`);
+  return passJob(b.id, p, `${p.why} (trying again)`, `retry:${next.day}`);
+}
+const passJob = (bid: number, p: { step: string; input?: Record<string, unknown> }, why: string, key: string) =>
+  ({ step: p.step, why, key: `seo.${p.step}:${bid}:${key}`, business: bid, input: { ...(p.input ?? {}), now: true }, maxAttempts: 2 });
+
+/** The pass's steps that failed and wait for the owner: not done, last run failed, not held by setup. */
+async function stuckSteps(bid: number, gate: string): Promise<(PassStep & { error: string; at: Date })[]> {
+  const all = REPORT_PASS.flatMap((p) => passSteps(p.step));
+  const rows = await q(`SELECT DISTINCT ON (step) step, status, error, coalesce(ended_at, created_at) AS at FROM runs
+                         WHERE business_id = $1 AND tool = 'seo' AND step = ANY($2) ORDER BY step, id DESC`, [bid, all]);
+  const done = new Set((await q(`SELECT DISTINCT step FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = ANY($2) AND status = 'done'`, [bid, all])).map((r: any) => r.step));
+  const by = new Map(rows.map((r: any) => [r.step, r]));
+  // Google refusing Debug Chrome for now (1.16.1) isn't the owner's to fix: Flash waits and carries on by itself. Only
+  // when it happened 3 times in a day for a step does the owner hear about it.
+  const refused = new Map((await q(`SELECT step, count(*)::int AS n FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = ANY($2) AND status = 'failed'
+                                     AND error ~* $3 AND ended_at > now() - interval '24 hours' GROUP BY step`, [bid, all, gp.PAUSED_RE.source])).map((r: any) => [r.step, r.n]));
+  const waitsForGoogle = (step: string) => gp.PAUSED_RE.test(String(by.get(step)?.error ?? '')) && (refused.get(step) ?? 0) < 3;
+  return REPORT_PASS.filter((p) => !passSteps(p.step).some((x) => done.has(x)) && by.get(p.step)?.status === 'failed' && !(gate && p.step !== 'audit') && !waitsForGoogle(p.step))
+    .map((p) => ({ ...p, error: String(by.get(p.step).error ?? ''), at: new Date(by.get(p.step).at) }));
+}
+
+/**
+ * "Your first plan is stuck" (1.16.0): one task for the whole pass, at once when a step fails (after its own retry),
+ * saying what failed and why, with Try again. Not added while a task about the cause is open (Chrome, Google sign-in,
+ * a robot check, the agent signed out). It closes by itself once every step it asked about has worked.
+ */
+async function syncStuck(bid: number, gate: string) {
+  const id = stuckId(bid);
+  const failed = await stuckSteps(bid, gate);
+  const [t] = await q(`SELECT status, done_at, payload FROM tasks WHERE business_id = $1 AND id = $2`, [bid, id]);
+  if (!failed.length) {
+    if (t && t.status !== 'done') {
+      const asked: string[] = t.payload?.steps ?? [];
+      const left = (await Promise.all(asked.map((st) => everDoneAny(bid, passSteps(st))))).some((d) => !d);
+      const waiting = left && (await q(`SELECT 1 FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = ANY($2) AND status IN ('queued', 'running') LIMIT 1`, [bid, asked])).length;
+      if (!left || !waiting) await store.setTask(bid, id, 'done', left ? 'Nothing is failing now' : 'It works again: the first plan carries on');
+    }
+    return;
+  }
+  const sub = stuckText(failed);
+  const steps = failed.map((f) => f.step);
+  const newest = Math.max(...failed.map((f) => f.at.getTime()));
+  if (t?.status === 'open') {
+    if (t.payload?.sub !== sub || String(t.payload?.steps) !== String(steps)) await store.patchTask(bid, id, { sub, steps });
+    return;
+  }
+  if (t && t.done_at && new Date(t.done_at).getTime() >= newest) return; // closed after these failures: wait for a new one
+  const [other] = await q(`SELECT 1 FROM tasks WHERE business_id = $1 AND id = ANY($2) AND status <> 'done' LIMIT 1`, [bid, specificTasks(bid)]);
+  if (other) return;
+  await store.putTask(bid, { id, kind: 'fix', title: 'Your first plan is stuck', flow: 'retry_step', tool: 'seo', step: 'pass_retry', input: {}, mins: 2, sub, steps,
+    unblocks: 'Your first SEO report and the Game plan' });
+  if (t) await store.setTask(bid, id, 'open');
+}
+const everDoneAny = async (bid: number, steps: string[]) =>
+  !!(await q(`SELECT 1 FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = ANY($2) AND status = 'done' LIMIT 1`, [bid, steps]))[0];
 /** Has this step ever finished for the business? The weekly and monthly runs start after the first pass (src/first-run.ts). */
 const everDone = async (bid: number, step: string) =>
   !!(await q(`SELECT 1 FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = $2 AND status = 'done' LIMIT 1`, [bid, step]))[0];
@@ -437,7 +547,7 @@ const everDone = async (bid: number, step: string) =>
 export const seo: Tool = {
   id: 'seo', name: 'SEO & AEO',
   // This module's version: bump it with every change here (AGENTS.md → Versions). Changes: CHANGELOG.md in this folder.
-  version: '1.15.0', requires: '1.14.0',
+  version: '1.16.1', requires: '1.14.0',
   steps: {
     google_download: {
       label: 'Checking Chrome downloads', manual: true, thinks: true, timeoutMs: 3 * 60_000,
@@ -611,7 +721,7 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
         const bid = ctx.business!;
         const s = await S.getSite(bid);
         if (!s.url) throw new Error('Add your website first (Connect your website and set your goals).');
-        if (!s.gsc_property || s.gsc_via === 'upload') throw new Error('Connect Search Console in Chrome or by key to check indexing.');
+        if (!s.gsc_property) throw new Error('Connect Search Console in Chrome or by key to check indexing.');
         const out: any = { items: [] };
         if (s.gsc_via === 'key') {
           const sec = await secretOf(bid, 'gsc');
@@ -790,6 +900,16 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
       },
     },
 
+    // "Your first plan is stuck" → Try again (1.16.0): every failed step of the pass starts again now.
+    pass_retry: {
+      label: 'Trying the first plan’s failed steps again', manual: true, anytime: true, lane: 'quick', timeoutMs: 60_000,
+      async run(ctx) {
+        const bid = ctx.business!;
+        const failed = await stuckSteps(bid, await passGate(bid));
+        for (const p of failed) await startNow(bid, 'seo', p.step, p.input ?? {}, 'You pressed Try again on “Your first plan is stuck”');
+        return { summary: failed.length ? `Started again: ${failed.map((p) => p.label).join(', ')}` : 'Nothing has failed: nothing to try again' };
+      },
+    },
     audit: {
       label: 'Auditing your site', thinks: true, manual: true, timeoutMs: 25 * 60_000,
       run: (ctx) => runAudit(ctx),
@@ -806,8 +926,6 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
       async run(ctx) {
         const s = await S.getSite(ctx.business!);
         if (s.gsc_via === 'key') return seo.steps.gsc_sync.run(ctx);
-        if (s.gsc_via === 'upload' && Date.now() - Date.parse(s.gsc_totals?.at ?? '1970-01-01') < 7 * 864e5)
-          return { summary: `Search Console from your upload: ${s.gsc_totals?.clicks ?? 0} clicks, ${s.gsc_totals?.impressions ?? 0} impressions in 28 days` };
         // In Chrome, also when it isn't connected yet: Flash looks for the property itself (sc-domain:, https://, www).
         return seo.steps.gsc_chrome.run(ctx);
       },
@@ -936,8 +1054,17 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
         // the weekly audit and the monthly research round, each step of it required.
         if (s.url && s.source) {
           const thin = (await store.factsText(b.id)).length <= 300;
-          if (!s.first_report_at)
-            due.push(...await firstPass((step, label, why, input) => firstRun(b, 'seo', step, label, why, input), (step) => everDone(b.id, step), REPORT_PASS, (step) => thin && step === 'research_seeds'));
+          if (!s.first_report_at) {
+            // Everything it reads is connected first (1.16.0, owner's call 2026-12-11): only the audit starts before
+            // Chrome, Debug Chrome, Search Console, Keyword Planner and the goals; nothing starts in quiet hours.
+            const gate = await passGate(b.id, s);
+            const quiet = inQuiet(businessLoop(b.settings));
+            const google = await gp.googleWait(); // Google's break after a 403, or a gap between Google reads (1.16.1)
+            const held = (step: string) => quiet || (thin && step === 'research_seeds') || (!!gate && step !== 'audit') || (!!google && gp.GOOGLE_READERS.has(step));
+            const jobs = await firstPass((step, _label, why, input) => passRun(b, { step, why, input }, s), (step) => everDone(b.id, step), REPORT_PASS, held);
+            due.push(...jobs.map((j) => ({ ...j, maxAttempts: 2 }))); // firstPass sets 1; the pass gets its retry
+            await syncStuck(b.id, gate);
+          }
           const sunday = new Date().getDay() === 0 && new Date().getHours() >= 20;
           if (sunday && (await everDone(b.id, 'audit')) && !(await S.stepRunning(b.id, 'audit')))
             due.push({ step: 'audit', why: 'Weekly site audit', key: `seo.audit:${b.id}:${isoWeek()}`, business: b.id, maxAttempts: 1 });
@@ -1240,30 +1367,6 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
       if (!result || latest?.at !== check.at || await S.stepRunning(bid, 'planner_check')) return { changed: false };
       await savePlanner(bid, check, profile, result);
       return { changed: true };
-    },
-    async importGsc(bid, body) {
-      const site = await S.getSite(bid);
-      if (!site.url) throw new Error('Add your website in Connect your website first.');
-      const host = new URL(site.url).hostname.replace(/^www\./, '');
-      const files = body.files;
-      if (!Array.isArray(files) || !files.length || files.length > 3) throw new Error('Choose one to three Search Console ZIP files.');
-      const namePattern = gscExportName(host);
-      let totalBytes = 0;
-      const reports = files.map((file: { name?: unknown; data?: unknown } | null) => {
-        const name = file?.name;
-        const data = file?.data;
-        if (typeof name !== 'string' || name !== basename(name) || name.length > 220 || !namePattern.test(name)) {
-          throw new Error('Choose an original Performance on Search ZIP for ' + host + '.');
-        }
-        if (typeof data !== 'string' || data.length > Math.ceil(GSC_ZIP_LIMIT / 3) * 4) throw new Error('Choose ZIPs under 8 MB each.');
-        const zip = Buffer.from(data, 'base64');
-        if (zip.toString('base64') !== data) throw new Error('That upload couldn’t be read. Choose the original ZIP again.');
-        totalBytes += zip.length;
-        if (totalBytes > 12 * 1024 * 1024) throw new Error('Choose reports totaling under 12 MB.');
-        return readGscExport(zip, host);
-      });
-      const { totals } = await saveGscExport(bid, site, 'sc-domain:' + host, 'upload', reports);
-      return { totals };
     },
     /** Phase 6: Resume after a pause (Setup), publishing what's approved now. */
     async publishNow(bid) {

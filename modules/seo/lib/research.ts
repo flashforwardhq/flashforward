@@ -255,7 +255,7 @@ async function phaseSerp(ctx: StepContext, P: Prep, w: ResearchWork, opts: Resea
         row.status = 'ok';
       } catch (e: any) {
         row.status = 'err'; serps[k] = { error: e.message };
-        if (/instead of results|bot check|captcha|unusual traffic/i.test(e.message)) {
+        if (/instead of results|bot check|captcha|unusual traffic|refusing Debug Chrome/i.test(e.message)) {
           note(`Google stopped answering (${e.message}). Flash stops here and never gets around a check${serpVia === 'debug_chrome' ? ': it asks you to solve it (a task in Ready for you)' : ''}.`);
           if (serpVia === 'debug_chrome' && robot.isRobot(e.message)) await robot.raiseRobot(P.bid, 'google', ctx.run);
           break;

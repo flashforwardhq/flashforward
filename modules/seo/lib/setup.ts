@@ -41,8 +41,8 @@ export const GROUPS: Group[] = [
     sub: 'Both need your Google account, so they’re one sitting. Search Console shows how you do on Google; Keyword Planner shows how many people search.',
     unblocks: 'Real Google numbers on Analytics, and keyword research',
     steps: [
-      { id: 'gsc', label: 'Google Search Console', done: (s, x) => !!s.gsc_property && (s.gsc_via === 'chrome' || s.gsc_via === 'upload' || x.gscOn),
-        note: (s) => s.gsc_property ? `${s.gsc_property} · ${s.gsc_via === 'key' ? 'by key' : s.gsc_via === 'upload' ? 'uploaded ZIP' : 'in Chrome'}` : '' },
+      { id: 'gsc', label: 'Google Search Console', done: (s, x) => !!s.gsc_property && (s.gsc_via === 'chrome' || x.gscOn),
+        note: (s) => s.gsc_property ? `${s.gsc_property} · ${s.gsc_via === 'key' ? 'by key' : 'in Chrome'}` : '' },
       { id: 'planner', label: 'Google Keyword Planner in Chrome',
         done: (s, x) => ok(s, 'planner') && (!s.checks.planner.profile || s.checks.planner.profile === (x.agent === 'claude' ? 'claude' : 'dedicated')),
         note: (s) => s.checks.planner?.note ?? '' },
@@ -105,6 +105,28 @@ export async function syncSetup(bid: number) {
     out.push({ id: g.id, title: g.title, task: t?.id ?? '', status: t?.status ?? '', steps, done: all });
   }
   return out;
+}
+
+/**
+ * What a new site's first pass still waits for (1.16.0, owner's call 2026-12-11): everything it reads has to be
+ * connected first, so no step fails for a connection that isn't there yet. The audit needs only the website and
+ * doesn't wait. Empty when everything is ready; otherwise the setup tasks to finish, in the owner's words:
+ * "Get your computer ready (Debug Chrome) · Connect Google (Keyword Planner)".
+ */
+export const PASS_NEEDS: { group: string; name: string; steps: Record<string, string> }[] = [
+  { group: 'computer', name: 'Get your computer ready', steps: { claude_chrome: 'Chrome', debug_chrome: 'Debug Chrome' } },
+  { group: 'website', name: 'Connect your website', steps: { goals: 'your goals' } },
+  { group: 'google', name: 'Connect Google', steps: { gsc: 'Search Console', planner: 'Keyword Planner' } },
+];
+export async function passGate(bid: number, site?: Site): Promise<string> {
+  const [s, x] = await Promise.all([site ?? getSite(bid), extra(bid)]);
+  const out: string[] = [];
+  for (const n of PASS_NEEDS) {
+    const g = GROUPS.find((g) => g.id === n.group)!;
+    const missing = g.steps.filter((st) => st.id in n.steps && !st.done(s, x)).map((st) => n.steps[st.id]);
+    if (missing.length) out.push(`${n.name} (${missing.join(', ')})`);
+  }
+  return out.join(' · ');
 }
 
 /** Profiles of this computer's Chrome that have the Claude in Chrome extension. Reads the folder names only. */
