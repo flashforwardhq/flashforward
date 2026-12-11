@@ -3,6 +3,7 @@
 // opened (to change a done one, or do a later one first when an earlier one is stuck). Whether a step is done comes from the server (state.mods.seo.setup), never from here.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { FlowCtx, Helpers, Flow } from '../../frontend/lib/modules/index.ts';
+import { googleSignedOut, signInUrl } from './lib/gsc-account.ts';
 
 const W = {
   edit: {} as Record<string, string>,          // task id → a done step opened again
@@ -60,6 +61,16 @@ function robotHelp(chk: any, busy: boolean) {
 }
 const runBox = (step: string) => { const r = liveRun(step); return r ? h.runCard({ run: r, kind: 'chrome', title: STEP_RUN[step][1] }) : ''; };
 const lock = () => `<p class="cn-note">${icon('lock', 12)} It goes straight to FlashForward on this computer. It isn’t put in this chat, sent to Claude, or shown again.</p>`;
+
+/** Google signed out (phase 5, 1.11.0): a button to Google's account chooser, then Search Console as the remembered
+ *  account. With Claude Code it's a link (the owner's own Chrome profile, where the dashboard is); otherwise FlashForward's
+ *  Chrome opens it in front. The owner signs in; Flash never does. */
+function signInButton(d: any, error: unknown) {
+  if (!googleSignedOut(error)) return '';
+  if (d?.computer?.agent === 'claude' || !d?.computer?.agent)
+    return `<a class="btn sm" href="${esc(signInUrl(d?.site?.gsc_account))}" target="_blank" rel="noopener noreferrer">Sign in to Google</a> `;
+  return btn('seoGoogleSignIn', 'gsc', 'Sign in to Google', false) + ' ';
+}
 
 function googleSignIn(d: any, service: 'gsc' | 'planner') {
   const search = service === 'gsc';
@@ -207,6 +218,7 @@ function body(t: any, step: string, d: any): string {
             ? 'Google exports three ZIPs to Chrome’s Downloads folder. Flash imports them for you.'
             : 'Flash imports Google’s reports automatically. Chrome may show three downloads while it reads them.')
           + downloadCheck(t.id, d)
+          + (busy ? '' : signInButton(d, savedError || W.err.gsc))
           + btn('seoRunStep', `${t.id}|gsc`, busy ? 'Reading…' : savedError || W.err.gsc ? 'Retry read in Chrome' : 'Read it in Chrome', true, busy || !!W.busy || !!liveRun('google_download'))
           + (busy ? '' : err('gsc', { site: { checks: { gsc: savedError ? { ok: false, note: savedError } : null } } })) + runBox('gsc');
       }
@@ -401,7 +413,8 @@ export const setupActions: Record<string, (arg: string, el: HTMLElement) => void
   },
   seoGoogleSignIn: (service) => {
     void h.call('seo', 'openGoogleSignIn', { service })
-      .then((result) => h.toast(`Opened in the ${result.chromeProfile?.name ?? 'FlashForward'} Chrome profile.`, 'globe'))
+      .then((result) => result.chromeProfile ? h.toast(`Opened in the ${result.chromeProfile.name ?? 'FlashForward'} Chrome profile.`, 'globe')
+        : result.url && window.open(result.url, '_blank', 'noopener')) // Claude Code: Google's page in this Chrome
       .catch(e => h.toast(esc(e.message), 'alert'));
   },
   seoOpenRobot: (site) => {

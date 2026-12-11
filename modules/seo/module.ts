@@ -352,18 +352,23 @@ const selfPlanner = (ctx: StepContext): PlannerRead => async (words, out, mode) 
 /** When a step last finished for the business (null: never). */
 /** Chrome steps that need the owner signed in to Google (Search Console, Keyword Planner). */
 const GOOGLE_STEPS = ['gsc_chrome', 'gsc_read', 'index_watch', 'kw_planner', 'planner_check', 'planner_volumes', 'research'];
-const SIGNED_OUT = /sign(ed)? in|log(ged)? ?in|logged out|signed out|choose an account|session expired/i;
 async function googleSignIn(bid: number) {
   const id = `t-seo-google-signin-${bid}`;
   const last = await q(`SELECT DISTINCT ON (step) step, status, error, input FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = ANY($2) AND status IN ('done', 'failed')
                         ORDER BY step, id DESC`, [bid, GOOGLE_STEPS]);
-  const out = last.filter((r: any) => r.status === 'failed' && SIGNED_OUT.test(String(r.error ?? '')));
+  // Only a signed-out Google (1.11.0): not an account that can't see the site, nor Claude in Chrome signed out.
+  const out = last.filter((r: any) => r.status === 'failed' && acct.googleSignedOut(r.error));
   const [have] = await q(`SELECT status FROM tasks WHERE business_id = $1 AND id = $2`, [bid, id]);
   if (out.length) {
     const r = out[0];
     if (!have || have.status === 'done') {
-      await store.putTask(bid, { id, kind: 'fix', title: 'Sign in to Google in FlashForward’s Chrome', flow: 'retry_step', tool: 'seo', step: r.step, input: r.input ?? {}, mins: 2,
-        sub: `Google signed FlashForward’s Chrome out, so ${out.map((x: any) => STEP_NAMES[x.step] ?? x.step).filter((v: string, i: number, a: string[]) => a.indexOf(v) === i).join(' and ')} can’t be read. Open FlashForward’s Chrome, sign in with the Google account that has Search Console and Google Ads, then press Try again. Last error: ${String(r.error).slice(0, 200)}`,
+      // With Claude Code, Flash works in the owner's own Chrome profile (Claude in Chrome), not FlashForward's.
+      const own = ((await savedAgent())?.id ?? defaultAgent()) === 'claude';
+      const where = own ? 'Chrome (the profile with Claude in Chrome)' : 'FlashForward’s Chrome';
+      const account = (await S.getSite(bid)).gsc_account;
+      const what = out.map((x: any) => STEP_NAMES[x.step] ?? x.step).filter((v: string, i: number, a: string[]) => a.indexOf(v) === i).join(' and ');
+      await store.putTask(bid, { id, kind: 'fix', title: own ? 'Sign in to Google in Chrome' : 'Sign in to Google in FlashForward’s Chrome', flow: 'retry_step', tool: 'seo', step: r.step, input: r.input ?? {}, mins: 2,
+        sub: `Google isn’t signed in, in ${where}, so Flash can’t read ${what}. Sign in to Google there${account ? ` as ${account}` : ' with the account that has Search Console and Google Ads'} (gmail.com or SEO & AEO → Setup → Connect Google → Sign in to Google), then press Try again. Flash never signs in for you. Last error: ${String(r.error).slice(0, 200)}`,
         unblocks: 'Search Console numbers, Keyword Planner and the indexing check' });
       if (have) await store.setTask(bid, id, 'open');
     }
@@ -414,7 +419,7 @@ const everDone = async (bid: number, step: string) =>
 export const seo: Tool = {
   id: 'seo', name: 'SEO & AEO',
   // This module's version: bump it with every change here (AGENTS.md → Versions). Changes: CHANGELOG.md in this folder.
-  version: '1.10.0', requires: '1.11.0',
+  version: '1.11.0', requires: '1.11.0',
   steps: {
     google_download: {
       label: 'Checking Chrome downloads', manual: true, thinks: true, timeoutMs: 3 * 60_000,
@@ -698,12 +703,16 @@ Navigate to ${perf(`sc-domain:${host}`)} and wait for it to load. If it says the
 Allowed clicks: Export and its "Download CSV" choice only. You may type only in Search Console's own search boxes (the property picker, the search at the top) when you need them to reach this property's report. Never type a password or sign in, never change a filter, the date range or any setting, never accept anything, never open Google Sheets or Excel.
 If Chrome opens a "Save as" window instead of downloading, stop and say so in the note.
 Write one line:
-GSC {"found": true or false, "logged_in": true or false, "property": "<the resource_id that worked>", "account": "<the email of the account that has it, or empty>", "tried": ["<the email of every account you tried>"], "exported": <how many downloads you started, 0-3>, "note": "<anything wrong, under 15 words>"}
+GSC {"found": true or false, "logged_in": <false only when no Google account is signed in at all: the address without authuser showed Google's sign-in page>, ${s.gsc_account ? '"remembered_signed_in": true or false, ' : ''}"property": "<the resource_id that worked>", "account": "<the email of the account that has it, or empty>", "tried": ["<the email of every account you tried>"], "exported": <how many downloads you started, 0-3>, "note": "<anything wrong, under 15 words>"}
 Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write nothing else.`,
         }, (k, o) => { if (k === 'GSC') g = o; }, out);
         if (!g) throw new Error(await noAnswer(r, 'Flash couldn’t verify the Search Console property. Open Search Console in the connected browser and try again.'));
-        if (g.logged_in === false) throw new Error('Google is asking you to sign in. Select Open Search Console, sign in there, then try again.');
-        if (g.found !== true) throw new Error(acct.noAccessMessage(host, acct.cleanEmails(g.tried)));
+        // Signed out (phase 5): no Google account at all, or the remembered one gone while others can't see the site.
+        const tried = acct.cleanEmails(g.tried);
+        if (g.logged_in === false) throw new Error(acct.signedOutMessage(host, s.gsc_account, false));
+        if (g.found !== true && s.gsc_account && g.remembered_signed_in === false && !tried.includes(s.gsc_account))
+          throw new Error(acct.signedOutMessage(host, s.gsc_account, true));
+        if (g.found !== true) throw new Error(acct.noAccessMessage(host, tried));
         // The account that sees it (1.10.0): every Search Console link opens as it from now on.
         const account = acct.cleanEmail(g.account);
         if (account && account !== s.gsc_account) await S.patchSite(bid, { gsc_account: account });
@@ -1143,11 +1152,11 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
     async openGoogleSignIn(bid, body) {
       if (body.service === 'planner') return { run: await startSeo(bid, 'planner_check', {}, 'Connect Keyword Planner') };
       if (body.service !== 'gsc') throw new Error('Choose Search Console or Keyword Planner.');
-      if (((await savedAgent())?.id ?? defaultAgent()) === 'claude') {
-        throw new Error('Open this site in the Chrome profile where Claude in Chrome is installed.');
-      }
+      const url = acct.signInUrl((await S.getSite(bid)).gsc_account);
+      // Claude Code works in the owner's own Chrome profile: the dashboard opens Google's page there itself (a link).
+      if (((await savedAgent())?.id ?? defaultAgent()) === 'claude') return { ok: true, url };
       await agentChrome.launch();
-      const tab = await agentChrome.openTab('https://search.google.com/search-console', { front: true }); // the owner signs in there now
+      const tab = await agentChrome.openTab(url, { front: true }); // Google's account chooser: the owner signs in there now
       tab.client.close();
       return { ok: true, chromeProfile: agentChrome.profileLabel() };
     },

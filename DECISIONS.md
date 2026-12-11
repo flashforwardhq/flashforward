@@ -8,6 +8,10 @@ How to add one: date, the decision in plain words, **Why**, and where it's built
 
 ## 2026-12-11
 
+- **Signed out of Google: Flash says which account to sign in with and gives a Sign in to Google button; you sign in,
+  Flash never does.** Covers never signed in, signed out later, and the remembered account removed. A job that hits it
+  later raises a Ready for you task that closes by itself once Google works. **Why:** the old message pointed at a
+  button that didn't exist, and named the wrong Chrome for Claude Code users. *Built: SEO 1.11.0.*
 - **Every decision is written here from now on**, in the same change as the work (rule in AGENTS.md → Rules).
   **Why:** decisions were split across private notes, PLAN files and chats; the team couldn't see them all.
 - **Search Console: Flash tries each signed-in Google account and remembers the one that works.** Links carry the

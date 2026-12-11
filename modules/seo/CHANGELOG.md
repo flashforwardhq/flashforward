@@ -4,6 +4,27 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a check, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.11.0 (2026-12-11)
+
+Needs app 1.11.0. **Signed out of Google** (onboarding phase 5). When Google shows its sign-in page instead of Search
+Console, Flash now says so plainly and which account to sign in with, and gives a **Sign in to Google** button:
+- **No Google account signed in** (never, or signed out later): "Google isn’t signed in, in Chrome… sign in as
+  <the remembered account>" (or "with the account that has <site> in Search Console" before one is known). Before, it
+  said "Select Open Search Console", a button the card didn't have;
+- **the remembered account removed** while others stay: "<email> is no longer signed in to Google in Chrome. That’s
+  the account that has <site>…". Before, it said the other accounts can't see the site, which isn't the fix;
+- **Sign in to Google** opens Google's account chooser (signed-in and signed-out accounts, "Use another account"), then
+  Search Console as the remembered account. With Claude Code it opens in your own Chrome (a link); with another agent,
+  FlashForward's Chrome comes to the front. You sign in; Flash never signs in, adds or removes an account;
+- **the task "Sign in to Google in Chrome"** (raised when any Google job hits a signed-out Google, closed by itself
+  once one works) now names the right Chrome (your own profile with Claude Code, not "FlashForward’s Chrome") and the
+  account.
+
+Fixed: that task was raised by any error with "sign in" in it: the owner's "can't see flashforward.site" error
+(2026-12-11, whose advice said "Sign in to Search Console…") raised "Google signed FlashForward’s Chrome out", and so
+would "Claude in Chrome isn’t signed in". Now only a signed-out Google raises it (`googleSignedOut`), and the
+can't-see message no longer says "sign in". `lib/gsc-account.ts`, `test/gsc-account.test.ts`.
+
 ## 1.10.0 (2026-12-11)
 
 Needs app 1.11.0. **Search Console with several Google accounts** (onboarding phase 5; the owner's case: two Google

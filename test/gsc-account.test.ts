@@ -5,7 +5,7 @@
 // Plain functions: no database, no agent, no Chrome. Run: npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { asAccount, cleanEmail, cleanEmails, findAccountSteps, noAccessMessage } from '../modules/seo/lib/gsc-account.ts';
+import { asAccount, cleanEmail, cleanEmails, findAccountSteps, googleSignedOut, noAccessMessage, signedOutMessage, signInUrl } from '../modules/seo/lib/gsc-account.ts';
 import { chatPrompt } from '../src/flash.ts';
 
 test('only an email is kept from what Flash wrote back, lowercased, each once', () => {
@@ -45,7 +45,7 @@ test('no account sees the site: the error names the accounts Flash tried and wha
   assert.match(two, /Users and permissions → Add user, and add one of these/);
   assert.match(noAccessMessage('flashforward.site', ['a@gmail.com']), /I checked a@gmail\.com in Chrome: it can’t see/);
   const none = noAccessMessage('flashforward.site', []);
-  assert.match(none, /sign in to Google with the account that has flashforward\.site/);
+  assert.match(none, /Add the account that has flashforward\.site in Search Console to Chrome/);
   for (const m of [two, none]) assert.doesNotMatch(m, /Switch accounts/i);
 });
 
@@ -54,4 +54,31 @@ test('Ask Flash knows how Flash uses Chrome and Google accounts, so it doesn\'t 
     problem: { place: 'SEO & AEO', message: noAccessMessage('flashforward.site', ['a@gmail.com']), checks: [{ label: 'Google Chrome', status: 'ok', note: 'installed' }] } }, []);
   assert.match(prompt, /One Chrome profile can be signed in to several Google accounts/);
   assert.match(prompt, /in whichever profile that has it installed is open/);
+});
+
+test('Signed out: which account to sign in with, and only a signed-out Google raises the sign-in task', () => {
+  // Never signed in, or signed out later: names the remembered account when there is one.
+  const fresh = signedOutMessage('flashforward.site', '', false);
+  assert.match(fresh, /Google isn’t signed in, in Chrome/);
+  assert.match(fresh, /sign in with the account that has flashforward\.site in Search Console/);
+  assert.match(signedOutMessage('flashforward.site', 'b@gmail.com', false), /sign in as b@gmail\.com/);
+  // The remembered account removed while others stay.
+  const gone = signedOutMessage('flashforward.site', 'b@gmail.com', true);
+  assert.match(gone, /b@gmail\.com is no longer signed in to Google in Chrome\. That’s the account that has flashforward\.site/);
+  for (const m of [fresh, gone]) { assert.match(m, /Press Sign in to Google/); assert.equal(googleSignedOut(m), true); }
+  assert.equal(googleSignedOut('Google asks to choose an account'), true);
+  assert.equal(googleSignedOut('Chrome isn’t signed in to Google as b@gmail.com.'), true);
+  // Not signed out: an account that can't see the site (the owner's run, 2026-12-11, raised a wrong
+  // "Google signed FlashForward's Chrome out" task from its "Sign in to Search Console…" advice), and Claude in Chrome.
+  const old = 'I checked a@gmail.com in Chrome: it can’t see flashforward.site in Search Console. Sign in to Search Console with the account that owns flashforward.site, then press Retry.';
+  for (const m of [old, noAccessMessage('flashforward.site', ['a@gmail.com']), noAccessMessage('flashforward.site', []),
+    'Claude in Chrome isn’t signed in. Click the Claude icon in Chrome’s toolbar and sign in.', 'Sign in to Claude Code again'])
+    assert.equal(googleSignedOut(m), false, m);
+  // The button: Google's account chooser, then Search Console as the remembered account. Flash never signs in.
+  const u = new URL(signInUrl('b@gmail.com'));
+  assert.equal(u.origin + u.pathname, 'https://accounts.google.com/AccountChooser');
+  assert.equal(new URL(u.searchParams.get('continue')!).searchParams.get('authuser'), 'b@gmail.com');
+  assert.equal(new URL(signInUrl('')).searchParams.get('continue'), 'https://search.google.com/search-console');
+  assert.match(findAccountSteps('b@gmail.com'), /Say whether b@gmail\.com was still signed in/);
+  assert.doesNotMatch(findAccountSteps(''), /Say whether/);
 });
