@@ -4,6 +4,12 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a check, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.9.0 (2026-12-11)
+
+Needs app 1.11.0. "Connect your website" → **Where its code is**: **Choose folder…** opens the Mac's folder window to
+pick the site's folder, then reads it like before; typing the path is still there under "Or type its path". Pressing
+Use this folder with nothing in it now says to choose the folder, instead of "There's no folder at (empty)".
+
 ## 1.8.0 (2026-12-10)
 
 Needs app 1.10.0. "Get your computer ready" → **Flash can use the connected Chrome** shows the app's Chrome chain:

@@ -170,7 +170,10 @@ function body(t: any, step: string, d: any): string {
       const tabs = `<div class="cn-tabs">${[['folder', 'A folder on this computer'], ['github', 'GitHub']].map(([k, l]) => `<button class="mk-cat ${W.code === k ? 'on' : ''}" data-act="seoCodeTab" data-arg="${k}">${l}</button>`).join('')}</div>`;
       const form = W.code === 'folder'
         ? p('The folder you cloned your site into (a git checkout). Flash reads it to find each page’s file, and later commits approved changes there and pushes them.')
-          + `<form class="cn-f" data-form="mod:seoCode" data-arg="${esc(t.id)}|folder"><input class="in" name="folder" value="${esc(site.source === 'folder' ? site.folder : '')}" placeholder="~/Sites/my-website" autocomplete="off" spellcheck="false" aria-label="The site’s folder"><button class="btn primary sm" type="submit" ${busy ? 'disabled' : ''}>${busy ? 'Reading…' : 'Use this folder'}</button></form>`
+          // Choose folder… (1.9.0): the Mac's own folder window; typing the path stays for anyone who prefers it.
+          + `<div class="row">${btn('seoChooseFolder', t.id, W.busy === 'pick' ? 'Waiting for you to choose…' : busy ? 'Reading…' : `${icon('folder', 13)} Choose folder…`, true, busy || W.busy === 'pick')}</div>`
+          + `<p class="muted sm-t">A Mac window opens to pick it. The first time, your Mac may ask to let Terminal control System Events: that’s this window, say OK.</p>`
+          + `<details${site.source === 'folder' && site.folder ? ' open' : ''}><summary class="sm-t">Or type its path</summary><form class="cn-f" data-form="mod:seoCode" data-arg="${esc(t.id)}|folder"><input class="in" name="folder" value="${esc(site.source === 'folder' ? site.folder : '')}" placeholder="~/Sites/my-website" autocomplete="off" spellcheck="false" aria-label="The site’s folder"><button class="btn sm" type="submit" ${busy ? 'disabled' : ''}>${busy ? 'Reading…' : 'Use this folder'}</button></form></details>`
         : p('For a site that isn’t on this computer. Create a fine-grained token that can only touch this one repo:')
           + ol(['On GitHub: Settings → Developer settings → Fine-grained tokens → <b>Generate new token</b>.', 'Repository access: <b>Only select repositories</b> → your website’s repo.', 'Permissions: <b>Contents</b> read and write, <b>Pull requests</b> read and write.', 'Generate it, copy it, and paste it below with the repo’s name.'])
           + `<form class="cn-f col" data-form="mod:seoCode" data-arg="${esc(t.id)}|github"><input class="in" name="repo" value="${esc(site.repo)}" placeholder="owner/website" autocomplete="off" spellcheck="false" aria-label="Repository"><input class="in" name="token" type="password" placeholder="github_pat_…" autocomplete="off" spellcheck="false" aria-label="GitHub token"><button class="btn primary sm" type="submit" ${busy ? 'disabled' : ''}>${busy ? 'Checking…' : 'Connect GitHub'}</button></form>` + lock();
@@ -405,6 +408,12 @@ export const setupActions: Record<string, (arg: string, el: HTMLElement) => void
   },
   seoStepOpen: (a) => { const [tid, step] = a.split('|'); W.edit[tid] = W.edit[tid] === step ? '' : step; h.render(); },
   seoCodeTab: (a) => { W.code = a as any; h.render(); },
+  seoChooseFolder: (tid) => {
+    W.busy = 'pick'; W.err.code = ''; h.render();
+    void h.call('seo', 'chooseFolder', {})
+      .then((r: any) => { W.busy = ''; if (r?.folder) return call(tid, 'code', 'saveCode', { source: 'folder', folder: r.folder }); h.render(); })
+      .catch((e: any) => { W.busy = ''; W.err.code = e.message; h.render(); });
+  },
   seoGscTab: (a) => { if (a === 'chrome' || a === 'upload' || a === 'key') W.gsc = a; W.err.gsc = ''; h.render(); },
   seoRunStep: (a) => {
     const [tid, step] = a.split('|');

@@ -39,6 +39,7 @@ import { relay } from '../../src/flash.ts';
 import { AGENTS, defaultAgent, savedAgent } from '../../src/agents.ts';
 import { agentChrome } from '../../src/chrome.ts';
 import { checkChromeNow, chromeFailed, withDownloadChallenge } from '../../src/agent-setup.ts';
+import { chooseFolder } from '../../src/choose-folder.ts';
 import { chainState, chromeChain } from '../../src/chrome-doctor.ts';
 import type { ThinkOptions, ThinkResult } from '../../src/brain.ts';
 import { startNow } from '../../src/heartbeat.ts';
@@ -412,7 +413,7 @@ const everDone = async (bid: number, step: string) =>
 export const seo: Tool = {
   id: 'seo', name: 'SEO & AEO',
   // This module's version: bump it with every change here (AGENTS.md → Versions). Changes: CHANGELOG.md in this folder.
-  version: '1.8.0', requires: '1.10.0',
+  version: '1.9.0', requires: '1.11.0',
   steps: {
     google_download: {
       label: 'Checking Chrome downloads', manual: true, thinks: true, timeoutMs: 3 * 60_000,
@@ -1372,6 +1373,12 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
       return home;
     },
     /** Step 2: where its code is. Reads the folder (git ls-files) or the GitHub repo, then maps each page to its file. */
+    /** "Choose folder…" (1.9.0): the Mac's folder window, in front; the folder picked is then read like a typed one. */
+    async chooseFolder(bid) {
+      const site = await S.getSite(bid);
+      const folder = await chooseFolder('Choose the folder with your website’s code (the one you cloned from GitHub or your host)', site.folder || undefined);
+      return { folder };
+    },
     async saveCode(bid, body) {
       const site = await S.getSite(bid);
       if (!site.url) throw new Error('Add your website’s address first.');

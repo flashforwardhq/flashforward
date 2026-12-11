@@ -200,6 +200,7 @@ src/doctor.ts      the safety net: every check of this Mac (`runDoctor`), the su
 src/chrome-doctor.ts  why a Chrome run failed, in plain words with what to do (`explainChrome`, `chromeMessage`); the
                    Chrome chain, link by link with the next fix (`chromeChain`, `chainState`, 1.10.0); the
                    one Chrome check every Check Chrome button runs is `checkChromeNow` in src/agent-setup.ts
+src/choose-folder.ts  the Mac's "Choose a folder" window, in front (`chooseFolder`, 1.11.0)
 src/profile.ts     the business profile interview (one turn at a time, structured answers)
 src/first-run.ts   firstRun(): a step that must finish once, tried each morning, then a Flash task
 src/usage.ts       usage: the label each call is recorded under (set around every run), recording, the Usage page's numbers
@@ -399,7 +400,7 @@ is skipped with the reason, never loaded, and its queued runs wait for it (`src/
   `h.check(task)` for a task's own check button;
 - `frontend/lib/modules/index.ts` (was `web/src/modules/index.ts`): `register()`, the view helpers (`c.h`; 1.9.0:
   `h.problem(message, place)`, the help under an error), `ui` pages;
-- the core helpers modules import: `chrome-doctor.ts` and `agent-setup.ts`'s `checkChromeNow` (1.8.0), `db.ts` (`q`, `tx`), `store.ts`, `files.ts`, `config.ts`, `flash.ts` (`relay` and the
+- the core helpers modules import: `chrome-doctor.ts` and `agent-setup.ts`'s `checkChromeNow` (1.8.0), `choose-folder.ts` (1.11.0), `db.ts` (`q`, `tx`), `store.ts`, `files.ts`, `config.ts`, `flash.ts` (`relay` and the
   prompts' helpers), `connectors.ts`, `heartbeat.ts` (`startNow`, `enqueue`), `media.ts`, `usage.ts`, `wake.ts`, `followup.ts`;
 - the core tables a module reads (`businesses`, `items`, `tasks`, `runs`, `facts`, `competitors`, `documents`).
 Adding to any of these is a core minor. Changing or removing one waits for 2.0: until then, keep the old one working

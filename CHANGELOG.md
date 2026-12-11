@@ -4,6 +4,15 @@ The app's own changes: the loop, approvals, connectors, the database and the das
 own changelog in its folder (`modules/<id>/CHANGELOG.md`). How versions work: [AGENTS.md → Versions](AGENTS.md#versions)
 and [RELEASING.md](RELEASING.md).
 
+## 1.11.0 (2026-12-11)
+
+- **Choose a folder instead of typing its path** (owner's call, 2026-12-11). `chooseFolder(prompt, start?)`
+  (`src/choose-folder.ts`) opens the Mac's own "Choose a folder" window, in front of the browser (shown through System
+  Events: a background program's window would stay behind), and returns the folder picked, or null on Cancel. The
+  first time, macOS may ask to let Terminal control System Events; if it's refused, it says where to allow it, and
+  the path can still be typed. Checked with a stand-in `osascript` (`test/choose-folder.test.ts`), and on this Mac that
+  the window comes to the front.
+
 ## 1.10.0 (2026-12-10)
 
 **Onboarding, phase 3: the Chrome chain, and Edge told at the start** (owner's calls, 2026-12-10; Mac only):
