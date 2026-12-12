@@ -4,6 +4,21 @@ The app's own changes: the loop, approvals, connectors, the database and the das
 own changelog in its folder (`modules/<id>/CHANGELOG.md`). How versions work: [AGENTS.md → Versions](AGENTS.md#versions)
 and [RELEASING.md](RELEASING.md).
 
+## 1.16.1 (2026-12-12)
+
+**Chrome and Edge each keep their own FlashForward profiles.** FlashForward's own browser (Codex, Antigravity) and SEO's
+debug browser used `data/agent-chrome` and `data/debug-chrome` whichever browser was chosen. Switching would have lost
+the sign-ins there (Chrome and Edge lock them with different Keychain keys), and a profile opened by the newer one (Edge
+159 here) may not open again in the older (Chrome 158). Now Chrome keeps its folders (nothing moves for existing
+setups) and Edge gets `data/agent-edge` and `data/debug-edge` (`chromeProfile(...).dir()`). After a switch,
+FlashForward's own window of the other browser, still on the port, is closed (only ours: our own folder for that
+browser; anything else is still "a stranger") and the chosen one opens. Checked on this Mac: Chrome on the port, switch
+to Edge, Edge opened on `agent-edge` and the Chrome window was gone. Test: test/browser-app.test.ts.
+- **Codex and Antigravity on Edge.** Their browser tools run in a server the CLI starts with only the env FlashForward
+  gives it, so it never knew the owner chose Edge: it took Chrome's folder and refused FlashForward's own Edge on the
+  port as "another FlashForward Chrome" (found with `npm run browser-check -- --agent codex` on Edge). `FF_BROWSER`
+  now goes along (src/other-agents.ts). After the fix Codex filled and submitted the whole test form in Edge (15 steps).
+
 ## 1.16.0 (2026-12-12)
 
 **Chrome or Edge** (owner's call, 2026-12-12). The owner picks one browser in setup (the first screen and Settings →

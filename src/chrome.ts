@@ -36,7 +36,7 @@ export function strangerChrome(port: number, profile: string, userAgent: string,
   if (!dir || real(dir) === real(profile) || dir === profile) return '';
   const other = dir.match(/^(.*)\/data\/[^/]+$/)?.[1];
   return other && existsSync(join(other, 'package.json'))
-    ? `Port ${port} is taken by the Chrome of another FlashForward copy (in ${other}), so this one can’t open its own. Quit that copy’s Chrome, or give this copy its own port in its .env file (${profile.endsWith('agent-chrome') ? `FF_AGENT_CHROME_PORT=${port + 100}` : `FF_DEBUG_CHROME_PORT=${port + 100}`}), then restart it.`
+    ? `Port ${port} is taken by the Chrome of another FlashForward copy (in ${other}), so this one can’t open its own. Quit that copy’s Chrome, or give this copy its own port in its .env file (${/[/\\]agent-(chrome|edge)$/.test(profile) ? `FF_AGENT_CHROME_PORT=${port + 100}` : `FF_DEBUG_CHROME_PORT=${port + 100}`}), then restart it.`
     : `Port ${port} is taken by a Chrome another program started (its profile is ${dir}), not FlashForward’s.${close}`;
 }
 
@@ -82,7 +82,10 @@ export const PLAIN_OPEN = 'FlashForward’s Chrome is open as a normal window (a
 export const plainOpenMessage = () => browserApp().id === 'chrome' ? PLAIN_OPEN : PLAIN_OPEN.replace('Chrome → Quit Google Chrome', `${browserApp().short} → Quit ${browserApp().name}`).replace('FlashForward’s Chrome', `FlashForward’s ${browserApp().short}`);
 
 export function chromeProfile(port: number, directory: string, downloadDir?: string, profileName?: string) {
-  const profile = join(ROOT, 'data', directory);
+  // Each browser its own folder (app 1.16.1): Chrome and Edge lock saved sign-ins with different Keychain keys, and the
+  // newer one upgrades a profile the older can't open again. Chrome keeps the folder it always had (agent-chrome,
+  // debug-chrome); Edge gets its own (agent-edge, debug-edge), so switching back and forth keeps each one's sign-ins.
+  const profileDir = () => join(ROOT, 'data', browserApp().id === 'edge' ? directory.replace(/chrome/, 'edge') : directory);
   const BASE = `http://127.0.0.1:${port}`;
   let downloadSession: { url: string; client: Awaited<ReturnType<typeof cdp>> } | undefined;
   let launching: Promise<string> | undefined;
@@ -92,7 +95,7 @@ export function chromeProfile(port: number, directory: string, downloadDir?: str
     const name = profileName ?? '';
     if (!name) return { name, named: false };
     try {
-      const { profile: prefs } = JSON.parse(readFileSync(join(profile, 'Local State'), 'utf8'));
+      const { profile: prefs } = JSON.parse(readFileSync(join(profileDir(), 'Local State'), 'utf8'));
       const entry = prefs?.info_cache?.[prefs.last_used || 'Default'];
       if (entry?.is_using_default_name === false && typeof entry.name === 'string' && entry.name.trim()) {
         return { name: entry.name, named: true };
@@ -134,7 +137,7 @@ export function chromeProfile(port: number, directory: string, downloadDir?: str
       pid = (await sh('lsof', ['-t', '-nP', `-iTCP:${port}`, '-sTCP:LISTEN'])).trim().split('\n')[0] ?? '';
       if (/^\d+$/.test(pid)) cmd = (await sh('ps', ['-ww', '-o', 'command=', '-p', pid])).trim(); else pid = '';
     }
-    owned = { ws: v.webSocketDebuggerUrl, why: strangerChrome(port, profile, String(v['User-Agent'] ?? ''), cmd, pid) };
+    owned = { ws: v.webSocketDebuggerUrl, why: strangerChrome(port, profileDir(), String(v['User-Agent'] ?? ''), cmd, pid) };
     return owned.why;
   }
 
@@ -195,10 +198,29 @@ export function chromeProfile(port: number, directory: string, downloadDir?: str
     }
   }
 
+  /**
+   * The owner switched browser (app 1.16.1): FlashForward's own window of the other one may still hold the port, on our
+   * own folder for that browser. It's ours, so it's closed and the chosen browser opens in its place. Never anything
+   * else on the port: that's a stranger, said as before.
+   */
+  async function retireSwitched() {
+    if (process.platform === 'win32') return;
+    const listening = async () => (await sh('lsof', ['-t', '-nP', `-iTCP:${port}`, '-sTCP:LISTEN'])).trim().split('\n')[0] ?? '';
+    const pid = await listening();
+    if (!/^\d+$/.test(pid)) return;
+    const cmd = (await sh('ps', ['-ww', '-o', 'command=', '-p', pid])).trim();
+    const old = [directory, directory.replace(/chrome/, 'edge')].map((d) => join(ROOT, 'data', d)).filter((d) => d !== profileDir());
+    if (!old.some((d) => new RegExp(`--user-data-dir=${d.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( |$)`).test(cmd))) return;
+    try { process.kill(Number(pid)); } catch { return; }
+    for (let i = 0; i < 20 && /^\d+$/.test(await listening()); i++) await sleep(250);
+    owned = undefined;
+  }
+
   /** Start Chrome if it isn't running. It stays open until you close it. */
   async function start(): Promise<string> {
     const v = await alive();
     if (v) return v;
+    await retireSwitched();
     // Something else holds the port: starting ours would fail to open it. Say what, and how to free it.
     const other = await stranger();
     if (other) throw new Error(other);
@@ -211,10 +233,10 @@ export function chromeProfile(port: number, directory: string, downloadDir?: str
     }
     const bin = chromePath();
     if (!bin) throw new Error(`${browserApp().name} isn’t installed. Install it from ${browserApp().download}, then try again.`);
-    mkdirSync(profile, { recursive: true });
+    mkdirSync(profileDir(), { recursive: true });
     // On macOS, start it with `open -g` (and no window, below) so it never jumps in front of what you're using.
     const app = process.platform === 'darwin' ? bin.match(/^(.*?\.app)\/Contents\/MacOS\//)?.[1] : undefined;
-    const args = [`--remote-debugging-port=${port}`, '--remote-debugging-address=127.0.0.1', `--user-data-dir=${profile}`,
+    const args = [`--remote-debugging-port=${port}`, '--remote-debugging-address=127.0.0.1', `--user-data-dir=${profileDir()}`,
       ...(profileName ? [`--window-name=${profileLabel().name}`] : []),
       '--no-first-run', '--no-default-browser-check', '--window-size=1280,900',
       // Jobs work in background tabs: keep those running at full speed, not slowed down like a tab you aren't looking at.
@@ -239,7 +261,7 @@ export function chromeProfile(port: number, directory: string, downloadDir?: str
   /** Is this profile open in a Chrome without FlashForward's connection? Its lock names a live process. */
   function openPlain(): boolean {
     try {
-      const pid = Number(readlinkSync(join(profile, 'SingletonLock')).split('-').pop());
+      const pid = Number(readlinkSync(join(profileDir(), 'SingletonLock')).split('-').pop());
       if (!Number.isInteger(pid) || pid <= 0) return false;
       process.kill(pid, 0);
       return true;
@@ -264,7 +286,7 @@ export function chromeProfile(port: number, directory: string, downloadDir?: str
     }
     if (!openPlain()) {
       const app = process.platform === 'darwin' ? bin.match(/^(.*?\.app)\/Contents\/MacOS\//)?.[1] : undefined;
-      const args = [`--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', url];
+      const args = [`--user-data-dir=${profileDir()}`, '--no-first-run', '--no-default-browser-check', url];
       const child = app ? spawn('open', ['-n', '-a', app, '--args', ...args], { detached: true, stdio: 'ignore' }) : spawn(bin, args, { detached: true, stdio: 'ignore' });
       child.unref();
     }
@@ -377,7 +399,7 @@ export function chromeProfile(port: number, directory: string, downloadDir?: str
     }
   }
 
-  return { base: BASE, alive, stranger, launch, openTab, closeTab, closeOpenedBy, readPage, profileLabel, show, listTabs, plainSignIn, openPlain };
+  return { base: BASE, dir: profileDir, alive, stranger, launch, openTab, closeTab, closeOpenedBy, readPage, profileLabel, show, listTabs, plainSignIn, openPlain };
 }
 
 export const agentDownloads = join(ROOT, 'data', 'agent-downloads');

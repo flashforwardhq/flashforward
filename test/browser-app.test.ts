@@ -52,6 +52,25 @@ test('module screens and chats say Edge on Edge, through the same words as the s
   fb.setOwnerBrowser(null);
 });
 
+test('each browser keeps its own FlashForward profiles, so switching never loses a sign-in', async () => {
+  const { chromeProfile } = await import('../src/chrome.ts');
+  const agent = chromeProfile(9990, 'agent-chrome'), debug = chromeProfile(9991, 'debug-chrome');
+  ba.resetBrowserApp('chrome');
+  assert.match(agent.dir(), /[/]data[/]agent-chrome$/, 'Chrome keeps the folder it always had');
+  assert.match(debug.dir(), /[/]data[/]debug-chrome$/);
+  ba.resetBrowserApp('edge');
+  assert.match(agent.dir(), /[/]data[/]agent-edge$/);
+  assert.match(debug.dir(), /[/]data[/]debug-edge$/);
+});
+
+test('Codex and Antigravity’s browser tools are told the owner’s browser (their CLI passes on only the env it is given)', async () => {
+  const src = (await import('node:fs')).readFileSync(new URL('../src/other-agents.ts', import.meta.url), 'utf8');
+  assert.match(src, /const chromeEnv: Record<string, string> = \{[^}]*FF_BROWSER: browserApp\(\)\.id/);
+  process.env.FF_BROWSER = 'edge';
+  assert.equal(ba.browserApp().id, 'edge', 'and that server takes it');
+  delete process.env.FF_BROWSER;
+});
+
 test('the choice is saved, read back on start, and a check done in the other browser is asked again', async () => {
   await db.q(`INSERT INTO settings (key, value) VALUES ('agent_setup', $1)`, [JSON.stringify({ id: 'claude', version: '2.1', browser: 'connected', revision: 'r1' })]);
   const before = ba.browserApp().id;
