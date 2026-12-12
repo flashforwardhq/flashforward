@@ -194,7 +194,14 @@ a product or service page, a list, a tool), not the kind you'd guess. Say in the
 Pages that need links from other pages' text, most needed first (links_in_text = how many pages link to it inside their
 text now; want = how many it should have; from = those pages and their link words):
 ${JSON.stringify(lb.targets, null, 1)}
-${lb.more ? `(${lb.more} more wait for next week.)\n` : ''}${lb.orphans.length ? `Pages nothing links to at all (if there's room after the ones above): ${lb.orphans.join(', ')}\n` : ''}
+${lb.more ? `(${lb.more} more wait for next week.)\n` : ''}${lb.far.length ? `Pages that can't be reached from the home page by following links, or take more than 3 clicks (clicks_from_home: null
+= can't be reached). Each is the top of its group: once it's reachable, the pages in "under" are too. For each, add ONE
+link to it inside the text of the home page or a closely related page from "near" below:
+${JSON.stringify(lb.far, null, 1)}
+` : ''}${lb.orphans.length ? `Pages nothing links to at all (if there's room after the ones above): ${lb.orphans.join(', ')}\n` : ''}${lb.thin.length ? `Pages whose own text links to fewer than 2 of your other pages (if there's room after the ones above). On each, add
+1–2 links inside its own text to closely related pages; this is the one case where the page itself changes:
+${JSON.stringify(lb.thin)}
+` : ''}${lb.near.length ? `Pages close to the home page (where a link brings a far page closer): ${lb.near.join(', ')}\n` : ''}
 Every page of the site (path · title), to choose related ones from:
 ${lb.pages.join('\n')}
 
@@ -204,8 +211,10 @@ How to do it:
   natural sentence that carries the link. Nothing else on the page changes.
 - Link words say what the page is about, the way people search it; vary them (not the exact search every time).
 - Never in the menu, header, footer, a sidebar or a shared template or layout file. At most ${PER_PAGE_WEEK} new links on any one page.
-- The page being linked to doesn't change. If it has no link out to its main page (the page for the topic it belongs
-  to), you may add that one link on it too.
+- A page whose clicks_from_home is null (can't be reached) or over 3 needs at least one of its new links on the home
+  page or a page from the "near" list; links only from pages that are far too don't bring it closer.
+- The page being linked to doesn't change (pages listed as linking to few others aside). If it has no link out to its
+  main page (the page for the topic it belongs to), you may add that one link on it too.
 - field is "Link"; "before" is the exact text now, "after" the same text with the link added (the site's own link
   markup: an <a href="/path">, a Markdown [words](/path), or the framework's link component).
 - Each page you add links on is its own page: FIX lines for it, then its PAGE_DONE.

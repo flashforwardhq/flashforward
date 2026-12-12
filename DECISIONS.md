@@ -8,6 +8,9 @@ How to add one: date, the decision in plain words, **Why**, and where it's built
 
 ## 2026-12-12
 
+- **The weekly Internal links task also fixes pages that are far from the home page and pages whose text links to
+  few others.** **Why:** the audit flagged both, but nothing worked them (the free tools couldn't be reached from the
+  home page and no task said so). *Built: SEO 1.17.1.*
 - **Flash reads Google at most 10 pages an hour, from every step and business together.** A step that reaches the
   limit keeps what it read and carries on by itself when the next page is free; it isn't a failure. This replaces the
   30-minute gap between first-pass steps. **Why:** Google showed its robot check at the 26th page in about 40 minutes

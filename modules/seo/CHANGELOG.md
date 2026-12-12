@@ -4,6 +4,16 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a check, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.17.1 (2026-12-12)
+
+Needs app 1.14.0. **The internal links track works every link check** (owner's call, 2026-12-12). The audit leaves
+"Close to home" (`depth`) and "Linked from its own text" (`text_links`) to the track (`LINK_CHECKS`), but the track only
+worked target pages and orphans, so those two never became work: the free tools couldn't be reached from the home page
+and only the first report's reading caught it. Now `linkNeeds` reads them from the last audit: far pages as groups
+(`farGroups`: one link to the group's top page, on the home page or a page 1–2 clicks from it, `near`) and pages whose
+text links to fewer than 2 others (links added in their own text). A page an open links task already works on is left
+to it. The weekly task's title and why say each kind (`linkTaskText`).
+
 ## 1.17.0 (2026-12-12)
 
 Needs app 1.14.0. **Google read gently, and every check finished** (owner's calls, 2026-12-12). On 12 Dec Google showed
