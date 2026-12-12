@@ -7,7 +7,7 @@ import { ENGINES } from './engines.ts';
 export { chromePath };
 export const PORT = Number(process.env.FF_DEBUG_CHROME_PORT || 9333);
 const profile = chromeProfile(PORT, 'debug-chrome');
-export const { base: BASE, alive, launch } = profile;
+export const { base: BASE, alive, launch, openTab, closeTab } = profile;
 /** Open a page and read it (src/chrome.ts), read again when it landed on a page switch (our glitch, see `steady`). */
 export async function readPage(url: string, o?: { settleMs?: number; timeoutMs?: number }): Promise<PageRead> {
   for (let i = 0; ; i++) {
@@ -17,8 +17,11 @@ export async function readPage(url: string, o?: { settleMs?: number; timeoutMs?:
 }
 
 /** A page that answered but isn't the real thing: a bot check, a consent wall, a login wall. */
+/** Google's own refusal page: "403. That's an error. Your client does not have permission to get URL…" (SEO 1.16.1). */
+export const FORBIDDEN_RE = /\b403\b[\s\S]{0,40}That[’']s an error|does not have permission to get URL|Error 403 \(Forbidden\)/i;
 export function blocked(p: PageRead): string {
   const s = `${p.title}\n${p.text.slice(0, 1500)}`;
+  if (FORBIDDEN_RE.test(s)) return 'Google’s “403 Forbidden” page';
   if (/just a moment|verify you are human|unusual traffic|captcha|are you a robot/i.test(s)) return 'a bot check';
   if (/before you continue|consent\.google/i.test(s) || /consent\./.test(p.url)) return 'a cookie consent page';
   if (/too many requests|rate limit|you(’|')ve reached (the|our) limit|try again later|unusual activity/i.test(s)) return 'a “too many requests” page';
@@ -38,6 +41,12 @@ export class EngineError extends Error {
 // that file, not this one. These never click through bot checks or consent walls: they report them and stop.
 
 type Tab = Awaited<ReturnType<typeof cdp>>;
+// The last page a site refused us on (2026-12-12). Google lets a popular search like "what is seo" through while it
+// sends the business's own searches to its robot page, so the robot task opens and re-checks this page, not a fixed one.
+const lastBlocked: Partial<Record<'google' | 'chatgpt', string>> = {};
+export const blockedUrl = (site: 'google' | 'chatgpt'): string | undefined => lastBlocked[site];
+/** Remember the page a site refused us on (Google or ChatGPT, by its address). */
+export const rememberBlocked = (url: string) => { lastBlocked[/chatgpt\.com/.test(url) ? 'chatgpt' : 'google'] = url; };
 // Reading a page in the half second it switches to another (a redirect as the tab opens, the jump after Enter) fails
 // with "Cannot find default execution context" or "Execution context was destroyed". That's the timing of our read,
 // not the engine refusing (SEO 1.2.0): read again a moment later, a few times, before calling it an error.
@@ -60,6 +69,9 @@ async function withTab<T>(url: string, fn: (c: Tab) => Promise<T>, timeoutMs = 2
     const t0 = Date.now();
     while (Date.now() - t0 < timeoutMs) { if ((await c.evaluate('document.readyState')) === 'complete') break; await sleep(400); }
     return await fn(c);
+  } catch (e) {
+    if (e instanceof EngineError && e.kind === 'blocked') rememberBlocked(url);
+    throw e;
   } finally {
     await tab.close();
   }
@@ -80,9 +92,14 @@ async function noAnswer(c: Tab, engine: string, secs: number): Promise<never> {
 }
 
 export type Serp = { query: string; results: { pos: number; url: string; domain: string; title: string }[]; ai: { text: string; links: string[] } | null; paa: string[]; url: string };
+/** The address Flash reads a Google search at: the plain one a person would get (no `num=`, no `pws=0`). */
+export const serpUrl = (query: string, o: { hl?: string; gl?: string } = {}) =>
+  `https://www.google.com/search?q=${encodeURIComponent(query)}&hl=${o.hl ?? 'en'}&gl=${o.gl ?? 'us'}`;
 /** Google's results for a search, logged out, with the AI Overview when Google shows one. */
 export async function googleSerp(query: string, o: { hl?: string; gl?: string } = {}): Promise<Serp> {
-  const url = `https://www.google.com/search?q=${encodeURIComponent(query)}&hl=${o.hl ?? 'en'}&gl=${o.gl ?? 'us'}&num=20&pws=0`;
+  // No `num=` or `pws=0` (2026-12-12): Google sends a search carrying either one to its robot page (/sorry/), while the
+  // same search without them opens normally. The robot task's window opens a plain search, so the owner saw no check.
+  const url = serpUrl(query, o);
   return withTab(url, async (c) => {
     await sleep(2500);
     await check(c);

@@ -11,7 +11,7 @@ import { rivalTask } from './rivals.ts';
 import { isDark, nowText, pageName, parse } from './routing.ts';
 import { profPanel } from './runs.ts';
 import { approveLabel, igPost, modCtx, postMissing, postOn } from './social.ts';
-import { bizName, chat, conn, down, drawn, firstSel, fuNew, fuSel, gkey, groupHeads, groupOf, isSoon, listeners, needDone, needsYou, openTasks, laterTasks, readyItems, render, S, selOk, setDown, state, taskTool, toApprove, toast, tool, toolMeta, toolOn } from './store.ts';
+import { bizName, busyFollowUps, chat, conn, down, drawn, firstSel, fuNew, fuSel, gkey, groupHeads, groupOf, isSoon, laterTasks, listeners, mergeServerMsgs, needDone, needsYou, openTasks, readyItems, render, S, sameRound, selOk, setDown, state, takeLive, taskTool, toApprove, toast, tool, toolMeta, toolOn } from './store.ts';
 import { dayName, subjectOf } from './ready-chat.ts';
 import { helpers, mergeTasks, watchRun } from './tasks.ts';
 import { rich } from './util.ts';
@@ -32,10 +32,10 @@ export const shell = {
   }, toast: (msg: string, ic?: string) => toast(msg, ic), render: () => render(),
   version: () => drawn,
   subscribe: (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
-  needsYou: () => needsYou(), toolState: (t: any) => state(t), tool: (id: string) => tool(id), isSoon: (id: string) => isSoon(id), taskTool: (t: any) => taskTool(t), toolMeta: (id?: string) => toolMeta(id), toolOn: (id?: string) => toolOn(id), readyItems: () => readyItems(),
+  needsYou: () => needsYou(), toolState: (t: any) => state(t), tool: (id: string) => tool(id), isSoon: (id: string) => isSoon(id), taskTool: (t: any) => taskTool(t), toolMeta: (id?: string) => toolMeta(id), toolOn: (id?: string) => toolOn(id), readyItems: () => readyItems(), sameRound: (card: any, t: any) => sameRound(card, t),
   nowText: () => nowText(), bizName: () => bizName(), isDark: () => isDark(),
   watchRun: (id: number) => watchRun(id), profTask: () => profTask(), rivalTask: () => rivalTask(),
-  toApprove: () => toApprove(), openTasks: () => openTasks(), laterTasks: () => laterTasks(), readySubject: () => subjectOf(chat()), dayName: (d: string) => dayName(d), needDone: (n: any) => needDone(n), conn: (id: string) => conn(id),
+  toApprove: () => toApprove(), openTasks: () => openTasks(), laterTasks: () => laterTasks(), busyFollowUps: () => busyFollowUps(), dayName: (d: string) => dayName(d), needDone: (n: any) => needDone(n), conn: (id: string) => conn(id),
   // Ready for you
   fuNew: () => fuNew(), fuSel: () => fuSel(), groupHeads: () => groupHeads(), groupOf: (r: any) => groupOf(r), gkey: (r: any) => gkey(r),
   current: () => current(), approveLabel: (r: any) => approveLabel(r), postOn: (r: any) => postOn(r), igPost: (r: any) => igPost(r), postMissing: (r: any) => postMissing(r),
@@ -73,16 +73,18 @@ setInterval(async () => {
   try {
     const st = await api.loadState();
     if (st.business.id !== S.business.id) return;
-    const sig = (x: any) => JSON.stringify([x.ready.map((r: any) => r.id), x.approved.map((r: any) => `${r.id}${r.status}`), x.tasks.map((t: any) => `${t.id}${t.status === 'done'}`), x.activity[0]?.id, x.activity[0]?.status,
-      x.activity.filter((r: any) => r.status === 'queued').length, x.rivals.map((r: any) => `${r.id}${r.status}`), x.ideas.map((i: any) => `${i.id}${i.status}`), x.docs.length, x.live, x.mods, (x.followups ?? []).map((f: any) => `${f.id}${f.status}${f.seen}${f.title}${!!f.undone_at}`)]);
+    const sig = (x: any) => JSON.stringify([x.ready.map((r: any) => r.id), x.approved.map((r: any) => `${r.id}${r.status}`), x.tasks.map((t: any) => `${t.id}${t.status === 'done'}${t.flash_note?.at ?? ''}${t.with_flash ?? ''}`), x.activity[0]?.id, x.activity[0]?.status,
+      x.activity.filter((r: any) => r.status === 'queued').length, x.rivals.map((r: any) => `${r.id}${r.status}`), x.ideas.map((i: any) => `${i.id}${i.status}`), x.docs.length, x.live, x.mods, (x.followups ?? []).map((f: any) => `${f.id}${f.status}${f.seen}${f.title}${!!f.undone_at}`), x.busy ?? [], (x.withFlashItems ?? []).map((r: any) => r.id), (x.checking ?? []).map((c: any) => c.run)]);
     const live = (conns: any[]) => conns.filter((c: any) => c.status === 'on' || c.status === 'paused').map((c: any) => c.id).sort().join();
     if (sig({ ...st, live: live(st.conns) }) !== sig({ ...S, live: live(S.conns.filter((c: any) => c.on).map((c: any) => ({ id: c.id, status: 'on' }))) })) {
-      S.activity = st.activity; S.ready = st.ready; S.laterItems = st.laterItems ?? []; S.approved = st.approved; S.discarded = st.discarded; S.rivals = st.rivals;
+      S.activity = st.activity; S.ready = st.ready; S.laterItems = st.laterItems ?? []; takeLive(st); S.approved = st.approved; S.discarded = st.discarded; S.rivals = st.rivals;
       S.ideas = st.ideas ?? []; S.docs = st.docs ?? []; S.rivalPosts = st.rivalPosts ?? []; S.followups = st.followups ?? []; S.conns = connsFrom(st); S.mods = st.mods ?? {};
       mergeTasks(st.tasks);
       if (!selOk(S.sel)) S.sel = firstSel();
       render();
     }
+    // Flash reporting back into a chat (app 1.5.0): add its message where the owner left off.
+    if (mergeServerMsgs(st.chats)) render(); // render() marks it read if that chat is on screen
   } catch { /* the server may be restarting */ }
 }, 15000);
 

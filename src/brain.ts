@@ -13,6 +13,7 @@ import { recordUse } from './usage.ts';
 import { PERMIT_TOKEN } from './permits.ts';
 import { defaultAgent, resolvedModel, savedAgent, type AgentId } from './agents.ts';
 import { thinkWithCli } from './other-agents.ts';
+import { agentExitMessage } from './startup.ts';
 import { agentChrome, agentDownloads } from './chrome.ts';
 import type { ChromeInteraction } from './chrome-session.ts';
 
@@ -57,7 +58,10 @@ export type ThinkOptions = {
 };
 export type ThinkResult = { ok: boolean; text: string; ms: number; error: string; downloadDir?: string;
   /** What it used, as Claude Code reported it (also recorded for the Usage page). */
-  used?: { input: number; output: number; cacheRead: number; cacheWrite: number; turns: number; usd: number } };
+  used?: { input: number; output: number; cacheRead: number; cacheWrite: number; turns: number; usd: number };
+  /** A run with Chrome (app 1.8.0): Claude Code's report of the Claude in Chrome connection at start, and the Chrome
+   *  tools' own error messages. Kept so a failure can say why (src/chrome-doctor.ts), not "check the setup". */
+  chrome?: { status?: string; errors: string[] } };
 
 export async function think(o: ThinkOptions, checkAgent?: AgentId): Promise<ThinkResult> {
   const setup = checkAgent ? null : await savedAgent();
@@ -65,7 +69,7 @@ export async function think(o: ThinkOptions, checkAgent?: AgentId): Promise<Thin
   const fail = (error: string): ThinkResult => ({ ok: false, text: '', ms: 0, error });
   if (o.signal?.aborted) return fail('Stopped.');
   if (o.chrome?.length && setup && setup.browser !== 'connected') {
-    return fail('Connect Chrome for your agent in Settings → Agent and Chrome, then try again.');
+    return fail('Chrome isn’t connected for Flash yet. Press Check Chrome (on this card, or in Settings → Agent and Chrome): once it passes, this works.');
   }
   const model = o.model !== undefined ? (o.model.trim() || undefined) : resolvedModel(id, setup);
   if (id === 'claude') return thinkWithClaude({ ...o, model });
@@ -77,10 +81,16 @@ export async function think(o: ThinkOptions, checkAgent?: AgentId): Promise<Thin
   if (o.ask) o = { ...o, ask: undefined, writeDirs: o.dirs ?? [] };
   if (o.chrome?.includes('computer') && !o.chromeInteraction?.anyOrigin && !o.chromeInteraction?.origins.length) return fail('This task needs a site configured for Chrome interactions.');
   if (o.chrome?.length && !checkAgent) {
-    try { await agentChrome.launch(); } catch (e: any) { return fail(e.message); }
+    try { await agentChrome.launch(); } catch (e: any) { chromeAfter(id, { ok: false, error: e.message, launch: true }); return fail(e.message); }
   }
   const result = await thinkWithCli(id, { ...o, model });
+  if (o.chrome?.length && !checkAgent) chromeAfter(id, result);
   return o.chrome?.length && !checkAgent ? { ...result, downloadDir: agentDownloads } : result;
+}
+
+/** A job's Chrome run broke or worked: the Chrome tasks (app 1.12.0, src/chrome-tasks.ts). Never holds up the run. */
+function chromeAfter(id: AgentId, r: Parameters<typeof import('./chrome-tasks.ts').afterChromeRun>[1]) {
+  void import('./chrome-tasks.ts').then((m) => m.afterChromeRun(id, r)).catch((e: any) => console.error(`[chrome] tasks: ${e.message}`));
 }
 
 function thinkWithClaude(o: ThinkOptions): Promise<ThinkResult> {
@@ -116,10 +126,13 @@ function thinkWithClaude(o: ThinkOptions): Promise<ThinkResult> {
   return new Promise((resolve) => {
     let text = '';
     let err = '';
+    let said = ''; // Claude Code's own reason, from its result line or an error message (app 1.13.0)
     let ok = false;
     let settled = false;
     let used: ThinkResult['used'];
     let model = o.model ?? config.model;
+    const chrome: NonNullable<ThinkResult['chrome']> = { errors: [] };
+    const toolName = new Map<string, string>();
     const done = (r: Partial<ThinkResult>) => {
       if (settled) return;
       settled = true;
@@ -128,7 +141,7 @@ function thinkWithClaude(o: ThinkOptions): Promise<ThinkResult> {
       // Recorded even when it failed or was stopped: the tokens were still used.
       if (used) void recordUse({ service: 'claude', model, ok: !!r.ok, input: used.input, output: used.output, cacheRead: used.cacheRead,
         cacheWrite: used.cacheWrite, turns: used.turns, ms, cost: used.usd, costKind: 'reported' });
-      resolve({ ok, text, ms, error: '', used, ...r });
+      resolve({ ok, text, ms, error: '', used, ...(browser.length ? { chrome } : {}), ...r });
     };
     const child = spawn('claude', args, { cwd, env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
     let killT: NodeJS.Timeout | null = null;
@@ -143,15 +156,27 @@ function thinkWithClaude(o: ThinkOptions): Promise<ThinkResult> {
     createInterface({ input: child.stdout }).on('line', (line) => {
       let e: any;
       try { e = JSON.parse(line); } catch { return; }
-      if (e.type === 'assistant') {
+      if (e.type === 'system' && e.subtype === 'init') {
+        const s = (e.mcp_servers ?? []).find((x: any) => x?.name === 'claude-in-chrome');
+        if (browser.length) chrome.status = s ? String(s.status ?? '') : 'missing';
+      } else if (e.type === 'assistant') {
+        if (e.error) said = [e.error, ...(e.message?.content ?? []).map((c: any) => c?.text ?? '')].filter(Boolean).join(': ');
         for (const c of e.message?.content ?? []) {
           if (c.type === 'text') { text += c.text; o.onEvent?.({ t: 'text', text: c.text }); }
-          if (c.type === 'tool_use') o.onEvent?.({ t: 'tool', id: c.id, name: c.name, input: c.input });
+          if (c.type === 'tool_use') { toolName.set(c.id, String(c.name ?? '')); o.onEvent?.({ t: 'tool', id: c.id, name: c.name, input: c.input }); }
         }
       } else if (e.type === 'user') {
-        for (const c of e.message?.content ?? []) if (c?.type === 'tool_result') o.onEvent?.({ t: 'tool_done', id: c.tool_use_id, ok: !c.is_error });
+        for (const c of e.message?.content ?? []) if (c?.type === 'tool_result') {
+          // A Chrome tool's own error ("extension not connected"…): the reason a Chrome run failed (app 1.8.0).
+          if (c.is_error && toolName.get(c.tool_use_id)?.startsWith('mcp__claude-in-chrome__') && chrome.errors.length < 5) {
+            const said = typeof c.content === 'string' ? c.content : Array.isArray(c.content) ? c.content.map((x: any) => x?.text ?? '').join(' ') : '';
+            if (said.trim()) chrome.errors.push(said.trim().slice(0, 400));
+          }
+          o.onEvent?.({ t: 'tool_done', id: c.tool_use_id, ok: !c.is_error });
+        }
       } else if (e.type === 'result') {
         ok = e.subtype === 'success';
+        if (!ok || e.is_error) said = String(e.result || (Array.isArray(e.errors) ? e.errors.join(' · ') : '') || said || e.subtype || '');
         // With a schema, the answer is the structured output (the text around its tool call is dropped).
         if (o.outputSchema && e.structured_output !== undefined) text = JSON.stringify(e.structured_output);
         const u = e.usage ?? {};
@@ -166,9 +191,13 @@ function thinkWithClaude(o: ThinkOptions): Promise<ThinkResult> {
       if (killT) clearTimeout(killT);
       o.signal?.removeEventListener('abort', abort);
       const aborted = !!o.signal?.aborted;
-      const error = aborted ? 'Stopped.' : code ? (err.trim().split('\n').pop() || `claude exited with code ${code}`).slice(0, 300) : '';
+      // Its reason in plain words, never an empty "exited with code 1" (src/startup.ts).
+      const failed = !!code || (!ok && !!said);
+      const error = aborted ? 'Stopped.' : failed ? agentExitMessage({ code, stderr: err, result: said, text }) : '';
       done({ ok: ok && !code && !aborted, error });
     });
-    child.on('error', (e) => { o.signal?.removeEventListener('abort', abort); done({ ok: false, error: `Couldn't start claude: ${e.message}. Is Claude Code installed?` }); });
+    child.on('error', (e: any) => { o.signal?.removeEventListener('abort', abort); done({ ok: false, error: e?.code === 'ENOENT'
+      ? 'FlashForward can’t find Claude Code (claude) on this Mac. Run claude --version in Terminal: if it works there, stop FlashForward and start it from that same Terminal; if not, install Claude Code first.'
+      : `Couldn't start claude: ${e.message}. Is Claude Code installed?` }); });
   });
 }

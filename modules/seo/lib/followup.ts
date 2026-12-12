@@ -154,7 +154,7 @@ UNDO_LIVE {"page": "/path", "why": "<why the live change should be put back>"}  
 
   async undo(bid, u) {
     if (u?.seo !== 'task' || !u.id) return;
-    for (const x of u.reopen ?? []) await store.setTask(bid, x.id, x.status === 'doing' ? 'doing' : 'open', '');
+    for (const x of u.reopen ?? []) await store.setTask(bid, x.id, x.status === 'doing' ? 'doing' : 'open', '', { again: false }); // an undo: the same time, same chat
     const p = u.prev ?? {};
     await S.patchTask(bid, Number(u.id), { status: p.status, run_at: p.run_at ? new Date(p.run_at) : null, note: p.note, worked: p.worked, feedback: p.feedback });
   },

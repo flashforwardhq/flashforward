@@ -30,11 +30,23 @@ export const businessId = () => bid;
 export type ModelOption = { id: string; name: string; desc: string };
 export type AgentChoice = { id: 'agy' | 'codex' | 'claude'; name: string; login: string; install: string; installed: boolean; defaultModel: string; models: ModelOption[] };
 export type AgentSetup = { id: AgentChoice['id']; version: string; browser: 'pending' | 'connected' | 'skipped'; revision: string; model?: string };
-export type AgentState = { agent: AgentSetup | null; choices: AgentChoice[]; chromeProfile?: { name: string; named: boolean } };
+export type ChainLink = { id: string; label: string; ok: boolean | null; say: string; fix: string; action?: 'download_chrome' | 'open_chrome' | 'open_extension' | 'open_other_extensions' | 'copy_link_command' | 'update_claude' | 'check' };
+/** The owner's browser (app 1.16.0): Chrome or Edge; `chosen` is null until they pick (then it's whichever is here). */
+export type BrowserInfo = { id: 'chrome' | 'edge'; name: string; short: string; chosen: 'chrome' | 'edge' | null; installed: ('chrome' | 'edge')[]; download: string };
+export type AgentState = { agent: AgentSetup | null; choices: AgentChoice[]; chromeProfile?: { name: string; named: boolean }; chrome?: boolean; chain?: ChainLink[] | null; browser?: BrowserInfo };
+/** The Chrome chain's buttons (app 1.10.0): FlashForward opens Chrome, Claude in Chrome's page, or itself in Chrome. */
+export const chromeAction = (action: 'open_chrome' | 'open_extension' | 'open_in_chrome' | 'open_other_extensions'): Promise<AgentState> => call('/api/agent', { action });
+/** Chrome or Edge for everything (app 1.16.0). */
+export const chooseBrowser = (browser: 'chrome' | 'edge'): Promise<AgentState> => call('/api/agent', { action: 'browser', browser });
 export const agents = (): Promise<AgentState> => call('/api/agent');
 export const connectAgent = (id: AgentChoice['id'], model?: string): Promise<AgentState> => call('/api/agent', { action: 'connect', id, model });
 export const setAgentModel = (model: string, revision: string): Promise<AgentState> => call('/api/agent', { action: 'model', model, revision });
 export const configureChrome = (action: 'check' | 'skip' | 'open', revision: string): Promise<AgentState> => call('/api/agent', { action, revision });
+// The safety net (app 1.9.0, src/doctor.ts): every check of this Mac, the support report, an error the owner met.
+export type DoctorCheck = { id: string; label: string; status: 'ok' | 'warn' | 'fail' | 'info'; note: string; fix?: string };
+export const doctor = (): Promise<{ checks: DoctorCheck[] }> => call(`/api/doctor${bid ? `?business=${bid}` : ''}`);
+export const supportReport = (): Promise<{ text: string }> => call(`/api/doctor/report${bid ? `?business=${bid}` : ''}`);
+export const noteProblem = (p: { place: string; message: string; code?: string; asked?: boolean }): Promise<{ id: number }> => call('/api/problems', { ...p, business: bid || null });
 
 export const businesses = () => call('/api/businesses');
 export const addBusiness = (name: string, site = '') => call('/api/businesses', { name, site });
@@ -54,12 +66,20 @@ export const itemFeedback = (id: string, body: { kind: 'edit' | 'discard'; text:
 /** Allow / Deny on a card where Claude Code asked to run something (src/permits.ts). */
 export const permit = (id: number, allow: boolean, note = '') => call(b(`/permits/${id}`), { allow, note });
 /** Updates from Flash: reply to one, answer its question, undo what Flash did by itself, or mark it read. */
+/** A task's own button ("Try again now", "I've signed in"): its check, at once (app 1.6.0). */
+export const checkTask = (id: string, chat: string): Promise<{ receipts: string[]; text: string; closed: boolean; run?: number }> => call(b(`/tasks/${encodeURIComponent(id)}/check`), { chat });
 export const followUp = (id: number, action: 'reply' | 'answer' | 'undo' | 'seen', text = '') => call(b(`/followups/${id}/${action}`), { text });
+/** What Flash would also do after a follow-up (app 1.7.0): yes runs it, no drops it. */
+export const followUpOffer = (id: number, yes: boolean) => call(b(`/followups/${id}/offer`), { yes });
 /** Ready for you, from any chat: "Later" (null: back now), discard a task, and research or changes as a follow-up. */
 export const later = (what: 'tasks' | 'items', id: string, until: string | null) => call(b(`/${what}/${encodeURIComponent(id)}/later`), { until });
 export const reopenTask = (id: string) => call(b(`/tasks/${encodeURIComponent(id)}`), { status: 'open', note: '' });
 export const discardTask = (id: string, why = '') => call(b(`/tasks/${encodeURIComponent(id)}/discard`), { why });
 export const newFollowUp = (body: { source: 'research' | 'change'; text: string; task?: string; item?: string }): Promise<{ id: number; run: number | null }> => call(b('/followups/new'), body);
+/** Ready for you, from a chat (app 1.4.0): a shortcut becomes a proposal; the owner's yes runs it, no drops it. */
+export const newProposal = (body: { chat: string; task?: string; item?: string; items?: string[]; say: string; steps: unknown[] }) => call(b('/proposals/new'), body);
+export const confirmProposal = (id: number) => call(b(`/proposals/${id}/confirm`), {});
+export const declineProposal = (id: number) => call(b(`/proposals/${id}/decline`), {});
 /** Where Flash's replies stream from (NDJSON). */
 export const chatPath = () => b('/chat');
 

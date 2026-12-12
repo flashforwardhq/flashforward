@@ -47,6 +47,7 @@ npm run dev                      # the server on :4390 (restarts on change) + th
 npm run build                    # build the dashboard into frontend/out (npm start does it when something changed)
 npm run check                    # type-check the server and the dashboard
 npm test                         # the loop's and approvals' checks, on a throwaway database
+npm run eval:ready               # does Flash understand what you type in Ready for you? (uses your agent's subscription)
 npm run versions                 # did each changed module (and the core) bump its version?
 npm run migration -- add-thing   # new SQL migration in migrations/
 ```
