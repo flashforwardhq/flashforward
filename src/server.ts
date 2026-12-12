@@ -1,5 +1,6 @@
 // `npm start`: the dashboard, its API and the heartbeat, in one process on http://127.0.0.1:4390.
 // Local only: it listens on 127.0.0.1, refuses other Host headers (DNS rebinding) and cross-site POSTs.
+import { browserWords } from './browser-app.ts';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { createReadStream, existsSync, statSync } from 'node:fs';
@@ -9,7 +10,7 @@ import { connect, close } from './db.ts';
 import * as store from './store.ts';
 import * as heartbeat from './heartbeat.ts';
 import { defaultAgent, resolvedModel, savedAgent, versionOf } from './agents.ts';
-import { agentSetupState, browserChallenge, chromeAction, configureBrowser, connectAgent, isDownloadChallenge, setAgentModel } from './agent-setup.ts';
+import { agentSetupState, browserChallenge, chooseBrowser, chromeAction, configureBrowser, connectAgent, isDownloadChallenge, setAgentModel } from './agent-setup.ts';
 import { agentChrome } from './chrome.ts';
 import { profileTurn } from './profile.ts';
 import { APP_VERSION, MODULES } from './version.ts';
@@ -125,7 +126,9 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
       const ctl = new AbortController();
       res.once('close', () => ctl.abort());
       try {
-        if (['open_chrome', 'open_extension', 'open_in_chrome'].includes(String(b.action))) { await chromeAction(String(b.action)); return json(res, 200, await agentSetupState()); }
+        if (['open_chrome', 'open_extension', 'open_in_chrome', 'open_other_extensions'].includes(String(b.action))) { await chromeAction(String(b.action)); return json(res, 200, await agentSetupState()); }
+        // The owner's browser, Chrome or Edge (app 1.16.0).
+        if (b.action === 'browser') return json(res, 200, await chooseBrowser(b.browser));
         if (b.action === 'connect') await connectAgent(b.id, ctl.signal, b.model);
         else if (b.action === 'model') await setAgentModel(b.model, b.revision);
         else await configureBrowser(String(b.action ?? ''), b.revision, ctl.signal);
@@ -176,7 +179,7 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
     for (const t of TOOLS) if (t.state) { try { mods[t.id] = await t.state(bid); } catch (e: any) { console.error(`[state] ${t.id}: ${e.message}`); } }
     // A task's check that was a job and has ended: its result goes on the task and in its chat (app 1.6.0).
     await ready.settleChecks(bid).catch((e: any) => console.error(`[state] checks: ${e.message}`));
-    return json(res, 200, { ...(await store.state(bid)), connDefs: conn.publicDefs(), mods, version: APP_VERSION, modules: MODULES });
+    return json(res, 200, { ...(await store.state(bid)), connDefs: conn.publicDefs(), mods, version: APP_VERSION, modules: MODULES, browser: browserWords() });
   }
   // Settings → Loop: this business's loop settings, what's running and why each job waits.
   if (m === 'GET' && what === 'loop') return json(res, 200, await heartbeat.loopState(bid));

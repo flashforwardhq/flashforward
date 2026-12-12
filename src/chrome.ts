@@ -4,11 +4,12 @@ import { existsSync, mkdirSync, readFileSync, readlinkSync, realpathSync, rename
 import { basename, extname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { config, ROOT } from './config.ts';
+import { browserApp } from './browser-app.ts';
 
+/** The program of the owner's browser, Chrome or Edge (app 1.16.0: src/browser-app.ts). '' when it isn't here. */
 export const chromePath = () => process.env.FF_CHROME || [
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  join(homedir(), 'Applications/Google Chrome.app/Contents/MacOS/Google Chrome'), // installed just for this user (app 1.8.0)
-  '/Applications/Chromium.app/Contents/MacOS/Chromium',
+  ...browserApp().bins, // /Applications, or ~/Applications when installed just for this user (app 1.8.0)
+  ...(browserApp().id === 'chrome' ? ['/Applications/Chromium.app/Contents/MacOS/Chromium'] : []),
   ...['LOCALAPPDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)'].flatMap((key) => process.env[key] ? [join(process.env[key], 'Google', 'Chrome', 'Application', 'chrome.exe')] : []),
   '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser',
 ].find((p) => existsSync(p)) || '';
@@ -77,6 +78,8 @@ export type ChromeTab = { id: string; type: string; title: string; url: string; 
 /** FlashForward's Chrome open as a normal window (1.14.0, after the owner signed in to Google there). */
 export const PLAIN_OPEN = 'FlashForward’s Chrome is open as a normal window (after signing in to Google there), so Flash ' +
   'can’t connect to it. Bring that window to the front, choose Chrome → Quit Google Chrome, then try again.';
+/** The same, in the owner's browser's words (app 1.16.0: Edge → Quit Microsoft Edge). */
+export const plainOpenMessage = () => browserApp().id === 'chrome' ? PLAIN_OPEN : PLAIN_OPEN.replace('Chrome → Quit Google Chrome', `${browserApp().short} → Quit ${browserApp().name}`).replace('FlashForward’s Chrome', `FlashForward’s ${browserApp().short}`);
 
 export function chromeProfile(port: number, directory: string, downloadDir?: string, profileName?: string) {
   const profile = join(ROOT, 'data', directory);
@@ -102,7 +105,7 @@ export function chromeProfile(port: number, directory: string, downloadDir?: str
     const browser = downloadSession?.url;
     if (!profileName || !browser || namingAttempt === browser || profileLabel().named) return;
     namingAttempt = browser;
-    const settingsPage = 'chrome://settings/manageProfile';
+    const settingsPage = `${browserApp().scheme}://settings/manageProfile`;
     const tab = await openTab(settingsPage);
     try {
       // Use Chrome's own rename action so the current profile and its sign-ins stay in place.
@@ -204,10 +207,10 @@ export function chromeProfile(port: number, directory: string, downloadDir?: str
     if (openPlain()) {
       // Ours may only be slow to answer: give it a few seconds before saying it's a normal window.
       for (let i = 0; i < 10; i++) { await sleep(500); const late = await alive(); if (late) return late; if (!openPlain()) break; }
-      if (openPlain()) throw new Error(PLAIN_OPEN);
+      if (openPlain()) throw new Error(plainOpenMessage());
     }
     const bin = chromePath();
-    if (!bin) throw new Error('Google Chrome isn’t installed. Install it from google.com/chrome, then try again.');
+    if (!bin) throw new Error(`${browserApp().name} isn’t installed. Install it from ${browserApp().download}, then try again.`);
     mkdirSync(profile, { recursive: true });
     // On macOS, start it with `open -g` (and no window, below) so it never jumps in front of what you're using.
     const app = process.platform === 'darwin' ? bin.match(/^(.*?\.app)\/Contents\/MacOS\//)?.[1] : undefined;
@@ -252,7 +255,7 @@ export function chromeProfile(port: number, directory: string, downloadDir?: str
   async function plainSignIn(url: string) {
     if (!/^https:\/\/(accounts\.google\.com|ads\.google\.com|search\.google\.com)\//.test(url)) throw new Error('Only Google’s sign-in opens this way.');
     const bin = chromePath();
-    if (!bin) throw new Error('Google Chrome isn’t installed. Install it from google.com/chrome, then try again.');
+    if (!bin) throw new Error(`${browserApp().name} isn’t installed. Install it from ${browserApp().download}, then try again.`);
     const v = await fetch(`${BASE}/json/version`, { signal: AbortSignal.timeout(1500) }).then((r) => r.ok ? r.json() : null).catch(() => null) as any;
     if (v?.webSocketDebuggerUrl && !(await stranger(v))) {
       const c = await cdp(v.webSocketDebuggerUrl);

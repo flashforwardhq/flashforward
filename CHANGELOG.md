@@ -4,6 +4,34 @@ The app's own changes: the loop, approvals, connectors, the database and the das
 own changelog in its folder (`modules/<id>/CHANGELOG.md`). How versions work: [AGENTS.md → Versions](AGENTS.md#versions)
 and [RELEASING.md](RELEASING.md).
 
+## 1.16.0 (2026-12-12)
+
+**Chrome or Edge** (owner's call, 2026-12-12). The owner picks one browser in setup (the first screen and Settings →
+Agent and Chrome) and everything runs in it: Claude in Chrome (Claude Code), FlashForward's own browser (Codex,
+Antigravity), SEO's debug browser, and the hidden one that draws slides. Both are Chromium: the same debugging protocol
+and the same extension, and Claude Code links to both. Checked on this Mac with Edge 159: FlashForward's own launch
+code started Edge, and all 14 browser tool checks (`npm run browser-check`) passed.
+- `src/browser-app.ts` (new, part of the module contract): `browserApp()` (the app, its program, profiles folder,
+  process, `edge://` pages, download page), `setBrowserApp`, `forBrowser(text)` (help written for Chrome in Edge's
+  words; "Claude in Chrome", "Chrome Web Store" and "Add to Chrome" keep their names). Saved in `settings.browser_app`,
+  read once when the database connects. No choice yet: Chrome when it's here, else Edge, so existing setups don't move.
+- Everything that said Chrome by name follows it: `chromePath`, Chrome's profiles and Claude in Chrome's link file
+  (`chrome-doctor.ts`), whether it's open, the buttons that open it (`open -a`), the doctor, the Chrome tasks in Ready
+  for you, slides (`noRenderMessage`), the "normal window" and "Google refused to sign in" help.
+- The chain: on Edge, installing the extension starts with "Allow extensions from other stores", and its button opens
+  the Chrome Web Store page itself. A new link, "Claude in Chrome is only in <browser>": switched on in the other
+  browser too, Claude Code might open Flash's pages there, away from the owner's logins, so it's switched off there
+  (the button opens that browser's extensions page).
+  Seen on this Mac with the extension on in both: a Flash run (`claude -p --chrome`) opens nothing and says "Multiple
+  Chrome browsers are connected… none has been selected". The doctor now says that in plain words (`two_browsers`), and a
+  job that hits it raises "Edge/Chrome stopped working for Flash".
+- Switching browser after Chrome was checked asks for the check again (another browser, another extension).
+- The dashboard opens in either: the Edge gate on the first screen is gone; the browser step starts with the choice.
+- Module screens and task chats are written for Chrome and say Edge on Edge (SEO's Search Console and Keyword Planner
+  cards, Social's…): `<Html>` and chat bubbles pass through `inBrowser` (frontend/lib/browser.ts), the same swap the
+  server uses (`src/browser-words.ts`, pure, shared); the state sends the owner's `browser`. No module needed changing.
+- Tests: test/browser-app.test.ts; test/chrome-doctor.test.ts follows the new rule.
+
 ## 1.15.2 (2026-12-12)
 
 **Claude Code's "5-hour limit" is known as a usage limit.** Claude Code now says "You've hit your 5-hour limit · resets

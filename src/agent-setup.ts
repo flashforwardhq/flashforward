@@ -6,6 +6,8 @@ import { config } from './config.ts';
 import { q } from './db.ts';
 import { chainState, chromeChain, chromeMessage, claudeExtension, claudeExtensionOff, CLAUDE_EXTENSION_ID, explainChrome, type ChromeOutcome } from './chrome-doctor.ts';
 import { chromePath } from './chrome.ts';
+import { browserApp, otherBrowser, installedBrowsers, chosenBrowser, setBrowserApp, BROWSERS, type BrowserId } from './browser-app.ts';
+import { extensionInOther } from './chrome-doctor.ts';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { noteProblem } from './doctor.ts';
@@ -29,7 +31,27 @@ export async function agentSetupState() {
   const agent = await savedAgent();
   // The Chrome chain (app 1.10.0): what Flash needs to work in Chrome, link by link, and the first one to fix.
   const chain = agent ? chromeChain(agent.id, await chainState(agent.browser === 'connected')) : null;
-  return { agent, choices: agentChoices(), chromeProfile: agentChrome.profileLabel(), chrome: !!chromePath(), chain };
+  const b = browserApp();
+  // The owner's browser (app 1.16.0): which one, whether they chose it, and which are on this Mac.
+  const browser = { id: b.id, name: b.name, short: b.short, chosen: chosenBrowser(), installed: installedBrowsers(), download: b.download };
+  return { agent, choices: agentChoices(), chromeProfile: agentChrome.profileLabel(), chrome: !!chromePath(), chain, browser };
+}
+
+/**
+ * The owner picks Chrome or Edge (app 1.16.0). Everything moves to it at once; Claude in Chrome's check is done again
+ * there (another browser, another extension), and FlashForward's own browser windows open in it from the next job.
+ */
+export async function chooseBrowser(id: unknown) {
+  if (id !== 'chrome' && id !== 'edge') throw new Error('Choose Google Chrome or Microsoft Edge.');
+  const before = browserApp().id;
+  await setBrowserApp(id as BrowserId);
+  const agent = await savedAgent();
+  // Checked in the other browser: check again in this one (the Chrome tasks follow: "Connect …" until it's checked).
+  if (agent && before !== id && agent.browser === 'connected') {
+    await q(`UPDATE settings SET value = jsonb_set(value, '{browser}', '"pending"'), updated_at = now() WHERE key = 'agent_setup'`);
+    await import('./chrome-tasks.ts').then((m) => m.syncChromeTasks()).catch(() => {});
+  }
+  return agentSetupState();
 }
 
 /**
@@ -37,8 +59,17 @@ export async function agentSetupState() {
  * Chrome, or open FlashForward itself in Chrome (from Edge). Only these fixed pages: never an address the page sent.
  */
 export async function chromeAction(action: string) {
-  if (!chromePath()) throw new Error('Google Chrome isn’t on this Mac. Download it from google.com/chrome, open it once, then try again.');
-  const url = action === 'open_extension' ? 'https://claude.com/chrome'
+  const b = browserApp();
+  // The other browser's extensions page (1.16.0), to switch Claude in Chrome off there.
+  if (action === 'open_other_extensions') {
+    const o = otherBrowser();
+    await promisify(execFile)('open', ['-na', o.name, '--args', ...(extensionInOther()[0] ? [`--profile-directory=${extensionInOther()[0]}`] : []), `${o.scheme}://extensions/?id=${CLAUDE_EXTENSION_ID}`], { timeout: 10_000 });
+    return { ok: true };
+  }
+  if (!chromePath()) throw new Error(`${b.name} isn’t on this Mac. Download it from ${b.download}, open it once, then try again.`);
+  // Edge (1.16.0): the Chrome Web Store page itself (claude.com/chrome sends Chrome users there; Edge needs "Allow
+  // extensions from other stores" first, which the chain says).
+  const url = action === 'open_extension' ? (b.id === 'edge' ? `https://chromewebstore.google.com/detail/${CLAUDE_EXTENSION_ID}` : 'https://claude.com/chrome')
     : action === 'open_in_chrome' ? `http://localhost:${config.port}/`
     : action === 'open_chrome' ? '' : null;
   if (url === null) throw new Error('Unknown action.');
@@ -48,11 +79,11 @@ export async function chromeAction(action: string) {
     const on = claudeExtension(), off = claudeExtensionOff();
     const dir = on[0] ?? off[0];
     if (dir) {
-      await promisify(execFile)('open', ['-na', 'Google Chrome', '--args', `--profile-directory=${dir}`, ...(on.length ? [] : [`chrome://extensions/?id=${CLAUDE_EXTENSION_ID}`])], { timeout: 10_000 });
+      await promisify(execFile)('open', ['-na', b.name, '--args', `--profile-directory=${dir}`, ...(on.length ? [] : [`${b.scheme}://extensions/?id=${CLAUDE_EXTENSION_ID}`])], { timeout: 10_000 });
       return { ok: true };
     }
   }
-  await promisify(execFile)('open', ['-a', 'Google Chrome', ...(url ? [url] : [])], { timeout: 10_000 });
+  await promisify(execFile)('open', ['-a', b.name, ...(url ? [url] : [])], { timeout: 10_000 });
   return { ok: true };
 }
 

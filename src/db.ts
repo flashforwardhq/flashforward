@@ -81,6 +81,8 @@ export async function connect(): Promise<pg.Pool> {
   await migrate(url);
   pool = new pg.Pool({ connectionString: url, max: 8 });
   pool.on('error', (e) => console.error(`[db] ${e.message}`));
+  // The owner's browser, Chrome or Edge (app 1.16.0): read once here so plain code can ask for it without waiting.
+  await import('./browser-app.ts').then((m) => m.loadBrowserApp()).catch(() => {});
   return pool;
 }
 

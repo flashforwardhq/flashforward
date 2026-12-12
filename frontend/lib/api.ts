@@ -30,10 +30,14 @@ export const businessId = () => bid;
 export type ModelOption = { id: string; name: string; desc: string };
 export type AgentChoice = { id: 'agy' | 'codex' | 'claude'; name: string; login: string; install: string; installed: boolean; defaultModel: string; models: ModelOption[] };
 export type AgentSetup = { id: AgentChoice['id']; version: string; browser: 'pending' | 'connected' | 'skipped'; revision: string; model?: string };
-export type ChainLink = { id: string; label: string; ok: boolean | null; say: string; fix: string; action?: 'download_chrome' | 'open_chrome' | 'open_extension' | 'copy_link_command' | 'update_claude' | 'check' };
-export type AgentState = { agent: AgentSetup | null; choices: AgentChoice[]; chromeProfile?: { name: string; named: boolean }; chrome?: boolean; chain?: ChainLink[] | null };
+export type ChainLink = { id: string; label: string; ok: boolean | null; say: string; fix: string; action?: 'download_chrome' | 'open_chrome' | 'open_extension' | 'open_other_extensions' | 'copy_link_command' | 'update_claude' | 'check' };
+/** The owner's browser (app 1.16.0): Chrome or Edge; `chosen` is null until they pick (then it's whichever is here). */
+export type BrowserInfo = { id: 'chrome' | 'edge'; name: string; short: string; chosen: 'chrome' | 'edge' | null; installed: ('chrome' | 'edge')[]; download: string };
+export type AgentState = { agent: AgentSetup | null; choices: AgentChoice[]; chromeProfile?: { name: string; named: boolean }; chrome?: boolean; chain?: ChainLink[] | null; browser?: BrowserInfo };
 /** The Chrome chain's buttons (app 1.10.0): FlashForward opens Chrome, Claude in Chrome's page, or itself in Chrome. */
-export const chromeAction = (action: 'open_chrome' | 'open_extension' | 'open_in_chrome'): Promise<AgentState> => call('/api/agent', { action });
+export const chromeAction = (action: 'open_chrome' | 'open_extension' | 'open_in_chrome' | 'open_other_extensions'): Promise<AgentState> => call('/api/agent', { action });
+/** Chrome or Edge for everything (app 1.16.0). */
+export const chooseBrowser = (browser: 'chrome' | 'edge'): Promise<AgentState> => call('/api/agent', { action: 'browser', browser });
 export const agents = (): Promise<AgentState> => call('/api/agent');
 export const connectAgent = (id: AgentChoice['id'], model?: string): Promise<AgentState> => call('/api/agent', { action: 'connect', id, model });
 export const setAgentModel = (model: string, revision: string): Promise<AgentState> => call('/api/agent', { action: 'model', model, revision });

@@ -8,6 +8,7 @@
 //   noteProblem()     an error the owner met that FlashForward couldn't explain, or asked Flash about: kept so the next
 //                     release can explain it (the `problems` table)
 // Mac only.
+import { browserApp, chosenBrowser } from './browser-app.ts';
 import { execFile } from 'node:child_process';
 import { access, readdir } from 'node:fs/promises';
 import { constants } from 'node:fs';
@@ -109,8 +110,10 @@ export async function runDoctor(bid?: number | null): Promise<Check[]> {
     : { id: 'agent', label: 'Agent CLI', status: 'fail', note: `${name} didn’t start from FlashForward`, fix: `Check it runs in Terminal (${id} --version). If it does, start FlashForward from that same Terminal, so it finds ${id} on the same PATH.` });
 
   const chrome = !!chromePath();
-  add(chrome ? { id: 'chrome', label: 'Google Chrome', status: 'ok', note: 'installed' }
-    : { id: 'chrome', label: 'Google Chrome', status: 'fail', note: 'not on this Mac. FlashForward works in Chrome (not Edge or Safari).', fix: 'Download it from google.com/chrome and open it once.' });
+  // The owner's browser, Chrome or Edge (app 1.16.0).
+  const ba = browserApp();
+  add(chrome ? { id: 'chrome', label: ba.name, status: 'ok', note: `installed${chosenBrowser() ? '' : ' (not chosen yet: Settings → Agent and Chrome)'}` }
+    : { id: 'chrome', label: ba.name, status: 'fail', note: 'not on this Mac.', fix: `Download it from ${ba.download} and open it once, or choose the other browser in Settings → Agent and Chrome.` });
   if (id === 'claude') {
     // By the names the owner gave the profiles; switched off, or Chrome open in another profile (1.14.0).
     const names = profileNames(), named = (ds: string[]) => ds.map((d) => `“${names[d] ?? d}”`).join(', ');

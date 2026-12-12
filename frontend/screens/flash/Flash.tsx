@@ -4,6 +4,7 @@
 // What Flash says and does is still the dashboard's (lib/dashboard/: flash.ts says and streams; profile.ts, rivals.ts, connect.ts run the task chats); this draws it.
 // The cards with their own inputs (connect a service, the profile's questions, Allow / Deny, a file, modules' cards)
 // are still their HTML (`shell.cardHTML`).
+import { inBrowser } from '../../lib/browser.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import * as api from '../../lib/api.ts';
 import { Icon, Mark } from '../../components/icons.tsx';
@@ -128,7 +129,7 @@ function Message({ shell, m }: { shell: Shell; m: any }) {
   return (
     <div className="msg flash"><Mark size={26} className="av-flash" /><div className="m-body">
       {m.time ? <div className="m-meta">Flash · {m.time}</div> : null}
-      {m.text ? <div className="bubble" dangerouslySetInnerHTML={{ __html: shell.rich(m.text) }} /> : null}
+      {m.text ? <div className="bubble" dangerouslySetInnerHTML={{ __html: inBrowser(shell.rich(m.text)) }} /> : null}
       {m.card ? <Card shell={shell} c={m.card} /> : null}</div></div>
   );
 }

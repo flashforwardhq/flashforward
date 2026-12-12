@@ -905,8 +905,8 @@ button.ws:hover { background: var(--surface-2); }
 .chain-fix { margin-top: 4px; }
 .chain-fix .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .chain-cmd { display: inline-flex; gap: 6px; align-items: center; }
-.edge-gate .card { max-width: 560px; text-align: left; }
-.edge-gate .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+.browser-choice { margin: 0 0 14px; }
+.browser-choice .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
 
 /* ---------------------------------------------------------------- Social posts */
 .slide.img { padding: 0; aspect-ratio: 4 / 5; background: var(--surface-3); }

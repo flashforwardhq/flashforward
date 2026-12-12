@@ -4,7 +4,7 @@ import { basename } from 'node:path';
 import * as store from '../../../src/store.ts';
 import * as conn from '../../../src/connectors.ts';
 import { pathIn, writeFile, writeDoc, readText, exists, mediaUrl, today } from '../../../src/files.ts';
-import { listPhotos, canRender, renderSlides } from '../../../src/media.ts';
+import { listPhotos, canRender, noRenderMessage, renderSlides } from '../../../src/media.ts';
 import { type Tool } from '../../../src/tools/types.ts';
 import { planOf, mergePlan, dateOf, type Ending } from './plan.ts';
 import * as data from './data.ts';
@@ -363,7 +363,7 @@ export const routes: NonNullable<Tool['routes']> = {
       }
       if (imgs.length) return { images: imgs };
     }
-    if (!canRender()) throw new Error('Google Chrome isn’t installed, so FlashForward can’t draw previews.');
+    if (!canRender()) throw new Error(noRenderMessage('previews'));
     const handle = (await conn.secretOf(bid, 'instagram_api'))?.data?.username ?? '';
     const kit = kitFor(b.name, p, handle, [], s.sample?.ending ? 'sell' : '');
     const html = await layout(s, s.sample, kit);

@@ -4,6 +4,11 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a style, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.3.2 (2026-12-12)
+
+Needs app 1.16.0. Slides and previews are drawn in the owner's browser, Chrome or Edge: "can't draw" says which one is
+missing (`noRenderMessage` from src/media.ts) instead of always "Google Chrome".
+
 ## 1.3.1 (2026-12-11)
 
 - **Merged from main (was 1.2.1 there):** the second music search in the **Create a post** modal works: it reads the

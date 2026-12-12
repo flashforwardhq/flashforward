@@ -53,8 +53,9 @@ Everything the app lists, counts or decides on is in Postgres (with no `DATABASE
 3. One agent CLI works: `claude --version` (Claude Code), `codex --version` or `agy --version` (Antigravity). If none
    does, help them install the one they want and run it once to log in.
 4. Start it: `npm start`, then open http://localhost:4390. The first start creates the database (about 10 s).
-5. The first screen asks which agent CLI to use (Claude Code, Codex or Antigravity) and checks it, then connects
-   FlashForward's own Chrome, a separate profile the agent works in (`src/chrome.ts`; "Set up later" skips it). Both
+5. The first screen asks which agent CLI to use (Claude Code, Codex or Antigravity) and checks it, then asks for the
+   browser, Google Chrome or Microsoft Edge (`src/browser-app.ts`: everything runs in that one), and connects it: Claude
+   in Chrome there for Claude Code, or FlashForward's own profile for the others (`src/chrome.ts`; "Set up later" skips it). Both
    can be changed in Settings → Agent and Chrome (`#/agent`). Then it asks for the business's name.
 6. Each business starts empty, with one Flash task, "Create your business profile" (`src/profile.ts`): Flash asks for
    the website, the agent reads it (a run, so it survives reloads), Flash asks about the gaps one question at a time,
@@ -409,7 +410,7 @@ is skipped with the reason, never loaded, and its queued runs wait for it (`src/
   `h.check(task)` for a task's own check button;
 - `frontend/lib/modules/index.ts` (was `web/src/modules/index.ts`): `register()`, the view helpers (`c.h`; 1.9.0:
   `h.problem(message, place)`, the help under an error), `ui` pages;
-- the core helpers modules import: `chrome-doctor.ts` and `agent-setup.ts`'s `checkChromeNow` (1.8.0), `choose-folder.ts` (1.11.0), `db.ts` (`q`, `tx`), `store.ts`, `files.ts`, `config.ts`, `flash.ts` (`relay` and the
+- the core helpers modules import: `chrome-doctor.ts` and `agent-setup.ts`'s `checkChromeNow` (1.8.0), `choose-folder.ts` (1.11.0), `browser-app.ts` (1.16.0: Chrome or Edge, `browserApp`, `forBrowser`), `db.ts` (`q`, `tx`), `store.ts`, `files.ts`, `config.ts`, `flash.ts` (`relay` and the
   prompts' helpers), `connectors.ts`, `heartbeat.ts` (`startNow`, `enqueue`), `media.ts`, `usage.ts`, `wake.ts`, `followup.ts`;
 - the core tables a module reads (`businesses`, `items`, `tasks`, `runs`, `facts`, `competitors`, `documents`).
 Adding to any of these is a core minor. Changing or removing one waits for 2.0: until then, keep the old one working
