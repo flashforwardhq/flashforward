@@ -126,7 +126,7 @@ export function agentExitMessage(o: { code: number | null; stderr?: string; resu
     return `Claude Code isn’t signed in on this Mac. Open Terminal, run claude, type /login and sign in, then try again.${said}`;
   if (/credit balance is too low|billing_error|insufficient credit/i.test(raw))
     return `Your Claude account has no credit left for Claude Code. Add credit or change the plan at claude.ai, then try again.${said}`;
-  if (/usage limit|hit your (usage )?limit|limit reached/i.test(raw))
+  if (/usage limit|hit your ([\w-]+ )?limit|limit reached/i.test(raw))
     return `Claude Code has reached its usage limit for now. Flash tries again after it resets.${said}`;
   if (/overloaded|\b529\b|rate.?limit|too many requests|\b429\b/i.test(raw))
     return `Claude is busy right now. Flash tries again in a few minutes.${said}`;

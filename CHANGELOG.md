@@ -4,6 +4,15 @@ The app's own changes: the loop, approvals, connectors, the database and the das
 own changelog in its folder (`modules/<id>/CHANGELOG.md`). How versions work: [AGENTS.md → Versions](AGENTS.md#versions)
 and [RELEASING.md](RELEASING.md).
 
+## 1.15.2 (2026-12-12)
+
+**Claude Code's "5-hour limit" is known as a usage limit.** Claude Code now says "You've hit your 5-hour limit · resets
+3:20pm"; FlashForward knew only "hit your limit" and "usage limit", so a Game plan task that ran into it (run 609)
+failed with Claude Code's raw words instead of "Claude Code has reached its usage limit for now. Flash tries again after
+it resets.", and Chrome's doctor didn't call it a usage limit. `agentLimit` (src/agents.ts), `agentExitMessage`
+(src/startup.ts) and `explainChrome` (src/chrome-doctor.ts) now match "hit your <any> limit" (5-hour, weekly, usage);
+`agentLimit` reads the reset time from "resets 3:20pm". Test: test/agent-limit-words.test.ts.
+
 ## 1.15.1 (2026-12-12)
 
 **A task that comes back gets a new chat.** "Help Flash past a robot check on Google" was solved and closed on 11 Dec;

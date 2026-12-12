@@ -103,7 +103,7 @@ export function explainChrome(r: ChromeOutcome, agent: AgentId, local: { chrome:
   const all = `${words.join('\n')}\n${r.text ?? ''}`;
   const is = (code: ChromeWhy['code'], say: string, fix: string): ChromeWhy => ({ code, say, fix, raw });
   // Claude Code itself, whatever the browser: these aren't Chrome's fault and a Chrome fix won't help.
-  if (/usage limit|limit reached|limit will reset|resets? at \d|out of (extra )?usage|credit balance is too low/i.test(all))
+  if (/usage limit|hit your ([\w-]+ )?limit|limit reached|limit will reset|resets? at \d|out of (extra )?usage|credit balance is too low/i.test(all))
     return is('usage_limit', `${agent === 'claude' ? 'Claude Code' : 'Your agent'} has reached its usage limit for now.`, 'Wait until it resets (the time is in the details), or change the plan, then press Check Chrome again.');
   if (/not logged in|please run \/login|invalid api key|authentication_error|oauth token (has )?expired/i.test(all))
     return is('agent_signed_out', `${agent === 'claude' ? 'Claude Code' : 'Your agent'} isn’t signed in.`, agent === 'claude' ? 'Open Terminal, run claude, type /login and sign in, then press Check Chrome again.' : 'Sign in to it in Terminal, then press Check Chrome again.');
