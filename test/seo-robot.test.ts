@@ -37,11 +37,12 @@ test('a job stopped by a robot check raises one task per site, and remembers wha
   const t = await task(robot.robotTaskId(bid, 'google'));
   assert.equal(t.title, 'Help Flash past a robot check on Google');
   assert.equal(t.status, 'open');
-  assert.deepEqual(t.resume.map((r: any) => r.step), ['rank_watch'], 'the same job is remembered once');
-  assert.deepEqual(t.after, ['ai_check'], 'the AI answers check picks it up on its next run instead');
+  assert.deepEqual(t.resume.map((r: any) => r.step), ['rank_watch', 'ai_check'], 'the same job is remembered once; the AI answers check carries on too (1.17.0)');
+  assert.ok(t.resume.every((r: any) => Number(r.input.carry) > 0), 'each carries on from the run that stopped');
+  assert.deepEqual(t.after, []);
   assert.equal(discardable({ kind: 'task', task: t }), false, 'Google is needed: it can be moved, not discarded');
   await robot.raiseRobot(bid, 'chatgpt', await run('ai_check'));
-  assert.equal(discardable({ kind: 'task', task: await task(robot.robotTaskId(bid, 'chatgpt')) }), true, 'ChatGPT is optional');
+  assert.equal(discardable({ kind: 'task', task: await task(robot.robotTaskId(bid, 'chatgpt')) }), false, 'ChatGPT too, since 1.17.0 (owner’s call 2026-12-12)');
 });
 
 test('"I’ve solved it" looks again; while it isn’t solved the task stays open and nothing restarts', async () => {
@@ -56,14 +57,18 @@ test('"I’ve solved it" looks again; while it isn’t solved the task stays ope
 
 test('once solved, the stopped job starts again (once, even if it’s already queued) and the owner is told what’s next', async () => {
   await robot.raiseRobot(bid, 'google', await run('rank_watch', { week: '2026-W50' }));
-  await robot.raiseRobot(bid, 'google', await run('ai_check'));
+  const ai = await run('ai_check', { engines: ['ai_overview', 'ai_mode'] });
+  await robot.raiseRobot(bid, 'google', ai);
   const t = await task(robot.robotTaskId(bid, 'google'));
   const said = await robot.carryOn(bid, t);
-  assert.match(said, /carrying on with watching your rankings now\. The next AI answers check uses it\./);
+  assert.match(said, /carrying on with watching your rankings and the AI answers check \(only the questions it didn’t get to\) now\./);
   await robot.carryOn(bid, t);
   const queued = await db.q(`SELECT input FROM runs WHERE business_id = $1 AND step = 'rank_watch' AND status = 'queued'`, [bid]);
   assert.equal(queued.length, 1);
   assert.equal(queued[0].input.week, '2026-W50', 'with the same input it had');
+  const [check] = await db.q(`SELECT input FROM runs WHERE business_id = $1 AND step = 'ai_check' AND status = 'queued'`, [bid]);
+  assert.deepEqual(check.input.engines, ['ai_overview', 'ai_mode'], 'the same engines');
+  assert.equal(check.input.carry, ai, 'from where it stopped');
 });
 
 test('every free read asks for help: a robot check anywhere raises the task, and the caller still sees the error', async () => {

@@ -4,6 +4,29 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a check, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.17.0 (2026-12-12)
+
+Needs app 1.14.0. **Google read gently, and every check finished** (owner's calls, 2026-12-12). On 12 Dec Google showed
+its robot check at the 26th page in about 40 minutes, right after the owner had solved it, and the AI answers check
+stopped at 8 of 15 questions.
+- **Google's pace** (`google-pause.ts`): at most 10 Google pages in any hour, from every step and business together
+  (`takeGoogleRead`, taken in `data.ts → free`; a read from the cache doesn't count). It replaces the first pass's
+  30-minute gap between steps (`googleWait`).
+- **Carrying on** (`lib/carry.ts`): a step that reaches the pace keeps what it read, ends with `output.carried` and a
+  summary saying when, and queues itself for when the next page is free with `input.carry` (the run the work started
+  with). The next run does only what's left: the AI answers check asks only unanswered questions (ChatGPT goes on
+  meanwhile), the Ranking watch reads only searches not read since, Google results keeps the searches it has, and the
+  trust review stops before its agent part. A carried run isn't complete: the first pass doesn't count it as done.
+- **A robot check waits for the owner, anywhere** (`robot.ts`): while its task is open, that site isn't read at all
+  (`waitingOn`; any business, it's one Debug Chrome), and the step sees a robot check. Once solved, every stopped step
+  carries on where it stopped (`RESUME` now has the AI answers check and the trust review; a task from before 1.17.0
+  carries on its `after` steps from their last run). ChatGPT's robot task is needed like Google's (not discarded).
+- **The first pass finishes every check**: every target search (`ranks.ts → missingRead`, was `shortRead` at half),
+  every Google result (`research.ts → runSerpPart`), and every question on every site that refused it (any block, was
+  before half). A robot check holds the steps that read that site (`plan()`), the Game plan row says "Waiting for you",
+  and it's never a failed day or "Your first plan is stuck"; once solved the step carries on at once
+  (`passRun`). A slow site still doesn't fail the AI answers check.
+
 ## 1.16.5 (2026-12-12)
 
 Needs app 1.14.0. **The first report can be written again** (owner's call, 2026-12-12): `first_report` with

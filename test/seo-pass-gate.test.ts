@@ -192,21 +192,62 @@ test('the first pass waits out Google’s break by itself: no stuck task, the ro
   assert.match(j.key, /:fixed:/);
 });
 
-test('a step held by Google’s gap still counts as done: the Competitor study starts right after Ranking watch (SEO 1.16.2)', async () => {
+test('a step held by Google’s pace still counts as done: the Competitor study starts right after Ranking watch (SEO 1.16.2, 1.17.0)', async () => {
   await connectAll();
   for (const st of ['audit', 'gsc_read', 'research_seeds', 'kw_planner', 'serp_read', 'research', 'questions', 'ai_check', 'index_watch']) await ran(st, 'done');
-  await db.q(`UPDATE runs SET ended_at = now() - interval '2 hours' WHERE business_id = $1`, [bid]);
-  await ran('rank_watch', 'done'); // just now: Google reads wait 30 minutes
+  await ran('rank_watch', 'done');
   const gp = await import('../modules/seo/lib/google-pause.ts');
-  assert.ok(await gp.googleWait(), 'the gap between Google reads is on');
+  for (let i = 0; i < gp.PACE_MAX; i++) assert.equal(await gp.takeGoogleRead(), null);
+  assert.ok(await gp.googleWait(), 'Google’s pace is full');
   assert.deepEqual((await due()).map((j: any) => j.step), ['serp_study']);
 });
 
-test('the first Ranking watch fails when Google gave less than half the searches, and says what to do', async () => {
-  const { shortRead } = await import('../modules/seo/lib/ranks.ts');
-  assert.equal(shortRead(5, 10), '', 'half is enough');
-  assert.equal(shortRead(0, 10), '', 'none read has its own message');
-  assert.match(shortRead(1, 10, 'ai social media manager: The page showed a bot check instead of results.', true),
-    /^Google was read for only 1 of 10 target searches \(.*bot check.*\)\. Solve the robot check in Debug Chrome/);
-  assert.match(shortRead(2, 10), /Open Debug Chrome on SEO & AEO → Setup/);
+test('the first Ranking watch isn’t done until every search is read, and says what happens next (1.17.0)', async () => {
+  const { missingRead } = await import('../modules/seo/lib/ranks.ts');
+  assert.equal(missingRead(10, 10), '', 'all read');
+  assert.equal(missingRead(0, 10), '', 'none read has its own message');
+  assert.match(missingRead(9, 10), /^Google was read for 9 of 10 target searches\. The 9 read are kept; Flash reads the rest/);
+  assert.match(missingRead(1, 10, 'ai social media manager: The page showed a bot check instead of results.', true),
+    /^Waiting for you to solve the robot check on Google .* Google was read for 1 of 10 target searches so far; they’re kept\.$/);
+});
+
+// SEO 1.17.0 (owner's calls 2026-12-12): the first pass finishes every check. A step that stopped for Google's pace
+// isn't done (the run after it is); a robot check waits for the owner as long as it takes, and is never a failed day.
+const runWith = (step: string, status: string, o: { error?: string; output?: unknown; input?: unknown } = {}) =>
+  db.q(`INSERT INTO runs (business_id, tool, step, status, why, error, output, input, dedupe_key, attempts, max_attempts, started_at, ended_at)
+        VALUES ($1, 'seo', $2, $3, 'x', $4, $5, $6, $7, 2, 2, now(), now()) RETURNING id`,
+  [bid, step, status, o.error ?? '', o.output ? JSON.stringify(o.output) : null, JSON.stringify(o.input ?? {}), `t:${Math.random()}`]).then((r: any) => Number(r[0].id));
+
+test('a Ranking watch that stopped for Google’s pace isn’t done: the Competitor study waits, and it carries on', async () => {
+  await connectAll();
+  for (const st of ['audit', 'gsc_read', 'research_seeds', 'kw_planner', 'serp_read', 'research', 'questions', 'ai_check', 'index_watch']) await ran(st, 'done');
+  const part = await runWith('rank_watch', 'done', { output: { read: 4, carried: { at: new Date().toISOString(), run: null } } });
+  const jobs = await due();
+  assert.ok(!jobs.some((j: any) => j.step === 'serp_study'), 'the Competitor study needs every search');
+  const j: any = jobs.find((x: any) => x.step === 'rank_watch');
+  assert.ok(j, 'the Ranking watch carries on (its queued run was lost here)');
+  assert.equal(j.input.carry, part);
+  assert.match(j.key, /:carry:/);
+  const row = ((await seo.state!(bid)) as any).firstPass.steps.find((r: any) => r.step === 'rank_watch');
+  assert.notEqual(row.status, 'done');
+});
+
+test('a robot check in the first pass: no task but the robot task, held while it’s open, never “stuck”, then carries on from there', async () => {
+  await connectAll();
+  for (const st of ['audit', 'gsc_read', 'research_seeds', 'kw_planner', 'serp_read', 'research', 'questions', 'index_watch']) await ran(st, 'done');
+  const robot = await import('../modules/seo/lib/robot.ts');
+  const r = await runWith('rank_watch', 'failed', { error: robot.waitMessage('google') });
+  await db.q(`UPDATE runs SET ended_at = now() - interval '3 days' WHERE id = $1`, [r]); // days ago: still not a failed day
+  await robot.raiseRobot(bid, 'google', r);
+  const held = (await due()).map((j: any) => j.step);
+  assert.ok(!held.includes('rank_watch') && !held.includes('ai_check'), 'nothing reads Google while the owner is asked');
+  assert.equal(await task(`t-seo-firstpass-${bid}`), undefined, 'not “Your first plan is stuck”');
+  const row = ((await seo.state!(bid)) as any).firstPass.steps.find((x: any) => x.step === 'rank_watch');
+  assert.equal(row.status, 'you');
+  assert.match(row.detail, /Waiting for you: Waiting for you to solve the robot check on Google/);
+  await store.setTask(bid, robot.robotTaskId(bid, 'google'), 'done');
+  const j: any = (await due()).find((x: any) => x.step === 'rank_watch');
+  assert.ok(j, 'solved: it carries on at once');
+  assert.equal(j.input.carry, r);
+  assert.match(j.key, /:robot:/);
 });

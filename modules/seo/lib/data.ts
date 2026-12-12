@@ -140,7 +140,12 @@ export async function serp(bid: number, query: string, m: Market, o: { source?: 
  */
 export async function free<T>(bid: number, site: robot.RobotSite, read: () => Promise<T>, cacheKey?: string): Promise<T> {
   if (site === 'google') { const p = await gp.pausedUntil(); if (p) throw new dbg.EngineError(gp.pausedMessage(p), 'blocked'); }
+  // A robot check waiting for the owner (1.17.0): the site isn't read again until it's solved. The caller sees a robot
+  // check, so it keeps what it has and carries on once the owner has solved it.
+  if (await robot.waitingOn(site)) throw new dbg.EngineError(robot.waitMessage(site), 'blocked');
   if (cacheKey) { const c = await gp.cached<T>(cacheKey); if (c) return c; }
+  // Google's pace (1.17.0): at most 10 pages an hour, every step and business together. A read from the cache is free.
+  if (site === 'google') { const until = await gp.takeGoogleRead(); if (until) throw new gp.PaceError(until); }
   try {
     const r = await read();
     if (cacheKey) await gp.remember(cacheKey, r).catch(() => {});

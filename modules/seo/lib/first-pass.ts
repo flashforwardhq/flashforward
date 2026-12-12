@@ -70,7 +70,8 @@ export function passRows(steps: PassStep[], last: Record<string, { status: strin
     if (r?.status === 'queued') return row('queued', more.reasons?.[s.step] ?? '');
     if (failing.has(s.step)) return row('you', r?.error ?? '');
     const waitDeps = s.after.some((a) => !ever(a));
-    if (!waitDeps && !gated(s) && more.pauses?.[s.step] && !more.stuck?.has(s.step) && r?.status !== 'skipped') return row('waiting', more.pauses[s.step], null);
+    // A pause is Flash's (Google's break or pace: 'waiting') or the owner's (a robot check to solve, 1.17.0: 'you').
+    if (!waitDeps && !gated(s) && more.pauses?.[s.step] && !more.stuck?.has(s.step) && r?.status !== 'skipped') return row(/^Waiting for you/.test(more.pauses[s.step]) ? 'you' : 'waiting', more.pauses[s.step], null);
     if (more.stuck?.has(s.step)) return row('you', `${String(r?.error ?? 'It failed.').replace(/\s+$/, '')} Fix it, then press Try again on “Your first plan is stuck” in Ready for you.`);
     const wait = s.after.filter((a) => !ever(a)).map((a) => steps.find((x) => x.step === a)?.label ?? a);
     if (!wait.length && gated(s)) return row('you', `Waiting for you: ${more.gate}`, null);

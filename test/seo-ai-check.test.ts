@@ -134,10 +134,12 @@ test('both sites blocked: the check stops early and is still complete', async ()
 
 test('in the first pass (SEO 1.16.0), a check where no engine answered fails with why instead of passing empty', async () => {
   await assert.rejects(check(() => { throw new dbg.EngineError('The page showed a bot check instead of results.', 'blocked'); }),
-    /No AI engine answered \(Google: .*bot check.*ChatGPT: .*\)\. Flash never gets around a block/);
+    /^Error: Waiting for you to solve the robot check on Google .*Google refused the AI answers check after 0 of 4 questions .*ChatGPT refused/, 'a robot check: the owner is asked (1.17.0)');
+  await assert.rejects(check(() => { throw new dbg.EngineError('ChatGPT showed a “too many requests” page.', 'blocked'); }),
+    /refused the AI answers check after 0 of 4 questions.*Flash never gets around a block/);
 });
 
-test('in the first pass (SEO 1.16.2), Google’s robot check before half its questions fails the check; the run after asks only what’s missing', async () => {
+test('in the first pass (SEO 1.16.2), Google’s robot check fails the check; the run after asks only what’s missing', async () => {
   await S.patchSite(bid, { first_pass: 'report' } as any);
   const [cut] = await q(`INSERT INTO runs (tool, step, why, dedupe_key, input, business_id, status) VALUES ('seo', 'ai_check', 'x', 'k-first', '{}', $1, 'failed') RETURNING id`, [bid]);
   const ctx: any = { business: bid, run: Number(cut.id), input: { source: 'debug_chrome' }, signal: new AbortController().signal, progress: () => {}, log: () => {} };
@@ -146,7 +148,7 @@ test('in the first pass (SEO 1.16.2), Google’s robot check before half its que
     return { engine, query: question, text: 'An answer.', links: [], items: [], source: 'debug_chrome', at: '' } as any;
   };
   await assert.rejects(ai.runAiCheck(ctx, { ask: robotWall, pauseMs: 0 }),
-    /^Error: Google refused the AI answers check after 0 of 4 questions \(.*bot check.*\)\. 4 answers kept\. Solve the robot check in Debug Chrome/);
+    /^Error: Waiting for you to solve the robot check on Google .* Google refused the AI answers check after 0 of 4 questions \(.*bot check.*\)\. 4 answers kept\.$/);
   // Solved: the next run (a fill-in) asks Google every question, and ChatGPT none.
   const asked: string[] = [];
   const r = await ai.runAiCheck({ ...ctx, run: null, input: { source: 'debug_chrome', fill: true } }, { pauseMs: 0, ask: async (_b, engine, question) => { asked.push(engine); return { engine, query: question, text: 'x', links: [], items: [], source: 'debug_chrome', at: '' } as any; } });

@@ -12,14 +12,27 @@ import * as dbg from './debug-chrome.ts';
 export type RobotSite = 'google' | 'chatgpt';
 export const ROBOT_SITES: Record<RobotSite, { name: string; url: string; does: string; essential: boolean }> = {
   google: { name: 'Google', url: 'https://www.google.com/search?q=what+is+seo&hl=en', does: 'read Google’s results and AI answers for free', essential: true },
-  chatgpt: { name: 'ChatGPT', url: 'https://chatgpt.com/', does: 'ask ChatGPT your buyers’ questions for free', essential: false },
+  // Needed like Google since 1.17.0 (owner's call 2026-12-12): the AI answers check waits for it, so it isn't discarded.
+  chatgpt: { name: 'ChatGPT', url: 'https://chatgpt.com/', does: 'ask ChatGPT your buyers’ questions for free', essential: true },
 };
-/** The jobs that start again by themselves once the check is solved: free and quick to run again. Others (the AI
- *  answers check, keyword research) pick it up on their next run. */
+/** The jobs that carry on by themselves once the check is solved, where they stopped (1.17.0: every step that reads
+ *  Google or ChatGPT, owner's call 2026-12-12; `input.carry`, lib/carry.ts). The full keyword research of an older
+ *  site picks it up on its next run. */
 const RESUME: Record<string, string> = {
   rank_watch: 'watching your rankings', serp_read: 'reading Google and “People also ask”',
+  ai_check: 'the AI answers check (only the questions it didn’t get to)', trust_review: 'the trust review',
 };
-const LATER: Record<string, string> = { ai_check: 'the next AI answers check', research: 'the next keyword research', trust_review: 'the next trust review' };
+const LATER: Record<string, string> = { research: 'the next keyword research' };
+
+/** What a step says while a robot check waits for the owner (1.17.0). Matches isRobot, so callers treat it as one. */
+export const waitMessage = (site: RobotSite) =>
+  `Waiting for you to solve the robot check on ${ROBOT_SITES[site].name} (“Help Flash past a robot check on ${ROBOT_SITES[site].name}” in Ready for you). Flash carries on where it stopped once you have.`;
+export const WAIT_RE = /^Waiting for you to solve the robot check/;
+/** Is a robot check on `site` waiting for the owner? Any business: it's the same Debug Chrome. While one is, Flash
+ *  doesn't read that site at all (lib/data.ts → free), so it never asks it again before the owner has solved it. */
+export async function waitingOn(site: RobotSite): Promise<boolean> {
+  return (await q(`SELECT 1 FROM tasks WHERE id LIKE $1 AND status <> 'done' LIMIT 1`, [`t-seo-robot-%-${site}`])).length > 0;
+}
 
 export const robotTaskId = (bid: number, site: RobotSite) => `t-seo-robot-${bid}-${site}`;
 /** Is this a robot check (not a rate limit or a login wall, which the owner can't solve by clicking)? */
@@ -33,12 +46,16 @@ export async function raiseRobot(bid: number, site: RobotSite, run?: number | nu
   const [have] = await q(`SELECT status, payload FROM tasks WHERE business_id = $1 AND id = $2`, [bid, id]);
   const [r] = run ? await q(`SELECT step, input FROM runs WHERE id = $1`, [run]) : [];
   const resume: { step: string; input: unknown }[] = [...((have?.status !== 'done' && have?.payload?.resume) || [])];
-  if (r?.step && RESUME[r.step] && !resume.some((x) => x.step === r.step)) resume.push({ step: r.step, input: r.input ?? {} });
+  // Where to carry on from (1.17.0): the chain the stopped run belongs to (lib/carry.ts).
+  if (r?.step && RESUME[r.step] && !resume.some((x) => x.step === r.step)) {
+    const { now: _now, ...input } = (r.input ?? {}) as Record<string, unknown>;
+    resume.push({ step: r.step, input: { ...input, carry: Number(input.carry) || run } });
+  }
   const after: string[] = [...new Set([...((have?.status !== 'done' && have?.payload?.after) || []), ...(r?.step && LATER[r.step] ? [r.step] : [])])];
   await store.putTask(bid, {
     id, kind: 'do', title: `Help Flash past a robot check on ${s.name}`, flow: 'seo_robot', tool: 'seo', site, mins: 1,
     sub: `${s.name} showed “are you a robot?” in debug Chrome, the separate signed-out browser Flash uses to ${s.does}. It happens with a new browser. Flash never gets around it: solve it once yourself and Flash carries on.`,
-    unblocks: `Flash can ${s.does}`, resume, url: dbg.blockedUrl(site) ?? have?.payload?.url, after /* not `later`: that's a task moved to another day */, essential: s.essential, why: s.essential ? undefined : 'Optional: without it, ChatGPT is skipped in the AI answers check.',
+    unblocks: `Flash can ${s.does}`, resume, url: dbg.blockedUrl(site) ?? have?.payload?.url, after /* not `later`: that's a task moved to another day */, essential: s.essential,
   });
   if (!have || have.status === 'done') await store.setTask(bid, id, 'open');
 }
@@ -78,7 +95,17 @@ export async function lookAgain(site: RobotSite, saved?: string | null): Promise
 /** The check is solved: start the stopped jobs again, and say what happens next. */
 export async function carryOn(bid: number, t: any): Promise<string> {
   const done: string[] = [];
-  for (const r of (Array.isArray(t.resume) ? t.resume : []) as { step: string; input: any }[]) {
+  const resume = [...((Array.isArray(t.resume) ? t.resume : []) as { step: string; input: any }[])];
+  // A task raised before 1.17.0 kept the AI answers check (and the trust review) for "its next run": they carry on
+  // now too, from their last run.
+  for (const st of (Array.isArray(t.after) ? t.after : []) as string[]) {
+    if (!RESUME[st] || resume.some((x) => x.step === st)) continue;
+    const [r] = await q(`SELECT id, input FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = $2 ORDER BY id DESC LIMIT 1`, [bid, st]);
+    if (!r) continue;
+    const { now: _now, ...input } = (r.input ?? {}) as Record<string, unknown>;
+    resume.push({ step: st, input: { ...input, carry: Number(input.carry) || Number(r.id) } });
+  }
+  for (const r of resume) {
     if (!RESUME[r.step]) continue;
     const [busy] = await q(`SELECT 1 FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = $2 AND status IN ('queued', 'running') LIMIT 1`, [bid, r.step]);
     if (!busy) await startNow(bid, 'seo', r.step, r.input ?? {}, 'You solved the robot check: carrying on');

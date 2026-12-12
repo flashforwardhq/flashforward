@@ -8,6 +8,18 @@ How to add one: date, the decision in plain words, **Why**, and where it's built
 
 ## 2026-12-12
 
+- **Flash reads Google at most 10 pages an hour, from every step and business together.** A step that reaches the
+  limit keeps what it read and carries on by itself when the next page is free; it isn't a failure. This replaces the
+  30-minute gap between first-pass steps. **Why:** Google showed its robot check at the 26th page in about 40 minutes
+  (Ranking watch's 10, then 16 of the AI answers check), right after the owner had solved it. *Built: SEO 1.17.0.*
+- **The first checks are always finished in full, and a robot check waits for the owner for as long as it takes.**
+  In the first plan every Google search and every AI question is read; nothing passes part-done. At a robot check (on
+  Google, on ChatGPT, anywhere Flash reads), Flash keeps what it has, asks the owner with the robot task, reads
+  nothing more from that site until it's solved, and then carries on where it stopped (only what's left). No time
+  limit, no "write it anyway" after some days, no "Your first plan is stuck" for it, and ChatGPT's robot task can't be
+  discarded any more. After the first plan the weekly checks carry on the same way once it's solved. **Why:** the
+  owner wants the first report on complete data; on 12 Dec it ran on 1 of 10 rankings, and the AI answers check
+  stopped at 8 of 15. *Built: SEO 1.17.0.*
 - **The first report is written again now that Google was read in full, as a new report next to the first.** The
   first report stays in Research as it was. The Game plan keeps every task it has, in its order and times (some are
   already being worked on); the new report only adds tasks the fuller data shows that the plan doesn't have.
@@ -22,13 +34,13 @@ How to add one: date, the decision in plain words, **Why**, and where it's built
   the task never closed, you reopened it yourself (Bring back), an undo, or Flash bringing back a "done, I'll confirm
   it later" the same day. **Why:** the robot check task came back the next day and opened the finished chat that
   ended "The task is closed". *Built: app 1.15.1, SEO 1.16.3.*
-- **In the first plan, a step that got less than half its Google data fails instead of passing as done.** The Ranking
+- ~~**In the first plan, a step that got less than half its Google data fails instead of passing as done.** The Ranking
   watch fails when Google gave fewer than half the target searches; the AI answers check fails when Google or ChatGPT
   refused it (a robot check, a rate limit, a login wall) before half the questions. What was read is kept, and the
   step finishes the rest by itself once the cause is fixed (for a robot check, once you solve it and its task closes).
   A site that was only slow doesn't fail it. **Why:** on 11–12 Dec the Ranking watch read 1 of 10 searches and the
   AI check got no Google answers; both counted as done, so the competitor study made 1 brief and the first report
-  came out on that thin data. *Built: SEO 1.16.2.*
+  came out on that thin data. *Built: SEO 1.16.2.*~~ Changed the same day (see above): not half, every one.
 - **For a normal user, all of this works from the dashboard:** the robot check is a task in Ready for you, solved once
   in Debug Chrome, and the steps run again by themselves. Nothing needs the terminal.
 
@@ -36,7 +48,8 @@ How to add one: date, the decision in plain words, **Why**, and where it's built
 
 - **When Google refuses Debug Chrome ("403 Forbidden"), Flash never saves it as a result: it gives Google a 2-hour
   break and carries on by itself, without a task.** It also reuses a search it read in the last few hours instead of
-  asking Google again, and leaves 30 minutes between two first-pass steps that read Google. Only if the same step is
+  asking Google again, and ~~leaves 30 minutes between two first-pass steps that read Google~~ (2026-12-12: replaced
+  by at most 10 Google pages an hour). Only if the same step is
   refused 3 times in a day does "Your first plan is stuck" ask you. **Why:** the ranking watch read 10 searches right
   after "Google results" read 10, Google refused, and Flash saved "not in the top 20" for every one. The 7 wrong rows
   were deleted with the owner's yes. *Built: SEO 1.16.1.*

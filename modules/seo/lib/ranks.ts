@@ -12,6 +12,8 @@ import { targetTrends } from './stuck.ts';
 import * as data from './data.ts';
 import * as dbg from './debug-chrome.ts';
 import * as robot from './robot.ts';
+import * as gp from './google-pause.ts';
+import { chainStart, carryLater, carriedText } from './carry.ts';
 
 /** The Monday of this week, YYYY-MM-DD (local time). */
 export function weekOf(d = new Date()) { const x = new Date(d); x.setHours(12, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x.toISOString().slice(0, 10); }
@@ -80,14 +82,23 @@ export async function runRankWatch(ctx: StepContext) {
   // fails the step with why (the competitor study and the first report need who ranks).
   const firstPass = site.first_pass === 'report' && !site.first_report_at;
   if (!via && firstPass) { note('Starting Debug Chrome to read Google'); via = 'debug_chrome'; }
-  let read = 0, found = 0, lastError = '', planned = 0, robotAsked = false;
+  let read = 0, found = 0, lastError = '', planned = 0, robotAsked = false, already = 0, paced: Date | null = null;
   if (via && host) {
     if (via === 'debug_chrome') await dbg.launch();
     const m = data.marketOf(site.goals?.market);
     // Debug Chrome reads Google slowly, like a person (about 35 s a search), so it reads at most CHROME_READS a week,
     // most needed first; the rest are read next week. A paid source reads every target every week.
-    const list = via === 'debug_chrome' ? await readOrder(bid, targets, week) : targets;
-    planned = list.length;
+    const list0 = via === 'debug_chrome' ? await readOrder(bid, targets, week) : targets;
+    planned = list0.length;
+    // Carrying on (1.17.0): the searches this piece of work already read (since the chain started; in the first pass,
+    // any this week) aren't read again. lib/carry.ts.
+    const carrying = !!(ctx.input as any)?.carry;
+    const since = carrying ? await chainStart(ctx) : null;
+    const have = carrying || firstPass ? new Set((await q(`SELECT keyword FROM seo_ranks WHERE business_id = $1 AND week = $2 AND source = 'google' AND ($3::timestamptz IS NULL OR at >= $3)`,
+      [bid, week, since])).map((r: any) => String(r.keyword))) : new Set<string>();
+    const list = list0.filter((k) => !have.has(k));
+    already = planned - list.length;
+    if (already) note(`${already} of ${planned} searches were already read: reading the ${list.length} left`);
     note(`Reading Google for ${list.length}${list.length < targets.length ? ` of ${targets.length}` : ''} searches through ${data.SOURCE_NAME[via]}${via === 'debug_chrome' ? `, slowly, like a person${list.length < targets.length ? ' (new pages, targets not moving and those near the top 5 first; the rest next week)' : ''}` : ''}`);
     for (const [i, k] of list.entries()) {
       if (ctx.signal.aborted) break;
@@ -99,6 +110,7 @@ export async function runRankWatch(ctx: StepContext) {
         await save(bid, { keyword: k, week, source: 'google', position: mine?.pos ?? null, url: mine?.url ?? '', via, top, ai: (r.ai?.links ?? []).slice(0, 15) });
         read++; if (mine) found++;
       } catch (e: any) {
+        if (gp.isPace(e)) { paced = (e as any).until ?? (await gp.paceUntil()) ?? new Date(Date.now() + 10 * 60_000); break; } // the pace (1.17.0)
         lastError = String(e.message).slice(0, 200);
         note(`${k}: ${String(e.message).slice(0, 120)}`);
         if (/instead of results|captcha|unusual traffic|bot check|refusing Debug Chrome/i.test(e.message)) { // Google wants a person: stop, and ask the owner (1.7.0)
@@ -109,24 +121,36 @@ export async function runRankWatch(ctx: StepContext) {
       if (via === 'debug_chrome' && i < list.length - 1) await pause(20_000 + Math.random() * 15_000, ctx.signal);
     }
   } else note('No way to read Google yet (open debug Chrome on Setup, or connect DataForSEO / treg)');
-  if (firstPass && !read && !ctx.signal.aborted)
-    throw new Error(`Google couldn’t be read for any target search${lastError ? ` (${lastError})` : ''}. Open Debug Chrome on SEO & AEO → Setup and check it shows Google, then press Try again.`);
-  // Less than half read isn't a ranking watch (SEO 1.16.2): the competitor study and the first report would go on
-  // without who ranks. What was read is kept; the step runs again once the cause is fixed (the robot task closes).
-  const short = firstPass && !ctx.signal.aborted ? shortRead(read, planned, lastError, robotAsked) : '';
+  // Google's pace (1.17.0): what was read is kept, and the same step carries on when the next page is free.
+  if (paced && !ctx.signal.aborted && !robotAsked) {
+    const carried = await carryLater(ctx, 'rank_watch', paced);
+    const summary = carriedText(`Ranking watch: ${read + already} of ${planned} searches read`, paced);
+    note(summary);
+    return { summary, output: { ...out, week, read, already, found, fromGsc, carried } };
+  }
+  if (firstPass && !read && !already && !ctx.signal.aborted)
+    throw new Error(robotAsked ? robot.waitMessage('google')
+      : `Google couldn’t be read for any target search${lastError ? ` (${lastError})` : ''}. Open Debug Chrome on SEO & AEO → Setup and check it shows Google, then press Try again.`);
+  // The first pass reads every search (1.17.0, owner's call 2026-12-12; 1.16.2 failed it below half): the competitor
+  // study and the first report need who ranks for all of them. What was read is kept; the step carries on with the
+  // rest (after a robot check, once the owner has solved it).
+  const short = firstPass && !ctx.signal.aborted ? missingRead(read + already, planned, lastError, robotAsked) : '';
   if (short) throw new Error(short);
 
   const moves = await movers(bid, week);
+  // Carried on (1.17.0): the searches earlier runs of this piece of work read count too.
+  if (already) { read += already; found = Number((await q(`SELECT count(*)::int AS n FROM seo_ranks WHERE business_id = $1 AND week = $2 AND source = 'google' AND position IS NOT NULL`, [bid, week]))[0]?.n ?? found); }
   const summary = `Ranking watch: ${read ? `in Google's top 20 for ${found} of ${read} searches` : 'Google not read'}${site.gsc_property ? `, Search Console has ${fromGsc}` : ''}${moves.length ? ` · ${moves.slice(0, 3).map((x) => x.text).join('; ')}` : ''}`;
   return { summary, output: { ...out, week, read, found, fromGsc, moves } };
 }
 
-/** In the first pass, less than half the target searches read is a failed Ranking watch (SEO 1.16.2): why, and what to do. */
-export function shortRead(read: number, planned: number, lastError = '', robotAsked = false): string {
-  if (!read || read * 2 >= planned) return '';
-  return `Google was read for only ${read} of ${planned} target searches${lastError ? ` (${lastError})` : ''}. `
-    + (robotAsked ? 'Solve the robot check in Debug Chrome (“Help Flash past a robot check on Google” in Ready for you); Flash then reads the rest by itself.'
-      : 'Open Debug Chrome on SEO & AEO → Setup and check it shows Google, then press Try again.');
+/** In the first pass, any target search not read is a Ranking watch that isn't done yet (1.17.0; 1.16.2: less than
+ *  half): why, and what happens next. A robot check says so in the words lib/robot.ts → WAIT_RE knows. */
+export function missingRead(read: number, planned: number, lastError = '', robotAsked = false): string {
+  if (!read || read >= planned) return '';
+  if (robotAsked) return `${robot.waitMessage('google')} Google was read for ${read} of ${planned} target searches so far; they’re kept.`;
+  return `Google was read for ${read} of ${planned} target searches${lastError ? ` (${lastError})` : ''}. The ${read} read are kept; `
+    + 'Flash reads the rest when it tries again (or open Debug Chrome on SEO & AEO → Setup, check it shows Google, then press Try again).';
 }
 
 /** Big moves this week against last week (Google first, else Search Console): up or down 3+ places, in or out of the top 20. */

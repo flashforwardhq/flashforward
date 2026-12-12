@@ -16,6 +16,8 @@ import * as S from './store.ts';
 import * as data from './data.ts';
 import { stageAdvice } from './stage.ts';
 import * as robot from './robot.ts';
+import * as gp from './google-pause.ts';
+import { carryLater, carriedText } from './carry.ts';
 const SOURCES = new Set(['gsc', 'planner', 'paa', 'competitor', 'autocomplete']);
 const SOURCE_WORDS: Record<string, string> = { gsc: 'Search Console', planner: 'Keyword Planner', paa: 'People also ask', competitor: 'Competitors rank', autocomplete: 'Autocomplete' };
 
@@ -234,12 +236,17 @@ async function phaseSerp(ctx: StepContext, P: Prep, w: ResearchWork, opts: Resea
   out.phase = 'serp';
   let serpVia: data.Source | null = P.paid ?? (P.src.debug_chrome ? 'debug_chrome' : null);
   if (!serpVia && strict) { note('Starting debug Chrome to read Google'); await opts.launchDebug?.(); serpVia = 'debug_chrome'; }
-  const serps: Record<string, any> = {};
+  // Carrying on (1.17.0): a new site's Google results read since this round's Keyword Planner are kept, and only the
+  // searches left are read (after Google's pace or a robot check).
+  const keep = strict && w.serp_at && w.planner_at && w.serp_at >= w.planner_at ? Object.entries(w.serps ?? {}).filter(([, x]: any) => !x.error) : [];
+  const serps: Record<string, any> = Object.fromEntries(keep);
   if (serpVia) {
     const pick = seeds.map((s) => s.keyword).filter((k, i, a) => a.indexOf(k) === i)
       .sort((a, b) => (vols.get(b)?.volume ?? -1) - (vols.get(a)?.volume ?? -1)).slice(0, MAX_SERPS);
-    note(`Reading Google for ${pick.length} searches through ${data.SOURCE_NAME[serpVia]}${serpVia === 'debug_chrome' ? ' (slowly, like a person)' : ''}`);
-    for (const [i, k] of pick.entries()) {
+    out.planned = pick.length;
+    const left = pick.filter((k) => !serps[k]);
+    note(`Reading Google for ${left.length}${left.length < pick.length ? ` of ${pick.length} (the rest were read already)` : ''} searches through ${data.SOURCE_NAME[serpVia]}${serpVia === 'debug_chrome' ? ' (slowly, like a person)' : ''}`);
+    for (const [i, k] of left.entries()) {
       if (ctx.signal.aborted) throw new Error('Stopped.');
       const row = { k: 'row', id: `serp${i}`, label: k, tool: 'Google', status: 'run' };
       out.items.push(row); ctx.progress(out);
@@ -254,19 +261,22 @@ async function phaseSerp(ctx: StepContext, P: Prep, w: ResearchWork, opts: Resea
         };
         row.status = 'ok';
       } catch (e: any) {
+        // Google's pace (1.17.0): stop here; the step carries on when the next page is free (runSerpPart).
+        if (gp.isPace(e)) { row.status = 'skip'; out.paced = ((e as any).until ?? new Date(Date.now() + 10 * 60_000)).toISOString(); break; }
         row.status = 'err'; serps[k] = { error: e.message };
         if (/instead of results|bot check|captcha|unusual traffic|refusing Debug Chrome/i.test(e.message)) {
           note(`Google stopped answering (${e.message}). Flash stops here and never gets around a check${serpVia === 'debug_chrome' ? ': it asks you to solve it (a task in Ready for you)' : ''}.`);
-          if (serpVia === 'debug_chrome' && robot.isRobot(e.message)) await robot.raiseRobot(P.bid, 'google', ctx.run);
+          if (serpVia === 'debug_chrome' && robot.isRobot(e.message)) { await robot.raiseRobot(P.bid, 'google', ctx.run); out.robot = true; }
           break;
         }
       }
       ctx.progress(out);
-      if (serpVia === 'debug_chrome' && i < pick.length - 1) await pause(20_000 + Math.random() * 15_000, ctx.signal);
+      if (serpVia === 'debug_chrome' && i < left.length - 1) await pause(20_000 + Math.random() * 15_000, ctx.signal);
     }
   } else note('Debug Chrome isn’t running and no key is connected, so Google wasn’t read. Start debug Chrome on Setup for this step next time.');
   const read = Object.values(serps).filter((x: any) => !x.error).length;
-  if (strict && !read) {
+  if (strict && !read && !out.paced) {
+    if (out.robot) throw new Error(robot.waitMessage('google'));
     const why = Object.values(serps).map((x: any) => x.error).find(Boolean);
     throw new Error(`Google couldn’t be read for any search${why ? ` (${why})` : ''}. Start debug Chrome on Setup, or connect DataForSEO or treg.`);
   }
@@ -297,6 +307,21 @@ export async function runSerpPart(ctx: StepContext, opts: ResearchOpts) {
   const w = await phaseSerp(ctx, P, w0, opts, o, true);
   await saveWork(P.bid, w);
   const read = Object.values(w.serps!).filter((x: any) => !x.error);
+  const planned = Number(o.out.planned ?? read.length);
+  // Every search is read (1.17.0, owner's call 2026-12-12): at Google's pace the step carries on by itself when the
+  // next page is free; after a robot check, once the owner has solved it; otherwise it fails and tries again. What was
+  // read is kept either way.
+  if (o.out.paced && !o.out.robot) {
+    const until = new Date(o.out.paced);
+    const carried = await carryLater(ctx, 'serp_read', until);
+    const summary = carriedText(`Google read for ${read.length} of ${planned} searches`, until);
+    return { summary, output: { ...o.out, carried } };
+  }
+  if (read.length < planned) {
+    if (o.out.robot) throw new Error(`${robot.waitMessage('google')} Google was read for ${read.length} of ${planned} searches so far; they’re kept.`);
+    const why = Object.values(w.serps!).map((x: any) => x.error).find(Boolean);
+    throw new Error(`Google was read for ${read.length} of ${planned} searches${why ? ` (${String(why).slice(0, 160)})` : ''}. The ${read.length} read are kept; Flash reads the rest when it tries again.`);
+  }
   return { summary: `Google read for ${read.length} searches · ${read.reduce((n: number, x: any) => n + (x.paa?.length ?? 0), 0)} “People also ask” questions`, output: o.out };
 }
 /** Is the saved work one full round, in order (seeds → Keyword Planner → Google)? */

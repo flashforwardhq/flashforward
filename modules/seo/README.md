@@ -56,8 +56,16 @@ ZIP was removed.
 
 **Google refusing Debug Chrome (1.16.1, `lib/google-pause.ts`).** Google's "403 Forbidden" page is a block, never a
 result. After one, no Google read from this computer for 2 hours, then Flash carries on by itself (no task; 3 refusals of
-one step in a day raise "Your first plan is stuck"). A search read in the last 6 hours is reused. The first pass leaves
-30 minutes between two steps that read Google (`GOOGLE_READERS`).
+one step in a day raise "Your first plan is stuck"). A search read in the last 6 hours is reused.
+
+**Google's pace, and every check finished (1.17.0, owner's calls 2026-12-12).** Flash reads Google at most 10 pages
+an hour, from every step and business together (`google-pause.ts → takeGoogleRead`, counted in `data.ts → free`; a
+cached read is free). A step that reaches it keeps what it read, ends with `output.carried`, and the same step is queued
+for when the next page is free (`lib/carry.ts`, `input.carry`: the run the work started with). A robot check anywhere
+(Google, ChatGPT) waits for the owner: nothing more is read from that site until the task is solved (`robot.ts →
+waitingOn`), and then the stopped step carries on with only what's left (`RESUME`: Ranking watch, Google results, the AI
+answers check, the trust review). In the first pass every search and question is read; a robot check holds the steps
+that read that site, for as long as it takes, and is never a failed day or "Your first plan is stuck".
 
 **Targets that aren't moving (1.5.0, every site).** Each week (and in the first report) plain code compares every
 target search's last 28 days with the 28 before (`lib/trend.ts`, `lib/stuck.ts`). Top 5: the page is left as it is.

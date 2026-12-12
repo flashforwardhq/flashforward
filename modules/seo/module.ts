@@ -397,7 +397,7 @@ async function googleSignIn(bid: number) {
 const STEP_NAMES: Record<string, string> = { gsc_chrome: 'Search Console', gsc_read: 'Search Console', index_watch: 'the indexing report', kw_planner: 'Keyword Planner', planner_check: 'Keyword Planner', planner_volumes: 'Keyword Planner', research: 'Keyword Planner' };
 
 const lastDone = async (bid: number, step: string) =>
-  ((await q(`SELECT max(ended_at) AS at FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = $2 AND status = 'done'`, [bid, step]))[0]?.at ?? null) as Date | null;
+  ((await q(`SELECT max(ended_at) AS at FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = $2 AND status = 'done' AND ${COMPLETE}`, [bid, step]))[0]?.at ?? null) as Date | null;
 /** A new site's monthly research (1.5.0): the same required steps in order, Search Console → seeds → Keyword Planner →
  *  Google → choosing. A round starts from the first Tuesday of the month, 10:00, at least 3 weeks after the last research;
  *  each step starts once the one before it has finished in this round; one that fails is tried again the next day. */
@@ -425,8 +425,9 @@ async function passState(bid: number, site: S.Site) {
   if (site.first_pass !== 'report') return null;
   const last: Record<string, any> = {};
   for (const p of REPORT_PASS) {
-    const [done] = await q(`SELECT status, summary, error, coalesce(ended_at, started_at, created_at) AS at FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = ANY($2) AND status = 'done' ORDER BY id DESC LIMIT 1`, [bid, passSteps(p.step)]);
-    last[p.step] = done ?? (await S.lastRun(bid, p.step).then((r: any) => r && { status: r.status, summary: r.summary, error: r.error, at: r.ended_at ?? r.started_at ?? r.created_at }));
+    const [done] = await q(`SELECT status, summary, error, coalesce(ended_at, started_at, created_at) AS at FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = ANY($2) AND status = 'done' AND ${COMPLETE} ORDER BY id DESC LIMIT 1`, [bid, passSteps(p.step)]);
+    // A run that stopped for Google's pace (1.17.0) isn't done: it shows as carrying on, with when.
+    last[p.step] = done ?? (await S.lastRun(bid, p.step).then((r: any) => r && { status: r.status === 'done' && r.output?.carried ? 'queued' : r.status, summary: r.summary, error: r.error, carried: !!r.output?.carried, at: r.ended_at ?? r.started_at ?? r.created_at }));
   }
   const failing = new Set((await q(`SELECT payload->>'step' AS step FROM tasks WHERE business_id = $1 AND id LIKE 't-failing-seo-%' AND status <> 'done'`, [bid])).map((r: any) => r.step));
   const [n] = await q(`SELECT count(*)::int AS n FROM seo_tasks WHERE business_id = $1 AND status = 'noted'`, [bid]);
@@ -436,13 +437,17 @@ async function passState(bid: number, site: S.Site) {
   const [b] = await q(`SELECT settings FROM businesses WHERE id = $1`, [bid]);
   const l = businessLoop(b?.settings ?? {});
   const [stuck] = await q(`SELECT payload FROM tasks WHERE business_id = $1 AND id = $2 AND status <> 'done'`, [bid, stuckId(bid)]);
-  const reasons: Record<string, string> = {};
+  const reasons: Record<string, string> = Object.fromEntries(Object.entries(last).filter(([, r]) => r?.carried).map(([st, r]) => [st, String(r.summary ?? '')]));
   if (Object.values(last).some((r) => r?.status === 'queued'))
     for (const w of (await loopState(bid))?.waiting ?? []) if (w.tool === 'seo') reasons[w.step] ??= w.reason;
+  const more0: { pauses?: Record<string, string> } = {};
   const google = await gp.googleWait();
   const at = google ? google.until.toLocaleTimeString('en-GB', { timeZone: l.tz, hour: '2-digit', minute: '2-digit' }) : '';
   const pauses = google ? Object.fromEntries([...gp.GOOGLE_READERS].map((st) => [st, `Starts at ${at}: ${google.why}`])) : undefined;
-  const more = { gate: await passGate(bid, site), reasons, stuck: new Set<string>(stuck?.payload?.steps ?? []), quietUntil: inQuiet(l) ? l.quiet.to : undefined, pauses };
+  // A robot check waiting for the owner (1.17.0) holds the steps that read that site.
+  for (const site of ['google', 'chatgpt'] as const) if (await robot.waitingOn(site))
+    for (const st of robotSteps(site)) Object.assign((more0.pauses ??= {}), { [st]: `Waiting for you: ${robot.waitMessage(site)}` });
+  const more = { gate: await passGate(bid, site), reasons, stuck: new Set<string>(stuck?.payload?.steps ?? []), quietUntil: inQuiet(l) ? l.quiet.to : undefined, pauses: { ...(pauses ?? {}), ...(more0.pauses ?? {}) } };
   return { reportAt: site.first_report_at, steps: passRows(REPORT_PASS, last, failing, more), noted: n?.n ?? 0 };
 }
 
@@ -478,15 +483,34 @@ async function fixedAt(bid: number, step: string, s: S.Site): Promise<Date | nul
  * they still count toward it), and a failed one is tried once more 5 minutes later before the owner is asked.
  */
 async function passRun(b: { id: number; settings: Record<string, any> }, p: { step: string; why: string; input?: Record<string, unknown> }, s: S.Site): Promise<'done' | ReturnType<typeof passJob> | null> {
-  const runs = await q(`SELECT step, status, coalesce(ended_at, created_at) AS at FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = ANY($2) ORDER BY id DESC LIMIT 100`, [b.id, passSteps(p.step)]);
-  if (runs.some((r: any) => r.status === 'done')) return 'done';
+  const runs = await q(`SELECT id, step, status, error, input, coalesce(output ? 'carried', false) AS carried, coalesce(ended_at, created_at) AS at FROM runs
+                        WHERE business_id = $1 AND tool = 'seo' AND step = ANY($2) ORDER BY id DESC LIMIT 100`, [b.id, passSteps(p.step)]);
+  if (runs.some((r: any) => r.status === 'done' && !r.carried)) return 'done';
   if (runs.some((r: any) => r.status === 'queued' || r.status === 'running')) return null;
-  const next = passNext(runs.filter((r: any) => r.step === p.step), { fixedAt: await fixedAt(b.id, p.step, s), now: new Date(), tz: businessLoop(b.settings).tz, retryHour: RETRY_HOUR, failDays: FAIL_DAYS });
+  const mine = runs.filter((r: any) => r.step === p.step);
+  // Carrying on (1.17.0, owner's call 2026-12-12): a step that stopped for Google's pace, or at a robot check the owner
+  // has since solved, carries on where it stopped (input.carry, lib/carry.ts), at once (plan() holds it while Google's
+  // pace or the robot check still holds). These waits are never a failed day and never "Your first plan is stuck".
+  const last = mine[0];
+  const carry = (r: any) => ({ ...p, input: { ...(p.input ?? {}), carry: Number(r.input?.carry) || Number(r.id) } });
+  if (last && (last.carried || (last.status === 'failed' && gp.isPace(last.error))))
+    return passJob(b.id, carry(last), `${p.why} (carrying on where it stopped)`, `carry:${last.id}`);
+  if (last && last.status === 'failed' && robot.WAIT_RE.test(String(last.error ?? ''))) {
+    if (await robot.waitingOn(/on ChatGPT/.test(last.error) ? 'chatgpt' : 'google')) return null;
+    return passJob(b.id, carry(last), `${p.why} (you solved the robot check: carrying on)`, `robot:${last.id}`);
+  }
+  const next = passNext(mine.filter((r: any) => !waitRun(r)), { fixedAt: await fixedAt(b.id, p.step, s), now: new Date(), tz: businessLoop(b.settings).tz, retryHour: RETRY_HOUR, failDays: FAIL_DAYS });
   if (next === 'done' || next === null) return next;
   if (next.kind === 'first') return passJob(b.id, p, p.why, 'first');
   if (next.kind === 'fixed') return passJob(b.id, p, `${p.why} (the cause was fixed: trying again)`, `fixed:${next.at}`);
   return passJob(b.id, p, `${p.why} (trying again)`, `retry:${next.day}`);
 }
+/** A run that stopped to wait (Google's pace, a robot check for the owner), not one that failed (1.17.0). */
+const waitRun = (r: { status: string; error?: string | null }) => r.status === 'failed' && (gp.isPace(r.error) || robot.WAIT_RE.test(String(r.error ?? '')));
+/** A run that finished its work: not one that stopped for Google's pace and carries on in another (1.17.0). */
+const COMPLETE = `NOT coalesce(output ? 'carried', false)`;
+/** The pass's steps that read a site in Debug Chrome: held while its robot check waits for the owner (1.17.0). */
+const robotSteps = (site: 'google' | 'chatgpt') => (site === 'google' ? [...gp.GOOGLE_READERS] : ['ai_check']);
 const passJob = (bid: number, p: { step: string; input?: Record<string, unknown> }, why: string, key: string) =>
   ({ step: p.step, why, key: `seo.${p.step}:${bid}:${key}`, business: bid, input: { ...(p.input ?? {}), now: true }, maxAttempts: 2 });
 
@@ -495,14 +519,14 @@ async function stuckSteps(bid: number, gate: string): Promise<(PassStep & { erro
   const all = REPORT_PASS.flatMap((p) => passSteps(p.step));
   const rows = await q(`SELECT DISTINCT ON (step) step, status, error, coalesce(ended_at, created_at) AS at FROM runs
                          WHERE business_id = $1 AND tool = 'seo' AND step = ANY($2) ORDER BY step, id DESC`, [bid, all]);
-  const done = new Set((await q(`SELECT DISTINCT step FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = ANY($2) AND status = 'done'`, [bid, all])).map((r: any) => r.step));
+  const done = new Set((await q(`SELECT DISTINCT step FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = ANY($2) AND status = 'done' AND ${COMPLETE}`, [bid, all])).map((r: any) => r.step));
   const by = new Map(rows.map((r: any) => [r.step, r]));
   // Google refusing Debug Chrome for now (1.16.1) isn't the owner's to fix: Flash waits and carries on by itself. Only
   // when it happened 3 times in a day for a step does the owner hear about it.
   const refused = new Map((await q(`SELECT step, count(*)::int AS n FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = ANY($2) AND status = 'failed'
                                      AND error ~* $3 AND ended_at > now() - interval '24 hours' GROUP BY step`, [bid, all, gp.PAUSED_RE.source])).map((r: any) => [r.step, r.n]));
   const waitsForGoogle = (step: string) => gp.PAUSED_RE.test(String(by.get(step)?.error ?? '')) && (refused.get(step) ?? 0) < 3;
-  return REPORT_PASS.filter((p) => !passSteps(p.step).some((x) => done.has(x)) && by.get(p.step)?.status === 'failed' && !(gate && p.step !== 'audit') && !waitsForGoogle(p.step))
+  return REPORT_PASS.filter((p) => !passSteps(p.step).some((x) => done.has(x)) && by.get(p.step)?.status === 'failed' && !(gate && p.step !== 'audit') && !waitsForGoogle(p.step) && !waitRun(by.get(p.step)))
     .map((p) => ({ ...p, error: String(by.get(p.step).error ?? ''), at: new Date(by.get(p.step).at) }));
 }
 
@@ -539,7 +563,7 @@ async function syncStuck(bid: number, gate: string) {
   if (t) await store.setTask(bid, id, 'open');
 }
 const everDoneAny = async (bid: number, steps: string[]) =>
-  !!(await q(`SELECT 1 FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = ANY($2) AND status = 'done' LIMIT 1`, [bid, steps]))[0];
+  !!(await q(`SELECT 1 FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = ANY($2) AND status = 'done' AND ${COMPLETE} LIMIT 1`, [bid, steps]))[0];
 /** Has this step ever finished for the business? The weekly and monthly runs start after the first pass (src/first-run.ts). */
 const everDone = async (bid: number, step: string) =>
   !!(await q(`SELECT 1 FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = $2 AND status = 'done' LIMIT 1`, [bid, step]))[0];
@@ -547,7 +571,7 @@ const everDone = async (bid: number, step: string) =>
 export const seo: Tool = {
   id: 'seo', name: 'SEO & AEO',
   // This module's version: bump it with every change here (AGENTS.md → Versions). Changes: CHANGELOG.md in this folder.
-  version: '1.16.5', requires: '1.14.0',
+  version: '1.17.0', requires: '1.14.0',
   steps: {
     google_download: {
       label: 'Checking Chrome downloads', manual: true, thinks: true, timeoutMs: 3 * 60_000,
@@ -1060,7 +1084,9 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
             const gate = await passGate(b.id, s);
             const quiet = inQuiet(businessLoop(b.settings));
             const google = await gp.googleWait(); // Google's break after a 403, or a gap between Google reads (1.16.1)
-            const held = (step: string) => quiet || (thin && step === 'research_seeds') || (!!gate && step !== 'audit') || (!!google && gp.GOOGLE_READERS.has(step));
+            // A robot check waiting for the owner holds the steps that read that site (1.17.0): they carry on once it's solved.
+            const robotHeld = new Set([...(await robot.waitingOn('google') ? robotSteps('google') : []), ...(await robot.waitingOn('chatgpt') ? robotSteps('chatgpt') : [])]);
+            const held = (step: string) => quiet || (thin && step === 'research_seeds') || (!!gate && step !== 'audit') || (!!google && gp.GOOGLE_READERS.has(step)) || robotHeld.has(step);
             const jobs = await firstPass((step, _label, why, input) => passRun(b, { step, why, input }, s), (step) => everDoneAny(b.id, passSteps(step)), REPORT_PASS, held);
             due.push(...jobs.map((j) => ({ ...j, maxAttempts: 2 }))); // firstPass sets 1; the pass gets its retry
             await syncStuck(b.id, gate);
