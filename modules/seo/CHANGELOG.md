@@ -4,6 +4,16 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a check, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.16.5 (2026-12-12)
+
+Needs app 1.14.0. **The first report can be written again** (owner's call, 2026-12-12): `first_report` with
+`{ again: true }` writes a new report from the fuller data, "The first report, written again", in a file of its own
+(`seo/reports/first-report-again-…`), so the first one stays. The model sees the Game plan as it stands and is told
+what the fuller data changed; the plan keeps every task, its order and its times, and gets only tasks it doesn't
+have (not the same check, not the same title, and for a required search not a page a plan task already works on).
+Without `again` a written first report is never written twice, as before. `runFirstReport(ctx, { write })`: a stand-in
+writer for tests, so they never write in `data/`.
+
 ## 1.16.4 (2026-12-12)
 
 Needs app 1.14.0. **A solved robot check stays solved.** Google let a popular search ("what is seo") through while it

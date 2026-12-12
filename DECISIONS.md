@@ -8,6 +8,15 @@ How to add one: date, the decision in plain words, **Why**, and where it's built
 
 ## 2026-12-12
 
+- **The first report is written again now that Google was read in full, as a new report next to the first.** The
+  first report stays in Research as it was. The Game plan keeps every task it has, in its order and times (some are
+  already being worked on); the new report only adds tasks the fuller data shows that the plan doesn't have.
+  **Why:** the first report ran on 1 of 10 rankings, no Google AI answers and 1 competitor brief. Writing it over
+  would have lost the first one and added its tasks a second time. *Built: SEO 1.16.5 (`first_report` with
+  `again`).*
+- **A robot check is solved on the page Google actually refused, not on a fixed search.** **Why:** Google let "what
+  is seo" through while it refused the business's own searches, so the window showed no check, "I've solved it"
+  passed, and the Ranking watch was refused again three times. *Built: SEO 1.16.4.*
 - **A task that comes back after it was closed starts a new chat; the old chat stays as history.** It begins with
   when it came back and when it was last closed. The old chat stays the task's chat when it's the same piece of work:
   the task never closed, you reopened it yourself (Bring back), an undo, or Flash bringing back a "done, I'll confirm
