@@ -571,7 +571,7 @@ const everDone = async (bid: number, step: string) =>
 export const seo: Tool = {
   id: 'seo', name: 'SEO & AEO',
   // This module's version: bump it with every change here (AGENTS.md → Versions). Changes: CHANGELOG.md in this folder.
-  version: '1.17.1', requires: '1.14.0',
+  version: '1.18.0', requires: '1.14.0',
   steps: {
     google_download: {
       label: 'Checking Chrome downloads', manual: true, thinks: true, timeoutMs: 3 * 60_000,
@@ -756,13 +756,15 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
           ctx.progress(out);
           const r = await idx.inspect(tok, s.gsc_property, urls, ctx.signal);
           ctx.signal.throwIfAborted();
+          // The Sitemaps report too (1.18.0): the audit's "Google has read your sitemap" check reads it.
+          await gsc.sitemaps(tok, s.gsc_property).then((list) => S.patchSite(bid, { gsc_sitemaps: { at: new Date().toISOString(), list } })).catch(() => { /* kept from last week */ });
           const t = await idx.saveWeek(bid, 'key', r, s.gsc_property);
           return { summary: `Google indexing: ${r.indexed} of ${r.checked} pages indexed${r.issues.length ? `; ${r.issues.map((i) => `${i.reason} (${i.pages})`).join(', ')}` : ''}${t.added ? ` · ${t.added} new task${t.added > 1 ? 's' : ''}` : ''}`, output: out };
         }
         // Chrome: Export → Download CSV on the Page indexing report; plain code reads the zip.
         const rid = String(s.gsc_property);
         const since = Date.now();
-        let g: any = null;
+        let g: any = null, sitemapsRead: any[] | null = null;
         const r = await work(ctx, {
           chrome: [...READ_ONLY_CHROME, 'computer'],
           chromeInteraction: GSC_CHROME,
@@ -773,8 +775,24 @@ Allowed clicks: Export and its "Download CSV" choice only. Never type, never cha
 If Chrome opens a "Save as" window instead of downloading, stop and say so in the note.
 Write one line:
 INDEX {"found": true or false, "logged_in": true or false, "exported": true or false, "note": "<anything wrong, under 15 words>"}
+Then navigate to ${acct.asAccount(`https://search.google.com/search-console/sitemaps?resource_id=${encodeURIComponent(rid)}`, s.gsc_account)}, wait for it to load and read the "Submitted sitemaps" table (read only: no clicks, never submit or remove one). Write one line:
+SITEMAPS {"list": [{"path": "<the sitemap's address as shown>", "status": "<its Status, like Success or Couldn't fetch>", "last_read": "<its Last read date as YYYY-MM-DD, or empty>", "discovered": <its Discovered pages, a number>}]}
+(an empty list when the table says there are none).
 Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write nothing else.`,
-        }, (k, o) => { if (k === 'INDEX') g = o; }, out);
+        }, (k, o) => {
+          if (k === 'INDEX') g = o;
+          if (k === 'SITEMAPS' && Array.isArray(o?.list)) sitemapsRead = o.list;
+        }, out);
+        const sr = sitemapsRead as any[] | null; // set in the callback above
+        if (sr) {
+          const base = s.url.replace(/\/$/, '');
+          const list = sr.filter((x: any) => x?.path).map((x: any) => ({
+            path: /^https?:/i.test(String(x.path)) ? String(x.path) : `${base}/${String(x.path).replace(/^\/+/, '')}`, status: String(x.status ?? '').slice(0, 60),
+            lastDownloaded: /^\d{4}-\d\d-\d\d/.test(String(x.last_read ?? '')) ? String(x.last_read) : undefined,
+            errors: /success/i.test(String(x.status ?? '')) || !x.status ? 0 : 1, pending: !x.last_read && !/couldn|error/i.test(String(x.status ?? '')),
+          }));
+          await S.patchSite(bid, { gsc_sitemaps: { at: new Date().toISOString(), list } });
+        }
         if (!g) throw new Error(await noAnswer(r, 'Flash couldn’t open Search Console.'));
         if (!g.logged_in) throw new Error(`Chrome isn’t signed in to Google${s.gsc_account ? ` as ${s.gsc_account}` : ''}. Sign in to Google in Chrome with ${s.gsc_account ? 'that account' : 'the account that has your site in Search Console'}, then try again.`);
         if (!g.found) throw new Error(`Search Console didn’t show the Page indexing report${g.note ? ` (${g.note})` : ''}.`);

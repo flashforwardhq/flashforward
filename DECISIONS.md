@@ -8,6 +8,12 @@ How to add one: date, the decision in plain words, **Why**, and where it's built
 
 ## 2026-12-12
 
+- **The sitemap is checked and fixed end to end, and a site without one gets one.** The audit finds pages by
+  following links (not only the sitemap), checks the sitemap lists exactly the pages that should be found, that
+  robots.txt points to it and that Google has read it (Search Console), and Flash drafts the fixes: a new sitemap made
+  the site's own way, real last-changed dates from git, wrong pages out, missing ones in. Submitting it in Search
+  Console stays the owner's. **Why:** new websites often have no sitemap, and the audit then read only the home page.
+  *Built: SEO 1.18.0.*
 - **The weekly Internal links task also fixes pages that are far from the home page and pages whose text links to
   few others.** **Why:** the audit flagged both, but nothing worked them (the free tools couldn't be reached from the
   home page and no task said so). *Built: SEO 1.17.1.*

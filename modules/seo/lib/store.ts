@@ -28,6 +28,8 @@ export type Site = {
   gsc_via: '' | 'key' | 'chrome'; gsc_property: string; gsc_totals: any;
   /** The Google account (email) that sees the property in Chrome (1.10.0); empty: not found yet. lib/gsc-account.ts */
   gsc_account: string;
+  /** What Search Console says about the site's sitemaps (1.18.0), read weekly with the indexing report. */
+  gsc_sitemaps?: import('./checks.ts').GscSitemaps | null;
   checks: Record<string, Check>;
   /** The monthly trust review's verdict (lib/trust.ts): topic level, reputation, summary. */
   trust?: { level?: string; why?: string; reputation?: string; summary?: string; at?: string; doc?: string };
@@ -41,8 +43,8 @@ export type Site = {
 };
 
 const EMPTY: Site = { url: '', platform: '', host: '', source: '', folder: '', repo: '', branch: '', publish: '', publish_paused: false, brand_names: [], goals: {}, gsc_via: '', gsc_property: '', gsc_account: '', gsc_totals: {}, checks: {}, first_pass: 'report', first_report_at: null, research_work: {} };
-const COLS = ['url', 'platform', 'host', 'source', 'folder', 'repo', 'branch', 'publish', 'publish_paused', 'brand_names', 'goals', 'gsc_via', 'gsc_property', 'gsc_account', 'gsc_totals', 'checks', 'new_pages_month', 'trust', 'first_pass', 'first_report_at', 'research_work'] as const;
-const JSONB = new Set(['goals', 'gsc_totals', 'checks', 'brand_names', 'trust', 'research_work']);
+const COLS = ['url', 'platform', 'host', 'source', 'folder', 'repo', 'branch', 'publish', 'publish_paused', 'brand_names', 'goals', 'gsc_via', 'gsc_property', 'gsc_account', 'gsc_totals', 'checks', 'new_pages_month', 'trust', 'first_pass', 'first_report_at', 'research_work', 'gsc_sitemaps'] as const;
+const JSONB = new Set(['goals', 'gsc_totals', 'checks', 'brand_names', 'trust', 'research_work', 'gsc_sitemaps']);
 
 /** Checks that belong to this computer, not to one business: saved once (in settings) for every business. */
 const MACHINE = new Set(['claude_chrome', 'debug_chrome', 'google_download']);
@@ -82,6 +84,14 @@ export async function savePages(bid: number, pages: { url: string; path: string;
     await q(`INSERT INTO seo_pages (business_id, url, path, file, found_via) SELECT $1, * FROM unnest($2::text[], $3::text[], $4::text[], $5::text[]) ON CONFLICT DO NOTHING`,
       [bid, part.map((p) => p.url), part.map((p) => p.path), part.map((p) => p.file), part.map((p) => p.via)]);
   }
+}
+/** Pages the audit found that setup didn't list (1.18.0): by following links, or added to the sitemap since. Added,
+ *  never replacing what's there. `file`: its source file when Flash can tell. */
+export async function addPages(bid: number, pages: { url: string; path: string; file: string; via: 'sitemap' | 'link' }[]) {
+  if (!pages.length) return 0;
+  const r = await q(`INSERT INTO seo_pages (business_id, url, path, file, found_via) SELECT $1, * FROM unnest($2::text[], $3::text[], $4::text[], $5::text[])
+                     ON CONFLICT DO NOTHING RETURNING id`, [bid, pages.map((p) => p.url), pages.map((p) => p.path), pages.map((p) => p.file), pages.map((p) => p.via)]);
+  return r.length;
 }
 export async function listPages(bid: number, limit = 500) {
   return q(`SELECT url, path, file, title, status, facts, found_via AS via FROM seo_pages WHERE business_id = $1 ORDER BY path LIMIT $2`, [bid, limit]);

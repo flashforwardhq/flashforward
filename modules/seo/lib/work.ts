@@ -12,6 +12,8 @@ import { briefsForPage, briefFor, briefText } from './study.ts';
 import { trustText, bylineChoice } from './trust.ts';
 import { holds, heldPage, isGate } from './changes.ts';
 import { isLinksTask, linkBrief, onlyAddsLinks, PER_PAGE_WEEK } from './links.ts';
+import { isSitemapTask, sitemapBrief, sitemapText } from './sitemap-work.ts';
+import { readFolder } from './site.ts';
 import { sleptMs } from '../../../src/wake.ts';
 import { readFileSync, existsSync, realpathSync } from 'node:fs';
 import { join, resolve, sep, dirname } from 'node:path';
@@ -188,6 +190,9 @@ No competitor brief could be made${noBrief ? ` in ${BRIEF_WAIT_DAYS} days` : ''}
 Look the search up yourself if you can (WebSearch) and build the kind of page that ranks for it (a comparison, a guide,
 a product or service page, a list, a tool), not the kind you'd guess. Say in the NEWFILE "why" which kind and why.
 ` : '';
+  // A sitemap task (1.18.0): the findings, every page with its last change, and the site's own way to make one.
+  const smRun = isSitemapTask(t) && !!site.folder;
+  const smText = smRun ? sitemapText(await sitemapBrief(bid, site, await readFolder(site.folder).then((f) => f.files).catch(() => []))) : '';
   // The internal links track: which pages need links and every page to choose related ones from (lib/links.ts).
   const lb = linksRun ? await linkBrief(bid, /^stuck:/.test(String(t.check_id)) ? String((t.pages ?? [])[0] ?? '') : '') : null;
   const linkText = lb ? `## Internal links to add (from this week's link map; menu and footer links don't count)
@@ -247,7 +252,7 @@ How to do it:
     for (const f of e.fixes) {
       if (f.create) { // a whole new file (a new page)
         if (!newFileAt(site.folder, String(f.file))) { dropped.push(`${f.file}: can't be a new file there (outside the site, built output, already there, or its folder doesn't exist)`); continue; }
-        good.push({ file: String(f.file).replace(/^\/+/, ''), field: 'New page', before: '', after: String(f.content), why: String(f.why ?? '').slice(0, 200), also: [], create: true });
+        good.push({ file: String(f.file).replace(/^\/+/, ''), field: smRun ? 'New file' : 'New page', before: '', after: String(f.content), why: String(f.why ?? '').slice(0, 200), also: [], create: true });
         continue;
       }
       const p = inside(site.folder, String(f.file));
@@ -269,7 +274,7 @@ How to do it:
       const also = [...new Set(good.flatMap((g) => g.also))] as string[];
       const joined = bundle.filter((o: any) => o.here.includes(page));
       const item = await store.putItem(bid, {
-        tool: 'seo', kind: 'fix', title: `${page}: ${t.title}`, label: good.some((g) => g.create) || t.kind === 'page' ? 'New page' : 'Page fix', format: `${good.length} change${good.length > 1 ? 's' : ''}${also.length ? ` · also ${also.length} more page${also.length > 1 ? 's' : ''}` : ''}`,
+        tool: 'seo', kind: 'fix', title: `${page}: ${t.title}`, label: smRun ? 'Sitemap' : good.some((g) => g.create) || t.kind === 'page' ? 'New page' : 'Page fix', format: `${good.length} change${good.length > 1 ? 's' : ''}${also.length ? ` · also ${also.length} more page${also.length > 1 ? 's' : ''}` : ''}`,
         page, also, summary: t.why, group: `seo-task-${id}`, changes: good.map(({ field, before, after, file, why, create }) => ({ field, before, after, file, why, ...(create && { create: true }) })), seoTask: id, bundled: joined.map((o: any) => Number(o.id)), redo: true, approve: 'Approve the changes',
         why: [
           { label: 'Why', detail: t.why, src: 'Site audit' },
@@ -317,7 +322,7 @@ A page changes at most once a month, so do these too on the pages they name, in 
 ${bundle.map((o: any) => `- “${o.title}” on ${o.here.join(', ')}: ${o.why}`).join('\n')}
 ` : ''}${newFor ? `## The new page is for this search
 “${newFor.keyword}”${newFor.volume ? ` · about ${newFor.volume} searches a month` : ''}${newFor.intent ? ` · the searcher wants to ${newFor.intent}` : ''}${newFor.why ? ` · ${newFor.why}` : ''}
-` : ''}${linkText}## The pages to work this time
+` : ''}${linkText}${smText}## The pages to work this time
 ${linksRun ? '(the pages you choose above)' : pageLines.join('\n') || (t.kind === 'page' ? '(a new page: choose its path the way the site names pages of this kind)' : '(the task names no pages: work out which from the task)')}
 
 ## The website's code
@@ -345,10 +350,12 @@ tried to get and couldn't. Never ask the owner for data you can read yourself in
 If the task still needs a fact you don't have and the owner hasn't answered it above, write only this line and stop:
 ASK {"q": "<one short question to the owner>", "why": "<under 15 words>", "recommend": "<what you'd do for this business, 1–2 sentences>", "section": "about|sell|buyers|voice|proof|never|channels", "choices": ["<short answer>", "…"], "tried": "<what you checked yourself and what stopped you, under 25 words>"}
 Otherwise work ONE PAGE AT A TIME: finish a page completely, then move to the next. For each page:
-FIX {"page": "<path like /about>", "file": "<file path relative to the folder>", "field": "Title|Description|Opening|Image text|Questions|Text|Link", "before": "<exact text in the file>", "after": "<the new text>", "why": "<under 20 words>"}
+FIX {"page": "<path like /about>", "file": "<file path relative to the folder>", "field": "Title|Description|Opening|Image text|Questions|Text|Link|Sitemap|robots.txt", "before": "<exact text in the file>", "after": "<the new text>", "why": "<under 20 words>"}
 (one line per change), or SKIP {"page": "<path>", "why": "<under 15 words>"} if it needs nothing, and then:
 ${t.kind === 'page' ? `For a NEW file (only when the site makes pages of this kind as their own files), one line with the whole file:
 NEWFILE {"page": "<the new path, like /tamil-ai-girlfriend>", "file": "<new file path relative to the folder>", "content": "<the whole file>", "why": "<under 20 words>"}
+` : smRun ? `For a NEW file (a sitemap, or a robots.txt the site doesn't have), one line with the whole file, under the page it is served at:
+NEWFILE {"page": "<where it's served, like /sitemap.xml or /robots.txt>", "file": "<new file path relative to the folder>", "content": "<the whole file>", "why": "<under 20 words>"}
 ` : ''}
 PAGE_DONE {"page": "<path>"}
 Each page is saved for the owner the moment you write its PAGE_DONE, so write it as soon as that page is finished.

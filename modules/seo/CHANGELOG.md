@@ -4,6 +4,27 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a check, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.18.0 (2026-12-12)
+
+Needs app 1.14.0. **The sitemap, fixed end to end, and sites without one** (owner's call, 2026-12-12).
+- **Pages found by following links.** The audit read only the pages listed at setup (the sitemap's, or just the home
+  page when there was none), so a new site with no sitemap was audited on one page. Now the crawl also reads every
+  page the sitemap lists and every page linked from a page it read, the way Google finds them (`crawl`, `foundBy`; at
+  most 200 more than the listed pages, files and `/api/` skipped). Pages found are added to the site's pages
+  (`S.addPages`, `found_via` `link` or `sitemap`) with their source file.
+- **New checks.** "The sitemap lists the right pages" (`sitemap_pages`): nothing in it that redirects, fails, is
+  noindex or names another page as the original; every page that loads and may be indexed is in it. "Google has read
+  your sitemap" (`sitemap_google`): from Search Console's Sitemaps report, read each week with the indexing report (by
+  key from the API, in Chrome from the Sitemaps page, read only), kept in `seo_sites.gsc_sitemaps` (migration
+  `seo_gsc_sitemaps`). robots.txt now passes only when it has its `Sitemap:` line. No sitemap says how many pages were
+  found by links instead.
+- **Flash makes and fixes the sitemap.** A Game plan task on `sitemap`, `sitemap_pages` or `robots_txt` gets the
+  audit's findings, every page that should be in it with the date its source file last changed in git (its
+  `lastmod`), and the site's own way to make one (`lib/sitemap-work.ts`: Next's `app/sitemap.ts`, an Astro endpoint, or
+  a `sitemap.xml` in `public/`); it may add a new file (the sitemap, or a robots.txt). Never a new package, never
+  today's date on every page. Submitting it in Search Console stays the owner's. Sitemap and robots files never hold a
+  page for 30 days and never count as a new page.
+
 ## 1.17.1 (2026-12-12)
 
 Needs app 1.14.0. **The internal links track works every link check** (owner's call, 2026-12-12). The audit leaves
