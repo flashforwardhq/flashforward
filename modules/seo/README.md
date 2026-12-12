@@ -19,7 +19,7 @@ can drop or add any of them. Nothing on the site changes without the owner's OK.
 | Stage | Who | When | What it makes |
 |---|---|---|---|
 | Set up | owner, with Flash | once | Three Ready for you tasks: check the agent's Chrome connection and debug Chrome, connect the website (folder or GitHub, how it's published, goals), connect Google (Search Console by key or in Chrome, Keyword Planner) |
-| Audit | plain code + Claude, `skills/audit.md`, `skills/game-plan.md` | first time, then Sunday night | Every page crawled (`lib/crawl.ts`), 34 checks (`lib/checks.ts`, 7 of them on trust), Website health, and Game plan tasks (`seo_tasks`) |
+| Audit | plain code + Claude, `skills/audit.md`, `skills/game-plan.md` | first time, then Sunday night | Every page crawled (`lib/crawl.ts`: the listed pages, the sitemap's, and since 1.18.0 every page found by following links, so a site with no sitemap is read whole), 36 checks (`lib/checks.ts`, 7 of them on trust), Website health, and Game plan tasks (`seo_tasks`) |
 | Research | plain code + Claude, `skills/research.md` | after the first audit, then the first Tuesday of every month | Target searches (Search Console's untargeted searches first; dead targets retired; the site's stage sets the mix (`lib/stage.ts`: Starting / Growing / Established, new pages 10 / 6 / 6 a month unless the owner set `new_pages_month`, new targets 10 / 8 / 8, active 40 / 40 / 50); a new page only when no existing page fits; each target names its source), (`seo_keywords`) and short buyer questions for the AI engines (`seo_questions`) |
 | Google numbers | Search Console (key, or Chrome Export) | every night from 21:00 | Clicks, impressions, position by day, searches and pages for 28 and 7 days (`seo_gsc_daily`, `seo_gsc_top`), plus a weekly snapshot per page and search (`seo_gsc_weekly`); the export zips go to the Trash once saved |
 | Indexing watch | plain code and the connected browser, or URL Inspection by key | Mondays from 09:00 | Matches exact URLs from Google's indexed and excluded lists to the Pages tab, then inspects missing priority URLs. A new or growing problem becomes a Game plan task (`lib/indexing.ts`, `seo_index_issues`). |
@@ -29,7 +29,7 @@ can drop or add any of them. Nothing on the site changes without the owner's OK.
 | AI answers | plain code in debug Chrome (or a paid source) | every 3 days, after 19:00 | Each buyer question asked on AI Overview, AI Mode and ChatGPT, logged out; named / cited / rivals scored (`seo_ai_runs`) |
 | Trust review | plain code + Claude, `skills/trust.md` | monthly: the first Sunday of the month from 12:00 (the first one on the next Sunday); the trust checks run every Sunday with the audit | The pages a quality rater reads first, the business looked up on Google and the app stores; how strict to be for the topic, tasks, and questions only the owner can answer, each with Flash’s recommendation (`lib/trust.ts`, `seo_trust`) |
 | Work the Game plan | Claude reading the site's code, `skills/rules.md`, `skills/fixes.md`, `skills/new-pages.md` | each task at its time | Either a question for the owner (a Flash task), exact page edits, or a new page file (a `fix` approval per page). A page changes at most once in 30 days: tasks for a waiting page are held and drafted together as one change (`lib/changes.ts`) |
-| Internal links | plain code + Claude (`lib/links.ts`) | the link map every audit; one task a week | Who links to whom, in which words, in the text or only the menu (`seo_links`). One Internal links task: links added inside the text of related pages for new pages, targets not moving, then target pages with under 3 and pages nothing links to. Doesn't use a page's month; at most 3 new links a page a week |
+| Internal links | plain code + Claude (`lib/links.ts`) | the link map every audit; one task a week | Who links to whom, in which words, in the text or only the menu (`seo_links`). One Internal links task: links added inside the text of related pages for new pages, targets not moving, then target pages with under 3 and pages nothing links to; since 1.17.1 also pages that can't be reached from home in 3 clicks (one link to each group's top page, from home or a page near it) and pages whose text links to fewer than 2 others. Doesn't use a page's month; at most 3 new links a page a week |
 | You | owner | | Answer Flash's questions (or ask back), approve fixes, ask for edits, or discard with a reason and what Flash should do next |
 | Publish | plain code + git (`lib/publish.ts`) | when you approve | Each approved fix applied exactly (or a new file written), one commit each, pushed (or a pull request); the host deploys it; the change is logged with its "before" numbers |
 | Result | plain code (`lib/changes.ts`) | 30 days after a change | The 28 days after vs before: worked / worse / no change / too little data / the whole site moved |
@@ -42,6 +42,30 @@ and "People also ask" → targets and buyer questions → buyer questions → AI
 study, Google indexing → the first report (`lib/first-report.ts`). Until the report, tasks the steps find are kept as
 `noted` and nothing is worked; the Game plan shows the steps. The report waits for as long as a step needs. Businesses
 from before 1.5.0 (`seo_sites.first_pass = 'legacy'`) keep the flow below.
+
+**Everything connected first (1.16.0, owner's call 2026-12-11).** Only the audit starts as soon as the website is
+connected. The rest waits until Chrome, Debug Chrome, the goals, Search Console and Keyword Planner are done in setup
+(`lib/setup.ts → passGate`); the Game plan says "Waiting for you: …". The pass's jobs don't wait for the daily limit
+(they still count toward it) and don't start in quiet hours. A failed step is tried once more 5 minutes later; then one
+task, **Your first plan is stuck**, says what failed and why, with Try again (`pass_retry`), unless a task about the
+cause is already open (Chrome, Google sign-in, a robot check, the agent signed out). A failed step runs again as soon as
+its cause is fixed (a check passed or such a task closed after the failure: `FIX_SIGNALS`), else each morning. Any
+Search Console read that worked counts for step 2. Ranking watch starts Debug Chrome itself and, like the AI answers
+check, fails when it read nothing, instead of passing empty. Search Console connects in Chrome or by key; uploading a
+ZIP was removed.
+
+**Google refusing Debug Chrome (1.16.1, `lib/google-pause.ts`).** Google's "403 Forbidden" page is a block, never a
+result. After one, no Google read from this computer for 2 hours, then Flash carries on by itself (no task; 3 refusals of
+one step in a day raise "Your first plan is stuck"). A search read in the last 6 hours is reused.
+
+**Google's pace, and every check finished (1.17.0, owner's calls 2026-12-12).** Flash reads Google at most 10 pages
+an hour, from every step and business together (`google-pause.ts → takeGoogleRead`, counted in `data.ts → free`; a
+cached read is free). A step that reaches it keeps what it read, ends with `output.carried`, and the same step is queued
+for when the next page is free (`lib/carry.ts`, `input.carry`: the run the work started with). A robot check anywhere
+(Google, ChatGPT) waits for the owner: nothing more is read from that site until the task is solved (`robot.ts →
+waitingOn`), and then the stopped step carries on with only what's left (`RESUME`: Ranking watch, Google results, the AI
+answers check, the trust review). In the first pass every search and question is read; a robot check holds the steps
+that read that site, for as long as it takes, and is never a failed day or "Your first plan is stuck".
 
 **Targets that aren't moving (1.5.0, every site).** Each week (and in the first report) plain code compares every
 target search's last 28 days with the 28 before (`lib/trend.ts`, `lib/stuck.ts`). Top 5: the page is left as it is.

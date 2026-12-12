@@ -4,6 +4,320 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a check, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.18.0 (2026-12-12)
+
+Needs app 1.14.0. **The sitemap, fixed end to end, and sites without one** (owner's call, 2026-12-12).
+- **Pages found by following links.** The audit read only the pages listed at setup (the sitemap's, or just the home
+  page when there was none), so a new site with no sitemap was audited on one page. Now the crawl also reads every
+  page the sitemap lists and every page linked from a page it read, the way Google finds them (`crawl`, `foundBy`; at
+  most 200 more than the listed pages, files and `/api/` skipped). Pages found are added to the site's pages
+  (`S.addPages`, `found_via` `link` or `sitemap`) with their source file.
+- **New checks.** "The sitemap lists the right pages" (`sitemap_pages`): nothing in it that redirects, fails, is
+  noindex or names another page as the original; every page that loads and may be indexed is in it. "Google has read
+  your sitemap" (`sitemap_google`): from Search Console's Sitemaps report, read each week with the indexing report (by
+  key from the API, in Chrome from the Sitemaps page, read only), kept in `seo_sites.gsc_sitemaps` (migration
+  `seo_gsc_sitemaps`). robots.txt now passes only when it has its `Sitemap:` line. No sitemap says how many pages were
+  found by links instead.
+- **Flash makes and fixes the sitemap.** A Game plan task on `sitemap`, `sitemap_pages` or `robots_txt` gets the
+  audit's findings, every page that should be in it with the date its source file last changed in git (its
+  `lastmod`), and the site's own way to make one (`lib/sitemap-work.ts`: Next's `app/sitemap.ts`, an Astro endpoint, or
+  a `sitemap.xml` in `public/`); it may add a new file (the sitemap, or a robots.txt). Never a new package, never
+  today's date on every page. Submitting it in Search Console stays the owner's. Sitemap and robots files never hold a
+  page for 30 days and never count as a new page.
+
+## 1.17.1 (2026-12-12)
+
+Needs app 1.14.0. **The internal links track works every link check** (owner's call, 2026-12-12). The audit leaves
+"Close to home" (`depth`) and "Linked from its own text" (`text_links`) to the track (`LINK_CHECKS`), but the track only
+worked target pages and orphans, so those two never became work: the free tools couldn't be reached from the home page
+and only the first report's reading caught it. Now `linkNeeds` reads them from the last audit: far pages as groups
+(`farGroups`: one link to the group's top page, on the home page or a page 1–2 clicks from it, `near`) and pages whose
+text links to fewer than 2 others (links added in their own text). A page an open links task already works on is left
+to it. The weekly task's title and why say each kind (`linkTaskText`).
+
+## 1.17.0 (2026-12-12)
+
+Needs app 1.14.0. **Google read gently, and every check finished** (owner's calls, 2026-12-12). On 12 Dec Google showed
+its robot check at the 26th page in about 40 minutes, right after the owner had solved it, and the AI answers check
+stopped at 8 of 15 questions.
+- **Google's pace** (`google-pause.ts`): at most 10 Google pages in any hour, from every step and business together
+  (`takeGoogleRead`, taken in `data.ts → free`; a read from the cache doesn't count). It replaces the first pass's
+  30-minute gap between steps (`googleWait`).
+- **Carrying on** (`lib/carry.ts`): a step that reaches the pace keeps what it read, ends with `output.carried` and a
+  summary saying when, and queues itself for when the next page is free with `input.carry` (the run the work started
+  with). The next run does only what's left: the AI answers check asks only unanswered questions (ChatGPT goes on
+  meanwhile), the Ranking watch reads only searches not read since, Google results keeps the searches it has, and the
+  trust review stops before its agent part. A carried run isn't complete: the first pass doesn't count it as done.
+- **A robot check waits for the owner, anywhere** (`robot.ts`): while its task is open, that site isn't read at all
+  (`waitingOn`; any business, it's one Debug Chrome), and the step sees a robot check. Once solved, every stopped step
+  carries on where it stopped (`RESUME` now has the AI answers check and the trust review; a task from before 1.17.0
+  carries on its `after` steps from their last run). ChatGPT's robot task is needed like Google's (not discarded).
+- **The first pass finishes every check**: every target search (`ranks.ts → missingRead`, was `shortRead` at half),
+  every Google result (`research.ts → runSerpPart`), and every question on every site that refused it (any block, was
+  before half). A robot check holds the steps that read that site (`plan()`), the Game plan row says "Waiting for you",
+  and it's never a failed day or "Your first plan is stuck"; once solved the step carries on at once
+  (`passRun`). A slow site still doesn't fail the AI answers check.
+
+## 1.16.5 (2026-12-12)
+
+Needs app 1.14.0. **The first report can be written again** (owner's call, 2026-12-12): `first_report` with
+`{ again: true }` writes a new report from the fuller data, "The first report, written again", in a file of its own
+(`seo/reports/first-report-again-…`), so the first one stays. The model sees the Game plan as it stands and is told
+what the fuller data changed; the plan keeps every task, its order and its times, and gets only tasks it doesn't
+have (not the same check, not the same title, and for a required search not a page a plan task already works on).
+Without `again` a written first report is never written twice, as before. `runFirstReport(ctx, { write })`: a stand-in
+writer for tests, so they never write in `data/`.
+
+## 1.16.4 (2026-12-12)
+
+Needs app 1.14.0. **A solved robot check stays solved.** Google let a popular search ("what is seo") through while it
+still sent the business's own searches to its robot page. The robot task's window opened that popular search, so the
+owner saw no check, "I've solved it" looked at the same page and passed, and the next Ranking watch was refused after
+1 search, three times in a row.
+- **The task opens and re-checks the page the job was refused on** (`robot.ts → robotPage`, `debug-chrome.ts →
+  rememberBlocked`): this session's refused page, else the one saved on the task (`url`), else the fixed page.
+  "I've solved it" checks the task's own page, not any business's.
+- **Google searches are read at their plain address** (`debug-chrome.ts → serpUrl`): no `num=20` or `pws=0`. Google
+  sent a search carrying them to its robot page while the same search without them opened (and it ignores `num=`
+  since 2025, so nothing was lost). After this, the Ranking watch read all 10 searches.
+
+## 1.16.3 (2026-12-12)
+
+Works with app 1.14.0; the new chat for a task that comes back needs app 1.15.1. A directory sign-in retried and an
+undo of a dropped task reopen it in the same chat (`setTask(…, { again: false })`).
+
+## 1.16.2 (2026-12-12)
+
+Needs app 1.14.0. **The first plan no longer goes on with thin Google data** (owner's call, 2026-12-12). On the first
+real pass the Ranking watch read 1 of 10 searches before Google's robot check, the AI answers check got no Google
+answers, both counted as done, and the first report came out on that.
+- **A step waiting for Google's 30-minute gap still counts as done** (`first-pass.ts → firstPass`): a finished
+  Ranking watch held the Competitor study back until the gap was over, while the Game plan said "Next".
+- **The first Ranking watch fails below half** (`ranks.ts → shortRead`): "Google was read for only 1 of 10 target
+  searches (…). Solve the robot check in Debug Chrome…". What it read is kept; it runs again once the robot task closes.
+- **The first AI answers check fails when a site refused it before half its questions** (a robot check, a rate limit,
+  a login wall; not a slow site), with how many answers were kept. The run after it asks only what's missing: in the
+  first pass an old block isn't carried over and a failed answer is asked again.
+
+## 1.16.1 (2026-12-11)
+
+Needs app 1.14.0. **Google refusing Debug Chrome** (`lib/google-pause.ts`). In the first real pass, Google answered the
+ranking watch with "403. That's an error. Your client does not have permission…" after about 20 searches in 6
+minutes, and Flash saved every search as "not in the top 20".
+- That page is now a block (`debug-chrome.ts → blocked`), never a result.
+- After one, Google gets a 2-hour break: no Google read from this computer, then Flash carries on by itself. No task
+  (there's nothing to click); the Game plan says "Starts at 20:15: Google refused Debug Chrome…". Only 3 refusals of
+  one step in a day raise "Your first plan is stuck".
+- A Google search read in the last 6 hours is reused (the ranking watch right after "Google results", the AI
+  Overview of the same search), not read again.
+- The first pass leaves 30 minutes between two steps that read Google.
+- In the first pass, the AI answers check stops when Google refuses and carries on where it stopped after the break.
+
+## 1.16.0 (2026-12-11)
+
+Needs app 1.14.0. **The first pass, connected first** (owner's calls, DECISIONS.md 2026-12-11).
+- Only the audit starts before setup is done; the rest waits for Chrome, Debug Chrome, the goals, Search Console and
+  Keyword Planner (`lib/setup.ts → passGate`). The Game plan says "Waiting for you: …", why a queued step hasn't
+  started (the loop's reason), and when quiet hours end.
+- The pass's jobs run like work the owner started (`now`): past the daily limit (they still count), tried twice. They
+  aren't queued in quiet hours.
+- **Your first plan is stuck**: one task as soon as a step fails, with what failed and why, and Try again (step
+  `pass_retry`). Not while a task about the cause is open; it closes once the steps work. The pass no longer uses
+  `firstRun()` (`passRun` / `passNext` instead), so no "… keeps failing" task for it.
+- A failed step runs again as soon as its cause is fixed (`FIX_SIGNALS`: a check passed, a task closed); any Search
+  Console read that worked counts for step 2.
+- Ranking watch starts Debug Chrome itself in the first pass and fails when it read nothing; the AI answers check fails
+  when no engine answered.
+- Uploading a Search Console ZIP is removed (the tab, the `importGsc` route, the upload branches).
+
+## 1.15.0 (2026-12-11)
+
+Needs app 1.14.0. The extra failure points (onboarding, after the 7 phases).
+- **Downloads**: an export that didn't arrive says why: Chrome asks where to save each file (said before the test
+  download spends a run), or saves outside the folder Flash reads; Flash now reads Chrome's own download folder.
+  Search Console, Keyword Planner and the indexing report all use it (`noDownloadHelp` in `lib/downloads.ts`).
+- **Google refusing to sign in to FlashForward's Chrome**: Keyword Planner's reader recognises it (`sign_in_blocked`)
+  and the card offers **Sign in without Flash's connection**; Search Console's sign-in has it folded under "Google
+  says the browser may not be secure?" (route `googleSignInPlain`, refused while a job runs).
+- **Keyword Planner**: the Keywords tab says ranges like 1K – 10K are normal while no ads run; a Planner file in
+  another language says to set Google Ads to English instead of "found no keywords".
+
+## 1.14.0 (2026-12-11)
+
+Needs app 1.11.0. **Keyword Planner without a Google Ads account** (onboarding phase 6).
+- Keyword Planner lives inside Google Ads. An owner with no Ads account landed on Google's sign-up, and Flash said
+  "Open Tools → Planning → Keyword Planner", which they don't have. Now Flash recognises three pages, in FlashForward's
+  Chrome and in Claude in Chrome (`lib/ads-setup.ts`):
+  - **no Ads account yet** (Welcome to Google Ads, New Google Ads account, a first campaign, Switch to Expert Mode);
+  - **payment details** asked: that step is the owner's, nothing is charged while no ad runs, and
+    **Flash never types card details**;
+  - **a suspended account**: why Planner won't open, appeal or make a new one.
+- The Keyword Planner card shows **a 5-step checklist** to make the account (sign in yourself, New Google Ads account,
+  Expert Mode and "Create an account without a campaign", country, time zone and currency, payment yourself, then
+  Continue), with the step the owner is at in bold. In FlashForward's Chrome the card follows the page as it changes.
+- An account's overview still goes on to Keyword Planner first (a "add a payment method" banner there isn't a stop).
+
+## 1.13.0 (2026-12-11)
+
+Needs app 1.11.0. **A new site with no data yet** (onboarding phase 5, the last Search Console case).
+- When Search Console has the site but says "Processing data" or "No data" (Google hasn't counted any searches yet),
+  Flash no longer fails with "couldn’t find the export": **Search Console counts as connected**, with zero numbers,
+  and the nightly read brings the numbers once Google has them.
+- The setup chat, the Search Console card and Analytics say so plainly: "Google has no searches for this site yet.
+  New sites usually take a few days to a few weeks to show up. Flash reads it again every night." (An uploaded report:
+  "Upload a fresh ZIP in a week or two.")
+- A site that had numbers before and shows none one day keeps its last numbers (Google catching up), with a note.
+
+## 1.12.0 (2026-12-11)
+
+Needs app 1.11.0. **Several sites in Search Console: you pick yours** (onboarding phase 5, owner's call 2026-12-11).
+Flash still finds the site's own property by itself; this is for when none is exactly the business's website.
+- **Flash lists the sites the accounts have** (it reads Search Console's property picker) and says what it saw. One
+  that includes the website, the whole domain (`acme.com` for `blog.acme.com`), gets **This is my site**: pressing it
+  reads that one, and Flash keeps reading it from then on. Before, it only said "can't see it";
+- **a bigger property is allowed:** only the website's own pages are kept, and the card says "totals and searches
+  cover all of acme.com". Before, its export was refused ("pages outside the business website");
+- **none fits** (another site, or the website moved): the list, and what to do (change the address in Connect your
+  website, or add the site in Search Console);
+- **By key:** the same, with the bigger property chosen in a list next to the key file;
+- **old `http://` properties** are tried in Chrome too (By key already did).
+Only property and email shapes are kept from what Flash reads (`lib/gsc-account.ts`: `cleanSites`, `propertyFit`,
+`pickMessage`; `lib/gsc-export.ts`: `wider`; tests in `test/gsc-account.test.ts`).
+
+## 1.11.0 (2026-12-11)
+
+Needs app 1.11.0. **Signed out of Google** (onboarding phase 5). When Google shows its sign-in page instead of Search
+Console, Flash now says so plainly and which account to sign in with, and gives a **Sign in to Google** button:
+- **No Google account signed in** (never, or signed out later): "Google isn’t signed in, in Chrome… sign in as
+  <the remembered account>" (or "with the account that has <site> in Search Console" before one is known). Before, it
+  said "Select Open Search Console", a button the card didn't have;
+- **the remembered account removed** while others stay: "<email> is no longer signed in to Google in Chrome. That’s
+  the account that has <site>…". Before, it said the other accounts can't see the site, which isn't the fix;
+- **Sign in to Google** opens Google's account chooser (signed-in and signed-out accounts, "Use another account"), then
+  Search Console as the remembered account. With Claude Code it opens in your own Chrome (a link); with another agent,
+  FlashForward's Chrome comes to the front. You sign in; Flash never signs in, adds or removes an account;
+- **the task "Sign in to Google in Chrome"** (raised when any Google job hits a signed-out Google, closed by itself
+  once one works) now names the right Chrome (your own profile with Claude Code, not "FlashForward’s Chrome") and the
+  account.
+
+Fixed: that task was raised by any error with "sign in" in it: the owner's "can't see flashforward.site" error
+(2026-12-11, whose advice said "Sign in to Search Console…") raised "Google signed FlashForward’s Chrome out", and so
+would "Claude in Chrome isn’t signed in". Now only a signed-out Google raises it (`googleSignedOut`), and the
+can't-see message no longer says "sign in". `lib/gsc-account.ts`, `test/gsc-account.test.ts`.
+
+## 1.10.0 (2026-12-11)
+
+Needs app 1.11.0. **Search Console with several Google accounts** (onboarding phase 5; the owner's case: two Google
+accounts in the same Chrome profile, the site under the second). Google links that name no account open the first
+one, so reading Search Console in Chrome failed with "can't access", and its advice, "switch accounts in Search
+Console", changed nothing for Flash's next run.
+- **Flash tries each account signed in** (the first, then `authuser=1, 2…`, read from the account button), stops at the
+  first that has the site (a number showing the first account again means there are no more), and **keeps its email** (`seo_sites.gsc_account`, migration `seo_gsc_account`). From then on every
+  Search Console address opens as it (`authuser=<email>`): the export, the indexing read, its URL details, the links
+  Flash gets for its Game plan tasks, and the setup card's link. A remembered account that's gone: it tries the others.
+- **None has it:** the error names the accounts Flash tried and what to do ("I checked a@… and b@… in Chrome: none
+  of them can see flashforward.site. … add one of these with Full permission"). Signed out as the remembered account:
+  it says which account to sign in with.
+- Flash never signs in, adds or removes an account. Only an email shape is kept from what it writes back
+  (`lib/gsc-account.ts`, `test/gsc-account.test.ts`).
+
+## 1.9.0 (2026-12-11)
+
+Needs app 1.11.0. "Connect your website" → **Where its code is**: **Choose folder…** opens the Mac's folder window to
+pick the site's folder, then reads it like before; typing the path is still there under "Or type its path". Pressing
+Use this folder with nothing in it now says to choose the folder, instead of "There's no folder at (empty)".
+
+## 1.8.0 (2026-12-10)
+
+Needs app 1.10.0. "Get your computer ready" → **Flash can use the connected Chrome** shows the app's Chrome chain:
+each link of what Flash needs in Chrome, the first broken one open with what to do and a button where FlashForward can
+do it (Download Chrome, Open Chrome, Open Claude in Chrome's page, the command to copy), then this step's own check.
+A robot check's **Open the window**, pressed again, replaces the tab it opened last time instead of adding another.
+Also fixes 1.7.2 saying it works on app 1.8.0: it uses `chromeFailed`, added in app 1.9.0.
+
+## 1.7.2 (2026-12-10)
+
+An error on a setup step (Check Chrome, debug Chrome, Search Console, Keyword Planner…) has **Ask Flash about this**
+and **Copy a report for support** under it (app 1.9.0's `h.problem`; on app 1.8.0 the error shows as before). Chrome
+errors are kept for the support report under "SEO & AEO · Chrome".
+
+## 1.7.1 (2026-12-10)
+
+Needs app 1.8.0. Chrome errors on Setup say why and what to do (app 1.8.0's `src/chrome-doctor.ts`), instead of "Flash
+couldn't use the connected browser. Check Settings → Agent and Chrome." **Check Chrome** on "Get your computer ready"
+and the Keyword Planner check work after "Set up later": they run the app's Chrome check, which marks Chrome connected
+when it passes (before, they were refused while Chrome was skipped, with no way past it there). It no longer stops
+early when it can't find the extension's folder: the check itself says what's missing. Reading Search Console says
+why when a Chrome tool failed. The extension check moved to the app (`claudeExtension`, still exported here).
+
+## 1.7.0 (2026-12-10)
+
+Needs app 1.7.0. **A robot check on the free path asks you for help** (owner's call, 2026-12-10). Debug Chrome is a new,
+signed-out browser, so Google or ChatGPT sometimes ask it "are you a robot?". Before, that was only a red line on the
+setup card, or a note in a run, and the job stopped. Flash still never gets around a check itself; now it asks you:
+- **Setup** ("Debug Chrome opens Google and ChatGPT"): under the error, **Open Google so I can solve it** (and ChatGPT)
+  brings that page to the front in debug Chrome. Solve it there, then press Start debug Chrome again. The note no
+  longer sends you to DataForSEO or treg: paid sources come later.
+- **Anywhere else**: every free read (debug Chrome reading Google, AI Mode or ChatGPT) goes through one place in
+  `lib/data.ts`, so a robot check in any job, today's (ranking watch, reading Google, research, the AI answers check,
+  the trust review, Compare) or one added later, raises the task below.
+- **Jobs that run on their own** (ranking watch, reading Google, research, the AI answers check): a robot check raises
+  one Flash task per site, "Help Flash past a robot check on Google". **Open the window** shows the page in front;
+  **I've solved it** (or telling Flash so, which it proposes first) looks at the page again, free and at once. Still
+  blocked: the task stays open (it can be moved, not closed by hand; ChatGPT's is optional and can be discarded).
+  Solved: the ranking watch or Google read that was stopped starts again by itself with the same input; the AI answers
+  check and research use it on their next run. A rate limit or a login wall doesn't raise it: clicking can't fix those.
+- `lib/robot.ts` (new), `seoReady.seo_robot` (strict, a free check), the `openRobot` route, the `seo_robot` flow.
+
+## 1.6.0 (2026-12-10)
+
+Needs app 1.7.0. The backlink and publishing tasks follow Ready for you's method (owner's call, 2026-12-10): the chips
+still act in one tap, but typed words go to Flash, which proposes, and nothing runs before you say yes.
+- **"<directory>: free queue or paid?"**: a message with "free", "paid" or "skip" anywhere in it used to act ("is the
+  free one any good?" submitted to the free queue). Now Flash proposes the choice;
+- **"Add <directory> badge"**: "done" or "live" typed used to close it. Now it's checked: Flash looks for the badge on
+  your live site and closes it only if it's there (the button does the same);
+- **"<directory> asks for details"**: whatever you typed was saved as the answer, even a question. Now Flash proposes
+  saving each detail; the task stays open until the last one;
+- **"Help Flash finish <directory>"**: anything typed retried at once and closed the task. Now Flash proposes trying
+  again with what you said, and the task closes only once that try works (Try again does the same);
+- **"Publishing <page> didn't work"**: Try again closed the task as soon as it started. Now it closes once the change is
+  published, and comes back if the live page doesn't show it;
+- discarding a backlink task skips the directory, so it isn't asked again;
+- a follow-up's REDO, SWAP_BATCH and BADGE_REDO still happen at once; LATER, DROP, SKIP_DIRECTORY and UNDO_LIVE are
+  offered first (`seoDrafts`).
+
+## 1.5.0 (2026-12-10)
+
+For FlashForward `1.6.0` (it uses the app's new task checks: `check`, `settle`, `strict` in `seoReady`, and `h.check`).
+**Tasks you do are checked before they close.**
+- **Your Game plan tasks:** "It's done" (the button or your words) now proposes a check. Once you say yes, a new step,
+  `check_proof` (`lib/check.ts`), reads the live site against the task's proof, using your agent. The result is one of:
+  - **done:** it closes, on the Game plan too, with what Flash saw;
+  - **not yet:** it stays open, with what Flash saw and what's left. "Close it anyway" still works;
+  - **later:** the proof can only be seen in a later report, so it closes as "to be confirmed".
+
+  A check that couldn't run never counts as done.
+- **Setup tasks** (Connect Google, Get your computer ready…): "it's done" runs the same check as the card's button for
+  the first step that isn't working yet (Check Chrome, Read it in Chrome, Connect Keyword Planner, Debug Chrome). A step
+  that's a form on the card says so and starts nothing. These can't be closed by hand: they close once every step works.
+- **"Sign in to <directory> for Flash":** "Done in Chrome — retry" tries the directory again. The task stays open
+  (it used to close at once) until that try shows the sign-in worked. Typed words go to Flash, which proposes the same
+  check.
+
+## 1.4.0 (2026-12-09)
+
+For FlashForward `1.4.0` (it uses the app's new ready hooks: `seoReady` in `module.ts`). Answering Flash's questions works again: on 9 Dec an
+answer to a trust question couldn't be saved (the app's changelog has the cause).
+
+- **Your answer is saved once you say yes.** In a Flash asks you or trust (E-E-A-T) task, Flash proposes what it will
+  save ("Save as your answer: …"), and **Yes** (or typing yes) saves it to Your business and closes the task
+  (`ready.seo_ask.save` / `ready.seo_trust.save`, the same `answerTask` / `answerTrust` as before). "Use your
+  suggestion" and the choices propose it the same way.
+- **"It's done"** in a task only you can do proposes marking it done on the Game plan (`ready.seo_task.done`).
+- The flows no longer handle Save / Change it themselves (`page-tasks.ts`), and "Not now" says to tell Flash a day
+  instead of pointing at a Later button that's gone.
+
 ## 1.3.0 (2026-12-06)
 
 For FlashForward `1.3.0` (it uses the app's `agentLimit`). A directory batch never just disappears after your OK (the owner's ask of 2026-12-06: on

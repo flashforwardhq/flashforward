@@ -34,6 +34,8 @@ async function secretInput(prompt: string): Promise<string> {
 const HELP = `FlashForward CLI. Commands work on the business that's open in the dashboard,
 or on another with --business <id>.
 
+  doctor [--report]         check everything on this Mac (Node, database, agent CLI, Chrome, Downloads), what failed
+                            lately, and what to do; --report prints the support report (keys and emails removed)
   businesses                every business, and which one is open
   add-business "<name>" [site]   add a business and open it (its first Flash task: create the profile)
   use <id>                  open another business (the dashboard follows on its next refresh)
@@ -113,6 +115,20 @@ async function main() {
 
   // Business commands first; everything after them needs an open business.
   if (cmd === 'migrate') { console.log('Migrations are up to date.'); return; }
+  // The safety net (app 1.9.0, src/doctor.ts): the same checks as Settings → Help, for the owner or their agent.
+  if (cmd === 'doctor') {
+    const { runDoctor, supportReport } = await import('./doctor.ts');
+    const bid = bArg ?? (await store.current());
+    if (argv.includes('--report')) { console.log(await supportReport(bid)); return; }
+    const checks = await runDoctor(bid);
+    const mark = { ok: '✓', warn: '!', fail: '✗', info: '·' } as const;
+    out(() => {
+      for (const c of checks) console.log(`${mark[c.status]} ${c.label.padEnd(28)} ${c.note}${c.fix && c.status !== 'ok' ? `\n  → ${c.fix}` : ''}`);
+      const bad = checks.filter((c) => c.status === 'fail').length;
+      console.log(bad ? `\n${bad} thing${bad > 1 ? 's' : ''} to fix (✗). Stuck? npm run ff -- doctor --report, and send it to whoever helps you.` : '\nNothing broken found.');
+    }, { checks });
+    return;
+  }
   if (cmd === 'businesses') {
     const [list, cur] = await Promise.all([store.listBusinesses(), store.current()]);
     out(() => {

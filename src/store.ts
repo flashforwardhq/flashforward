@@ -202,7 +202,9 @@ export async function listTasks(bid: number) {
 export async function putTask(bid: number, t: { id?: string; kind: string; title: string; position?: number; [k: string]: unknown }) {
   const { id = newId('t'), kind, title, position = 0, status: _s, note: _n, ...payload } = t as any;
   await q(`INSERT INTO tasks (id, business_id, kind, title, position, payload) VALUES ($1, $2, $3, $4, $5, $6)
-           ON CONFLICT (id) DO UPDATE SET kind = EXCLUDED.kind, title = EXCLUDED.title, payload = EXCLUDED.payload
+           ON CONFLICT (id) DO UPDATE SET kind = EXCLUDED.kind, title = EXCLUDED.title,
+             -- which time this task is (setTask): kept when a module writes the task again
+             payload = EXCLUDED.payload || jsonb_strip_nulls(jsonb_build_object('round', tasks.payload->'round', 'back_at', tasks.payload->'back_at', 'closed_at', tasks.payload->'closed_at'))
            WHERE tasks.business_id = EXCLUDED.business_id`,
   [id, bid, kind, title, position, JSON.stringify(payload)]);
   return id;
@@ -216,11 +218,24 @@ export async function findTask(bid: number, flow: string) {
   const [r] = await q(`SELECT id, status, payload FROM tasks WHERE business_id = $1 AND payload->>'flow' = $2 ORDER BY created_at LIMIT 1`, [bid, flow]);
   return r ?? null;
 }
-export async function setTask(bid: number, id: string, status: 'open' | 'doing' | 'done', note = '') {
-  // Open again (the owner brought it back, or its module raised it again): no longer discarded.
+/**
+ * Open again (the owner brought it back, or its module raised it again): no longer discarded.
+ * A finished task its module raises again (a new robot check, Chrome broke again) is a new time of it (app 1.15.1):
+ * `round` goes up, with when it came back and when it was closed, so the dashboard starts a new chat for it instead of
+ * continuing the finished one. `again: false` keeps the same time: the owner reopening it themselves (Bring back), an
+ * undo, or a flow that closes and reopens it in one go; those carry on in the same chat.
+ */
+export async function setTask(bid: number, id: string, status: 'open' | 'doing' | 'done', note = '', opts: { again?: boolean } = {}) {
+  const again = opts.again !== false;
   const [r] = await q(`UPDATE tasks SET status = $3, note = $4, done_at = CASE WHEN $3 = 'done' THEN now() ELSE NULL END,
-                         discarded_at = CASE WHEN $3 = 'done' THEN discarded_at ELSE NULL END
-                       WHERE business_id = $1 AND id = $2 RETURNING id`, [bid, id, status, note]);
+                         discarded_at = CASE WHEN $3 = 'done' THEN discarded_at ELSE NULL END,
+                         payload = CASE WHEN $5 AND tasks.status = 'done' AND $3 <> 'done'
+                             -- closed as "done, Flash confirms it later" and back within a day: that's the promise kept,
+                             -- in the same chat ("I'll bring it back if it isn't")
+                             AND NOT (coalesce(payload->'flash_note'->>'later', '') = 'true' AND tasks.done_at > now() - interval '1 day')
+                           THEN payload || jsonb_build_object('round', coalesce((payload->>'round')::int, 0) + 1, 'back_at', now(), 'closed_at', tasks.done_at)
+                           ELSE payload END
+                       WHERE business_id = $1 AND id = $2 RETURNING id`, [bid, id, status, note, again]);
   return !!r;
 }
 /** "Later" from a chat or Ready for you: the task leaves Ready for you until `until` (null: back now). */
@@ -347,9 +362,16 @@ export async function patchFollowUp(bid: number, id: number, p: Partial<Pick<Fol
   for (const [k, v] of Object.entries(p)) { if (v === undefined) continue; vals.push(k === 'result' ? JSON.stringify(v) : v); sets.push(`${k} = $${vals.length}`); }
   if (sets.length) await q(`UPDATE followups SET ${sets.join(', ')} WHERE business_id = $1 AND id = $2`, vals);
 }
+/** Follow-ups Flash is working on right now: waiting for, or in, a run that is queued or running. A task or an approval
+ *  with one of these (`with_flash`) is out of Ready for you until it ends (app 1.5.0). */
+export async function busyFollowUps(bid: number): Promise<number[]> {
+  const rows = await q(`SELECT f.id FROM followups f JOIN runs r ON r.id = f.run_id
+                        WHERE f.business_id = $1 AND f.status IN ('waiting', 'working') AND r.status IN ('queued', 'running')`, [bid]);
+  return rows.map((r) => Number(r.id));
+}
 /** For Ready for you: what Flash is working on, and its updates the owner hasn't marked read (or from the last 3 days). */
 export async function listFollowUps(bid: number) {
-  const rows = await q(`SELECT id, tool, parent_id, source, comment, items, title, status, run_id, result, seen, undone_at, created_at, done_at FROM followups
+  const rows = await q(`SELECT id, tool, parent_id, source, comment, items, title, status, run_id, result, seen, undone_at, created_at, done_at, context->'via' AS via FROM followups
                         WHERE business_id = $1 AND (status IN ('waiting', 'working') OR NOT seen OR created_at > now() - interval '3 days')
                         ORDER BY created_at DESC LIMIT 40`, [bid]);
   return rows.map((r) => ({ ...r, id: Number(r.id), parent_id: r.parent_id ? Number(r.parent_id) : null, run_id: r.run_id ? Number(r.run_id) : null }));
@@ -448,9 +470,31 @@ export async function listChats(bid: number) {
   return q(`SELECT id, title, msgs, updated_at FROM chats WHERE business_id = $1 ORDER BY updated_at DESC LIMIT 50`, [bid]);
 }
 export async function putChat(bid: number, id: string, title: string, msgs: unknown[]) {
+  // Messages the server wrote into the chat (Flash reporting back, app 1.5.0: `srv`) are kept even when the tab that
+  // saves the chat hasn't seen them yet.
+  const [have] = await q(`SELECT msgs FROM chats WHERE business_id = $1 AND id = $2`, [bid, id]);
+  const mine = new Set((msgs as any[]).map((m) => m?.srv).filter(Boolean));
+  const keep = ((have?.msgs ?? []) as any[]).filter((m) => m?.srv && !mine.has(m.srv));
   await q(`INSERT INTO chats (id, business_id, title, msgs) VALUES ($1, $2, $3, $4)
            ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, msgs = EXCLUDED.msgs, updated_at = now()
-           WHERE chats.business_id = EXCLUDED.business_id`, [id, bid, title.slice(0, 120), JSON.stringify(msgs)]);
+           WHERE chats.business_id = EXCLUDED.business_id`, [id, bid, title.slice(0, 120), JSON.stringify([...msgs, ...keep])]);
+}
+/** The chat a Flash task was opened in (its first message is the task's card), if the owner opened it. */
+/** The chat of this time of the task (app 1.15.1: a task raised again after it was closed has a new chat; the old one
+ *  is history). */
+export async function taskChat(bid: number, taskId: string): Promise<string | null> {
+  const [r] = await q(`SELECT c.id FROM chats c JOIN tasks t ON t.business_id = c.business_id AND t.id = $2
+                       WHERE c.business_id = $1 AND c.msgs->0->'card'->>'type' = 'task' AND c.msgs->0->'card'->>'id' = $2
+                         AND coalesce((c.msgs->0->'card'->>'round')::int, 0) = coalesce((t.payload->>'round')::int, 0)
+                       ORDER BY c.updated_at DESC LIMIT 1`, [bid, taskId]);
+  return r ? String(r.id) : null;
+}
+/** Flash writes into a chat by itself (a follow-up reporting back, app 1.5.0). `msg.srv` is its id, so it's added once. */
+export async function appendChatMsg(bid: number, id: string, msg: { srv: string; [k: string]: unknown }) {
+  const [r] = await q(`UPDATE chats SET msgs = msgs || $3::jsonb, updated_at = now()
+                       WHERE business_id = $1 AND id = $2 AND NOT msgs @> $4::jsonb RETURNING id`,
+  [bid, id, JSON.stringify([msg]), JSON.stringify([{ srv: msg.srv }])]);
+  return !!r;
 }
 
 // ---------------------------------------------------------------- Activity (the runs table)
@@ -476,13 +520,22 @@ export async function state(bid: number) {
     listItems(bid, 'ready'), listItems(bid, 'history'), listTasks(bid), getBusiness(bid), listConnectors(bid), activity(bid, 30), listChats(bid), listCompetitors(bid),
     listIdeas(bid), listDocs(bid), listCompetitorPosts(bid, 40), listFollowUps(bid),
   ]);
+  const busy = await busyFollowUps(bid);
+  // A task being checked (app 1.6.0): its check's job is queued or running, so it waits under With Flash.
+  const checkRuns = tasks.map((t: any) => Number(t.checking?.run)).filter(Boolean);
+  const live = checkRuns.length ? (await q(`SELECT id FROM runs WHERE id = ANY($1) AND status IN ('queued', 'running')`, [checkRuns])).map((r) => Number(r.id)) : [];
+  const checking = tasks.filter((t: any) => live.includes(Number(t.checking?.run))).map((t: any) => ({ task: t.id, title: t.title, run: Number(t.checking.run), chat: t.checking.chat || t.chat || '' }));
+  // With Flash (app 1.5.0): an approval Flash is looking into waits out of Ready for you, and comes back when it's done.
+  const withFlash = (i: Item) => busy.includes(Number((i as any).with_flash));
   // Approvals moved to later wait out of Ready for you (\`later\`), and come back by themselves on the day.
   const now = Date.now();
   const away = (i: Item) => !!i.later && new Date(String(i.later)).getTime() > now;
   return {
     business,
-    ready: ready.filter((i) => !away(i)),
-    laterItems: ready.filter(away),
+    // Back from Flash with what it found (app 1.5.0): first in the list, newest first.
+    ready: ready.filter((i) => !away(i) && !withFlash(i)).sort((a, b) => String((b as any).flash_note?.at ?? '').localeCompare(String((a as any).flash_note?.at ?? ''))),
+    laterItems: ready.filter((i) => away(i) && !withFlash(i)),
+    withFlashItems: ready.filter(withFlash), busy, checking,
     approved: history.filter((i) => DONE.includes(i.status)),
     discarded: history.filter((i) => i.status === 'discarded'),
     tasks, biz, conns, settings: business.settings, activity: runs, chats, rivals, ideas, docs, rivalPosts, followups,

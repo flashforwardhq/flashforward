@@ -12,6 +12,8 @@
 // keywords from $0.012, Google results $0.004, AI Mode $0.004, a ChatGPT answer with sources $0.004.
 import { secretOf } from '../../../src/connectors.ts';
 import * as dbg from './debug-chrome.ts';
+import * as robot from './robot.ts';
+import * as gp from './google-pause.ts';
 
 export type Source = 'autocomplete' | 'dataforseo' | 'treg' | 'debug_chrome' | 'planner' | 'gsc';
 export const SOURCE_NAME: Record<Source, string> = {
@@ -117,7 +119,7 @@ export async function serp(bid: number, query: string, m: Market, o: { source?: 
   const via = o.source === 'debug_chrome' ? null : await paidRoute(bid, o.source);
   if (!via) {
     if (o.source && o.source !== 'debug_chrome') throw new Error(`${SOURCE_NAME[o.source]} isn’t connected.`);
-    const r = await dbg.googleSerp(query, { hl: m.hl, gl: m.gl });
+    const r = await free(bid, 'google', () => dbg.googleSerp(query, { hl: m.hl, gl: m.gl }), serpKey(query, m));
     return { query, results: r.results, ai: r.ai, paa: r.paa, source: 'debug_chrome', at: now() };
   }
   const { result, cost } = await d4s(bid, via, '/serp/google/organic/live/advanced', { keyword: query, ...loc(m), location_code: m.location_code ?? 2840, depth: 20 });
@@ -129,16 +131,43 @@ export async function serp(bid: number, query: string, m: Market, o: { source?: 
   return { query, results, ai, paa, source: via, at: now(), cost };
 }
 
+/** Every free read (debug Chrome) goes through here (SEO 1.7.0): a robot check, wherever it happens, asks the owner to
+ *  solve it (a Flash task, lib/robot.ts), then the error goes on to the caller as before. Steps that start again by
+ *  themselves once it's solved also tell robot.ts their run (raiseRobot with ctx.run). */
+/**
+ * A free read in Debug Chrome. Google (SEO 1.16.1): nothing while it has a break after a "403 Forbidden" page, a 403
+ * starts that break, and a read with `cacheKey` from the last few hours is reused instead of asking Google again.
+ */
+export async function free<T>(bid: number, site: robot.RobotSite, read: () => Promise<T>, cacheKey?: string): Promise<T> {
+  if (site === 'google') { const p = await gp.pausedUntil(); if (p) throw new dbg.EngineError(gp.pausedMessage(p), 'blocked'); }
+  // A robot check waiting for the owner (1.17.0): the site isn't read again until it's solved. The caller sees a robot
+  // check, so it keeps what it has and carries on once the owner has solved it.
+  if (await robot.waitingOn(site)) throw new dbg.EngineError(robot.waitMessage(site), 'blocked');
+  if (cacheKey) { const c = await gp.cached<T>(cacheKey); if (c) return c; }
+  // Google's pace (1.17.0): at most 10 pages an hour, every step and business together. A read from the cache is free.
+  if (site === 'google') { const until = await gp.takeGoogleRead(); if (until) throw new gp.PaceError(until); }
+  try {
+    const r = await read();
+    if (cacheKey) await gp.remember(cacheKey, r).catch(() => {});
+    return r;
+  } catch (e: any) {
+    if (site === 'google' && /403 Forbidden/.test(String(e?.message))) await gp.pauseGoogle(String(e.message)).catch(() => {});
+    if (robot.isRobot(e?.message)) await robot.raiseRobot(bid, site).catch(() => {});
+    throw e;
+  }
+}
+const serpKey = (query: string, m: Market) => `serp|${query.trim().toLowerCase()}|${m.gl}|${m.hl}`;
+
 // ---------------------------------------------------------------- AI answers
 export async function aiAnswer(bid: number, engine: AiEngine, query: string, m: Market, o: { source?: Source } = {}): Promise<AiAnswer> {
   const via = o.source === 'debug_chrome' ? null : await paidRoute(bid, o.source);
   if (!via) {
     if (o.source && o.source !== 'debug_chrome') throw new Error(`${SOURCE_NAME[o.source]} isn’t connected.`);
     if (engine === 'ai_overview') {
-      const r = await dbg.googleSerp(query, { hl: m.hl, gl: m.gl });
+      const r = await free(bid, 'google', () => dbg.googleSerp(query, { hl: m.hl, gl: m.gl }), serpKey(query, m));
       return { engine, query, text: r.ai?.text ?? '', links: r.ai?.links ?? [], items: (r.ai as any)?.items ?? [], source: 'debug_chrome', at: now() };
     }
-    const r = engine === 'ai_mode' ? await dbg.googleAiMode(query) : await dbg.chatgpt(query);
+    const r = engine === 'ai_mode' ? await free(bid, 'google', () => dbg.googleAiMode(query)) : await free(bid, 'chatgpt', () => dbg.chatgpt(query));
     return { engine, query, text: r.text, links: r.links, items: (r as any).items ?? [], source: 'debug_chrome', at: now() };
   }
   if (engine === 'ai_overview') {

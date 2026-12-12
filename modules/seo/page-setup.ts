@@ -3,6 +3,8 @@
 // opened (to change a done one, or do a later one first when an earlier one is stuck). Whether a step is done comes from the server (state.mods.seo.setup), never from here.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { FlowCtx, Helpers, Flow } from '../../frontend/lib/modules/index.ts';
+import { ADS_SETUP_PHASES, ADS_STEP_AT, ADS_STEPS } from './lib/ads-setup.ts';
+import { googleSignedOut, noDataNote, noDataYet, propertyFit, propertyName, signInUrl } from './lib/gsc-account.ts';
 
 const W = {
   edit: {} as Record<string, string>,          // task id → a done step opened again
@@ -10,7 +12,7 @@ const W = {
   err: {} as Record<string, string>,           // step → what went wrong, in plain words
   busy: '' as string,
   code: 'folder' as 'folder' | 'github',
-  gsc: 'chrome' as 'chrome' | 'key' | 'upload',
+  gsc: 'chrome' as 'chrome' | 'key',
   plannerTimer: 0,
   told: new Set<string>(),                     // "task:step" Flash already said was done
 };
@@ -47,23 +49,73 @@ const p = (html: string) => `<p class="ss-p">${html}</p>`;
 const ol = (items: string[]) => `<ol class="cn-steps">${items.map((x) => `<li>${x}</li>`).join('')}</ol>`;
 const err = (step: string, d: any) => {
   const e = W.err[step] || (d?.site?.checks?.[step] && !d.site.checks[step].ok ? d.site.checks[step].note : '');
-  return e ? `<div class="cn-err">${icon('alert', 13)} ${esc(e)}</div>` : '';
+  return e ? `<div class="cn-err">${icon('alert', 13)} ${esc(e)}</div>${h.problem?.(e, `SEO & AEO · ${STEP_RUN[step]?.[1] ?? step}`) ?? ''}` : '';
 };
+/** A robot check in debug Chrome (1.7.0): Flash never gets around it, so it asks the owner to solve it there. */
+const ROBOT_NAME: Record<string, string> = { google: 'Google', chatgpt: 'ChatGPT' };
+function robotHelp(chk: any, busy: boolean) {
+  const sites = (['google', 'chatgpt'] as const).filter((s) => chk && !chk[s]?.ok && /bot check/i.test(String(chk[s]?.note ?? '')));
+  if (!sites.length || busy) return '';
+  const names = sites.map((s) => ROBOT_NAME[s]).join(' and ');
+  return p(`<b>${names} showed “are you a robot?”</b> That happens with a new browser, and Flash never gets around it. Press the button to open it in debug Chrome, solve the check yourself (tick the box, or pick the pictures), then press <b>Start debug Chrome</b> again.${sites.includes('google') ? '' : ' ChatGPT is optional: without it, it’s skipped in the AI answers check.'}`)
+    + sites.map((s) => btn('seoOpenRobot', s, `Open ${ROBOT_NAME[s]} so I can solve it`, false)).join(' ');
+}
 const runBox = (step: string) => { const r = liveRun(step); return r ? h.runCard({ run: r, kind: 'chrome', title: STEP_RUN[step][1] }) : ''; };
 const lock = () => `<p class="cn-note">${icon('lock', 12)} It goes straight to FlashForward on this computer. It isn’t put in this chat, sent to Claude, or shown again.</p>`;
+
+/** Google signed out (phase 5, 1.11.0): a button to Google's account chooser, then Search Console as the remembered
+ *  account. With Claude Code it's a link (the owner's own Chrome profile, where the dashboard is); otherwise FlashForward's
+ *  Chrome opens it in front. The owner signs in; Flash never does. */
+function signInButton(d: any, error: unknown) {
+  if (!googleSignedOut(error)) return '';
+  if (d?.computer?.agent === 'claude' || !d?.computer?.agent)
+    return `<a class="btn sm" href="${esc(signInUrl(d?.site?.gsc_account))}" target="_blank" rel="noopener noreferrer">Sign in to Google</a> `;
+  return btn('seoGoogleSignIn', 'gsc', 'Sign in to Google', false) + ' ' + plainSignIn('gsc');
+}
+
+/** Google refusing to sign in to FlashForward's Chrome ("This browser or app may not be secure", 1.14.0): reopen it
+ *  as a normal Chrome window on Google's sign-in. Folded away unless Google said so (`open`). */
+function plainSignIn(service: 'gsc' | 'planner', open = false) {
+  const go = btn('seoGooglePlain', service, 'Sign in without Flash’s connection', open);
+  if (open) return go;
+  return `<details class="ss-more"><summary>Google says the browser may not be secure?</summary>${p('Google won’t sign in to a Chrome a program controls. This reopens FlashForward’s Chrome as a normal window on Google’s sign-in: sign in, quit that window (Chrome → Quit Google Chrome, with it in front), then press Retry. The sign-in stays.')}${go}</details>`;
+}
+
+/** Several sites (1.12.0): the sites Flash saw in the accounts when none is exactly this website. One that includes it
+ *  (the whole domain) gets "This is my site", which reads it; the others are listed so the owner sees what's there. */
+const pickList = (d: any, source: 'chrome' | 'key') => {
+  const c = d?.site?.checks?.gsc_sites;
+  return c && c.ok === false && c.source === source && Array.isArray(c.sites) && d?.site?.url ? c.sites as { property: string; account: string }[] : [];
+};
+function sitePicker(tid: string, d: any) {
+  const sites = pickList(d, 'chrome');
+  if (!sites.length) return '';
+  return `<div class="ss-p"><b>Your Search Console sites</b>${sites.map((x) => {
+    const fit = propertyFit(x.property, d.site.url);
+    return `<div class="li-row"><div class="grow"><b>${esc(propertyName(x.property))}</b> <span>${fit === 'bigger' ? `the whole domain, includes ${esc(host(d))}` : fit === 'exact' ? 'your site' : 'another site'}${x.account ? ` · ${esc(x.account)}` : ''}</span></div>${fit === 'other' ? '' : btn('seoGscPick', `${tid}|${x.property}`, 'This is my site', false)}</div>`;
+  }).join('')}</div>`;
+}
+function keyPicker(d: any) {
+  const sites = pickList(d, 'key').filter((x) => propertyFit(x.property, d.site.url) === 'bigger');
+  if (!sites.length) return '';
+  return `<select class="in" name="property" aria-label="Your Search Console site">${sites.map((x) => `<option value="${esc(x.property)}">${esc(propertyName(x.property))} (includes ${esc(host(d))})</option>`).join('')}</select>`;
+}
 
 function googleSignIn(d: any, service: 'gsc' | 'planner') {
   const search = service === 'gsc';
   const label = search ? 'Search Console' : 'Keyword Planner';
-  const account = search ? `Choose the Google account that can see <b>${esc(host(d))}</b> in Search Console.`
-    : 'Choose the Google account that has access to your Google Ads account.';
+  // Several Google accounts in one Chrome (1.10.0): Flash tries each and remembers the one that sees the site.
+  const known = String(d?.site?.gsc_account ?? '');
+  const account = !search ? 'Choose the Google account that has access to your Google Ads account.'
+    : known ? `Flash opens Search Console as <b>${esc(known)}</b>, the account that sees <b>${esc(host(d))}</b>.`
+    : `Sign in to Google with the account that can see <b>${esc(host(d))}</b> in Search Console. Signed in to several? Flash tries each one and remembers the one that has it.`;
   if (d?.computer?.agent === 'claude' || !d?.computer?.agent) {
-    const url = search ? 'https://search.google.com/search-console' : 'https://ads.google.com/aw/keywordplanner/home';
+    const url = search ? `https://search.google.com/search-console${known ? `?authuser=${encodeURIComponent(known)}` : ''}` : 'https://ads.google.com/aw/keywordplanner/home';
     return p(`Open <a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a> in the Chrome profile with <b>Claude in Chrome</b> installed. ${account}`);
   }
   const profileName = esc(d?.computer?.chromeProfile?.name ?? 'FlashForward');
   return p(`Chrome profile <b>${profileName}</b>. Flash reopens this profile each time. ${account}`)
-    + btn('seoGoogleSignIn', service, `Open ${label} to sign in`, false);
+    + btn('seoGoogleSignIn', service, `Open ${label} to sign in`, false) + ' ' + plainSignIn(service);
 }
 
 function downloadCheck(tid: string, d: any) {
@@ -76,7 +128,7 @@ function downloadCheck(tid: string, d: any) {
 
 function watchPlanner(t: any, check: any) {
   if (W.plannerTimer || check?.profile !== 'dedicated' || !check.tab || check.ok ||
-      !['signed_out', 'choose_account', 'confirm_account', 'needs_browser'].includes(check.phase)) return;
+      !['signed_out', 'sign_in_blocked', 'choose_account', 'confirm_account', 'needs_browser', ...ADS_SETUP_PHASES].includes(check.phase)) return;
   W.plannerTimer = window.setTimeout(async () => {
     const sameTask = () => S.chatId === t.chat && taskOf(t.id)?.chat === t.chat;
     try {
@@ -105,11 +157,40 @@ function plannerSetup(t: any, d: any, busy: boolean) {
     ? btn('seoPlannerChoose', `${t.id}|current`, `Use ${esc(check.offered?.name || 'this account')}`, true, busy) : '';
   const explanation = busy ? '' : pending ? `<p class="ss-p" role="status">${esc(check.note)}</p>` :
     p(`Flash checks <b>${esc(profile)}</b> for your business’s Keyword Planner account and remembers it after verification.`);
-  return explanation + choices + confirm
+  return explanation + choices + confirm + (busy ? '' : adsChecklist(check))
+    + (pending === 'sign_in_blocked' && !busy ? plainSignIn('planner', true) + ' ' : '')
     + (pending && check.profile === 'dedicated' && check.tab ? btn('seoShowPlanner', t.id, 'Show Google Ads tab', false, busy) : '')
     + btn('seoRunStep', `${t.id}|planner`, busy ? 'Checking…' : pending ? 'Continue' : check?.ok ? 'Check connection' : 'Connect Keyword Planner', !choices && !confirm, busy)
     + (W.err.planner ? err('planner', null) : '') + runBox('planner')
     + (pending && !busy ? `<details><summary>Use an open Planner link</summary><form class="cn-f" data-form="mod:seoPlannerCheck" data-arg="${esc(t.id)}"><input class="in" name="url" type="url" required aria-label="Keyword Planner link" placeholder="Paste the Keyword Planner URL"><button class="btn sm" type="submit">Check link</button></form></details>` : '');
+}
+
+/** No Google Ads account yet, its payment page or a suspended account (1.14.0, lib/ads-setup.ts): the steps the
+ *  owner follows in the Google Ads tab, the one they're at in bold. */
+function adsChecklist(check: any) {
+  if (!ADS_SETUP_PHASES.includes(check?.phase)) return '';
+  const at = ADS_STEP_AT[check.phase] ?? -1;
+  return ol(ADS_STEPS.map((x, i) => i === at ? `<b>${esc(x)}</b>` : esc(x)));
+}
+
+/** The Chrome chain on this card: the same links as Settings → Agent and Chrome (app 1.10.0, src/chrome-doctor.ts). Its
+ *  last link here is this step's own check (Flash opens google.com and reads it), which also passes the app's check. */
+function chainHTML(chain: any[], t: any, busy: boolean, d: any) {
+  const first = chain.findIndex((l) => !l.ok);
+  const mine = d?.site?.checks?.claude_chrome?.ok;
+  const cmd = (text: string) => `<span class="chain-cmd"><code>${esc(text)}</code><button class="btn sm ghost" data-act="copyText" data-arg="${esc(text)}">${icon('copy', 12)} Copy</button></span>`;
+  const fix = (l: any) => {
+    const act = l.action === 'download_chrome' ? `<a class="btn sm primary" href="https://www.google.com/chrome/" target="_blank" rel="noopener noreferrer">Download Chrome</a>`
+      : l.action === 'open_chrome' ? btn('chromeOpen', 'open_chrome', 'Open Chrome')
+      : l.action === 'open_extension' ? btn('chromeOpen', 'open_extension', 'Open Claude in Chrome’s page in Chrome')
+      : l.action === 'copy_link_command' ? cmd('claude --chrome')
+      : l.action === 'update_claude' ? cmd('claude update') : '';
+    const go = l.action === 'check' ? btn('seoRunStep', `${t.id}|claude_chrome`, busy ? 'Checking…' : 'Check Chrome', true, busy) : btn('chromeReload', '', 'Check again', false, busy);
+    return `<div class="chain-fix"><p class="sm-t">${esc(l.say)} ${esc(l.fix)}</p><div class="row">${act} ${go}</div></div>`;
+  };
+  const items = chain.map((l, i) => `<li class="${l.ok ? 'chain-ok' : l.ok === false ? 'chain-broken' : 'chain-wait'}"><span class="chain-mark" aria-hidden="true">${l.ok ? icon('check', 12) : l.ok === false ? '!' : i + 1}</span><div><b>${esc(l.label)}</b>${l.ok && l.fix ? `<div class="muted sm-t">${esc(l.fix)}</div>` : ''}${i === first ? fix(l) : ''}</div></li>`).join('');
+  return `<div class="cchain"><ol class="chain-links">${items}</ol></div>`
+    + (first < 0 && !mine ? p('Last: Flash opens google.com in a tab of its own to check it can read pages here. It only reads.') + btn('seoRunStep', `${t.id}|claude_chrome`, busy ? 'Checking…' : 'Check Chrome', true, busy) : '');
 }
 
 function body(t: any, step: string, d: any): string {
@@ -117,6 +198,8 @@ function body(t: any, step: string, d: any): string {
   const site = d?.site ?? {};
   switch (step) {
     case 'claude_chrome': {
+      // The app's Chrome chain (app 1.10.0): link by link, the first broken one open with its fix.
+      if (Array.isArray(d?.computer?.chain)) return chainHTML(d.computer.chain, t, busy, d) + err('claude_chrome', d) + runBox('claude_chrome');
       const ext = d?.computer?.extension ?? [];
       const agent = d?.computer?.agent;
       return (agent === 'codex' || agent === 'agy'
@@ -131,7 +214,7 @@ function body(t: any, step: string, d: any): string {
     case 'debug_chrome':
       if (!d?.computer?.chrome) return p('This needs Google Chrome. Install it from <a href="https://www.google.com/chrome/" target="_blank" rel="noopener">google.com/chrome</a>, then come back.');
       return p('A separate Chrome window opens with its own empty profile, signed in to nothing. Flash uses it to ask Google and ChatGPT your buyers’ questions <b>logged out</b>, so the answers aren’t personalised to you. Plain code drives it, not Claude. Leave it open; you can minimise it.')
-        + btn('seoRunStep', `${t.id}|debug_chrome`, busy ? 'Starting…' : 'Start debug Chrome', true, busy) + err('debug_chrome', d) + runBox('debug_chrome');
+        + btn('seoRunStep', `${t.id}|debug_chrome`, busy ? 'Starting…' : 'Start debug Chrome', true, busy) + err('debug_chrome', d) + robotHelp(site.checks?.debug_chrome, busy) + runBox('debug_chrome');
     case 'site':
       return `<form class="cn-f" data-form="mod:seoSite" data-arg="${esc(t.id)}"><input class="in" name="url" value="${esc(site.url || S?.business?.site || '')}" placeholder="example.com" autocomplete="off" spellcheck="false" aria-label="Your website’s address"><button class="btn primary sm" type="submit" ${busy ? 'disabled' : ''}>${busy ? 'Opening…' : 'Save'}</button></form>`
         + p('Flash opens it to see what it’s built on and where it’s hosted.') + err('site', d);
@@ -139,7 +222,10 @@ function body(t: any, step: string, d: any): string {
       const tabs = `<div class="cn-tabs">${[['folder', 'A folder on this computer'], ['github', 'GitHub']].map(([k, l]) => `<button class="mk-cat ${W.code === k ? 'on' : ''}" data-act="seoCodeTab" data-arg="${k}">${l}</button>`).join('')}</div>`;
       const form = W.code === 'folder'
         ? p('The folder you cloned your site into (a git checkout). Flash reads it to find each page’s file, and later commits approved changes there and pushes them.')
-          + `<form class="cn-f" data-form="mod:seoCode" data-arg="${esc(t.id)}|folder"><input class="in" name="folder" value="${esc(site.source === 'folder' ? site.folder : '')}" placeholder="~/Sites/my-website" autocomplete="off" spellcheck="false" aria-label="The site’s folder"><button class="btn primary sm" type="submit" ${busy ? 'disabled' : ''}>${busy ? 'Reading…' : 'Use this folder'}</button></form>`
+          // Choose folder… (1.9.0): the Mac's own folder window; typing the path stays for anyone who prefers it.
+          + `<div class="row">${btn('seoChooseFolder', t.id, W.busy === 'pick' ? 'Waiting for you to choose…' : busy ? 'Reading…' : `${icon('folder', 13)} Choose folder…`, true, busy || W.busy === 'pick')}</div>`
+          + `<p class="muted sm-t">A Mac window opens to pick it. The first time, your Mac may ask to let Terminal control System Events: that’s this window, say OK.</p>`
+          + `<details${site.source === 'folder' && site.folder ? ' open' : ''}><summary class="sm-t">Or type its path</summary><form class="cn-f" data-form="mod:seoCode" data-arg="${esc(t.id)}|folder"><input class="in" name="folder" value="${esc(site.source === 'folder' ? site.folder : '')}" placeholder="~/Sites/my-website" autocomplete="off" spellcheck="false" aria-label="The site’s folder"><button class="btn sm" type="submit" ${busy ? 'disabled' : ''}>${busy ? 'Reading…' : 'Use this folder'}</button></form></details>`
         : p('For a site that isn’t on this computer. Create a fine-grained token that can only touch this one repo:')
           + ol(['On GitHub: Settings → Developer settings → Fine-grained tokens → <b>Generate new token</b>.', 'Repository access: <b>Only select repositories</b> → your website’s repo.', 'Permissions: <b>Contents</b> read and write, <b>Pull requests</b> read and write.', 'Generate it, copy it, and paste it below with the repo’s name.'])
           + `<form class="cn-f col" data-form="mod:seoCode" data-arg="${esc(t.id)}|github"><input class="in" name="repo" value="${esc(site.repo)}" placeholder="owner/website" autocomplete="off" spellcheck="false" aria-label="Repository"><input class="in" name="token" type="password" placeholder="github_pat_…" autocomplete="off" spellcheck="false" aria-label="GitHub token"><button class="btn primary sm" type="submit" ${busy ? 'disabled' : ''}>${busy ? 'Checking…' : 'Connect GitHub'}</button></form>` + lock();
@@ -162,7 +248,7 @@ function body(t: any, step: string, d: any): string {
             <button class="btn primary sm" type="submit" ${busy ? 'disabled' : ''}>Save</button></form>` + err('goals', d);
     }
     case 'gsc': {
-      const tabs = `<div class="cn-tabs">${[['chrome', 'In Chrome'], ['upload', 'Upload ZIP'], ['key', 'By key']].map(([k, l]) => `<button class="mk-cat ${W.gsc === k ? 'on' : ''}" data-act="seoGscTab" data-arg="${k}" aria-pressed="${W.gsc === k}">${l}</button>`).join('')}</div>`;
+      const tabs = `<div class="cn-tabs">${[['chrome', 'In Chrome'], ['key', 'By key']].map(([k, l]) => `<button class="mk-cat ${W.gsc === k ? 'on' : ''}" data-act="seoGscTab" data-arg="${k}" aria-pressed="${W.gsc === k}">${l}</button>`).join('')}</div>`;
       if (W.gsc === 'chrome') {
         const savedError = d?.gsc?.error;
         return tabs + googleSignIn(d, 'gsc') + p('Once the property appears in Search Console, return here and select <b>Read it in Chrome</b>.')
@@ -170,18 +256,9 @@ function body(t: any, step: string, d: any): string {
             ? 'Google exports three ZIPs to Chrome’s Downloads folder. Flash imports them for you.'
             : 'Flash imports Google’s reports automatically. Chrome may show three downloads while it reads them.')
           + downloadCheck(t.id, d)
+          + (busy ? '' : signInButton(d, savedError || W.err.gsc) + sitePicker(t.id, d))
           + btn('seoRunStep', `${t.id}|gsc`, busy ? 'Reading…' : savedError || W.err.gsc ? 'Retry read in Chrome' : 'Read it in Chrome', true, busy || !!W.busy || !!liveRun('google_download'))
           + (busy ? '' : err('gsc', { site: { checks: { gsc: savedError ? { ok: false, note: savedError } : null } } })) + runBox('gsc');
-      }
-      if (W.gsc === 'upload') {
-        return tabs + p('Import a snapshot of your Search Console numbers. Upload a new report whenever you want to refresh it.')
-          + ol([
-            `In <a href="https://search.google.com/search-console" target="_blank" rel="noopener noreferrer">Search Console</a>, open the property for <b>${esc(host(d))}</b> and go to <b>Performance → Search results</b>.`,
-            'Select <b>Last 28 days</b> and <b>Web</b>. Clear any other report filters, then choose <b>Export → Download CSV</b>.',
-            'Choose the original ZIP below. You can also include the 7-day and 3-month ZIPs.',
-          ])
-          + `<form class="cn-f col" data-form="mod:seoGscUpload" data-arg="${esc(t.id)}"><label class="ss-l">Search Console ZIP files<input class="in" type="file" name="reports" accept=".zip,application/zip" multiple required ${busy ? 'disabled' : ''}></label><button class="btn primary sm" type="submit" ${busy ? 'disabled' : ''}>${busy ? 'Importing…' : 'Import report'}</button></form>`
-          + err('gsc', d);
       }
       return tabs + p(`A read-only service account: Search Console every day, with the daily numbers, and no Claude needed. About 5 minutes, once:`)
         + ol(['In <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud</a>, create a project (any name).',
@@ -189,7 +266,7 @@ function body(t: any, step: string, d: any): string {
           'IAM &amp; Admin → <b>Service accounts</b> → Create service account (no roles needed). Open it → <b>Keys</b> → Add key → JSON. A .json file downloads.',
           `In <a href="https://search.google.com/search-console" target="_blank" rel="noopener">Search Console</a>, open ${esc(host(d))} → Settings → <b>Users and permissions</b> → Add user: the service account’s email (in the file, “client_email”), permission <b>Restricted</b>.`,
           'Choose the .json file below.'])
-        + `<form class="cn-f" data-form="mod:seoGscKey" data-arg="${esc(t.id)}"><input class="in" type="file" name="key" accept=".json,application/json" aria-label="The key file"><button class="btn primary sm" type="submit" ${busy ? 'disabled' : ''}>${busy ? 'Checking…' : 'Connect'}</button></form>` + lock() + err('gsc', d);
+        + `<form class="cn-f" data-form="mod:seoGscKey" data-arg="${esc(t.id)}">${keyPicker(d)}<input class="in" type="file" name="key" accept=".json,application/json" aria-label="The key file"><button class="btn primary sm" type="submit" ${busy ? 'disabled' : ''}>${busy ? 'Checking…' : 'Connect'}</button></form>` + lock() + err('gsc', d);
     }
     case 'planner':
       return plannerSetup(t, d, busy);
@@ -271,7 +348,9 @@ const SAID: Record<string, (d: any) => string> = {
   goals: () => 'Saved. I’ll aim for searches that bring those buyers.',
   gsc: (d) => {
     const totals = d.gsc?.totals ?? {};
-    const source = totals.via === 'upload' ? 'Search Console report imported. Upload a fresh ZIP to refresh it.' : 'Search Console is connected.';
+    const source = 'Search Console is connected.';
+    // A new site (1.13.0): connected, nothing to show yet.
+    if (noDataYet(totals)) return `${source} ${noDataNote()}`;
     const missing = totals.missingRanges?.length ? ` Optional ranges still missing: ${totals.missingRanges.join(', ')}.` : '';
     return `${source} The 28-day report shows **${(totals.clicks ?? 0).toLocaleString()} clicks** and ${(totals.impressions ?? 0).toLocaleString()} impressions${totals.asOf ? ` through ${totals.asOf}` : ''}.${missing}`;
   },
@@ -362,14 +441,35 @@ export const setupActions: Record<string, (arg: string, el: HTMLElement) => void
   seoShowPlanner: () => {
     void h.call('seo', 'showPlannerTab').catch((e) => h.toast(esc(e.message), 'alert'));
   },
+  seoGooglePlain: (service) => {
+    void h.call('seo', 'googleSignInPlain', { service })
+      .then(() => h.toast('FlashForward’s Chrome opened as a normal window on Google’s sign-in. Sign in, quit that window (Chrome → Quit Google Chrome), then press Retry.', 'globe'))
+      .catch(e => h.toast(esc(e.message), 'alert'));
+  },
   seoGoogleSignIn: (service) => {
     void h.call('seo', 'openGoogleSignIn', { service })
-      .then((result) => h.toast(`Opened in the ${result.chromeProfile?.name ?? 'FlashForward'} Chrome profile.`, 'globe'))
+      .then((result) => result.chromeProfile ? h.toast(`Opened in the ${result.chromeProfile.name ?? 'FlashForward'} Chrome profile.`, 'globe')
+        : result.url && window.open(result.url, '_blank', 'noopener')) // Claude Code: Google's page in this Chrome
       .catch(e => h.toast(esc(e.message), 'alert'));
+  },
+  seoOpenRobot: (site) => {
+    void h.call('seo', 'openRobot', { site })
+      .then(() => h.toast(`Opened ${ROBOT_NAME[site] ?? site} in debug Chrome, in front. Solve the check there, then press Start debug Chrome again.`, 'globe'))
+      .catch((e) => h.toast(esc(e.message), 'alert'));
   },
   seoStepOpen: (a) => { const [tid, step] = a.split('|'); W.edit[tid] = W.edit[tid] === step ? '' : step; h.render(); },
   seoCodeTab: (a) => { W.code = a as any; h.render(); },
-  seoGscTab: (a) => { if (a === 'chrome' || a === 'upload' || a === 'key') W.gsc = a; W.err.gsc = ''; h.render(); },
+  seoChooseFolder: (tid) => {
+    W.busy = 'pick'; W.err.code = ''; h.render();
+    void h.call('seo', 'chooseFolder', {})
+      .then((r: any) => { W.busy = ''; if (r?.folder) return call(tid, 'code', 'saveCode', { source: 'folder', folder: r.folder }); h.render(); })
+      .catch((e: any) => { W.busy = ''; W.err.code = e.message; h.render(); });
+  },
+  seoGscTab: (a) => { if (a === 'chrome' || a === 'key') W.gsc = a; W.err.gsc = ''; h.render(); },
+  seoGscPick: (a) => {
+    const i = a.indexOf('|');
+    runSetupStep(a.slice(0, i), 'gsc', { property: a.slice(i + 1) });
+  },
   seoRunStep: (a) => {
     const [tid, step] = a.split('|');
     runSetupStep(tid, step);
@@ -392,25 +492,8 @@ export const setupActions: Record<string, (arg: string, el: HTMLElement) => void
     const file = ((f as HTMLFormElement).elements.namedItem('key') as HTMLInputElement).files?.[0];
     if (!file) { W.err.gsc = 'Choose the .json key file first.'; h.render(); return; }
     if (file.size > 20_000) { W.err.gsc = 'That file is too big to be a key file.'; h.render(); return; }
-    void file.text().then((key) => { (f as HTMLFormElement).reset(); return call(a, 'gsc', 'connectGsc', { key }); });
-  },
-  seoGscUpload: (tid, f) => {
-    const files = Array.from(((f as HTMLFormElement).elements.namedItem('reports') as HTMLInputElement).files ?? []);
-    if (!files.length || files.length > 3 || files.some((file) => file.size > 8 * 1024 * 1024) ||
-        files.reduce((sum, file) => sum + file.size, 0) > 12 * 1024 * 1024) {
-      W.err.gsc = 'Choose one to three ZIPs under 8 MB each and 12 MB total.';
-      h.render(); return;
-    }
-    W.busy = 'gsc'; W.err.gsc = ''; h.render();
-    const read = (file: File) => new Promise<{ name: string; data: string }>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve({ name: file.name, data: String(reader.result).split(',')[1] ?? '' });
-      reader.onerror = () => reject(new Error('Chrome couldn’t read the selected ZIP. Choose it again.'));
-      reader.readAsDataURL(file);
-    });
-    void Promise.all(files.map(read)).then((reports) => call(tid, 'gsc', 'importGsc', { files: reports })).catch((e) => {
-      W.busy = ''; W.err.gsc = e.message; h.render();
-    });
+    const property = ((f as HTMLFormElement).elements.namedItem('property') as HTMLSelectElement | null)?.value || undefined;
+    void file.text().then((key) => { (f as HTMLFormElement).reset(); return call(a, 'gsc', 'connectGsc', { key, property }); });
   },
   seoPlannerCheck: (tid, f) => {
     const url = ((f as HTMLFormElement).elements.namedItem('url') as HTMLInputElement).value.trim();

@@ -1,5 +1,7 @@
 import { agentChrome, cdp, sleep, type ChromeTab } from '../../../src/chrome.ts';
 import type { Check } from './store.ts';
+import { ADS_PAGE_PATTERNS, adsSetupNote, type AdsSetupPhase } from './ads-setup.ts';
+import { SIGN_IN_BLOCKED, SIGN_IN_BLOCKED_RE } from '../../../src/chrome-doctor.ts';
 import { savedAgent, defaultAgent } from '../../../src/agents.ts';
 
 export const PLANNER_URL = 'https://ads.google.com/aw/keywordplanner/home';
@@ -12,7 +14,7 @@ export type AccountChoice = { id: string; name: string; manager?: boolean };
 export type PlannerAccount = { name: string; url: string; ocid: string; customerId?: string };
 export type PlannerState = {
   ok: boolean;
-  phase: 'ready' | 'choose_account' | 'confirm_account' | 'signed_out' | 'needs_browser';
+  phase: 'ready' | 'choose_account' | 'confirm_account' | 'signed_out' | 'sign_in_blocked' | 'needs_browser' | AdsSetupPhase;
   note: string;
   tab?: string;
   choices?: AccountChoice[];
@@ -63,8 +65,11 @@ function allowedTab(tab: ChromeTab) {
   } catch { return false; }
 }
 
-const pageScript = String.raw`(() => {
-  if (location.origin === 'https://accounts.google.com') return { phase: 'signed_out' };
+// No Ads account yet, its payment page or a suspended account (1.14.0, lib/ads-setup.ts): read from the page's text.
+export const pageScript = String.raw`(() => {
+  const setup = (text) => (` + JSON.stringify(ADS_PAGE_PATTERNS) + String.raw`).find(([, re]) => new RegExp(re, 'i').test(text))?.[0];
+  // Google refusing to sign in to a controlled Chrome (1.14.0): the owner signs in with Flash's connection off.
+  if (location.origin === 'https://accounts.google.com') return { phase: new RegExp(` + JSON.stringify(SIGN_IN_BLOCKED_RE) + String.raw`, 'i').test(document.body?.innerText || '') ? 'sign_in_blocked' : 'signed_out' };
   if (location.origin !== 'https://ads.google.com') return { phase: 'loading' };
   if (location.pathname === '/nav/selectaccount') {
     const choices = [...document.querySelectorAll('[role="menuitem"]')].filter(row => row.getClientRects().length).flatMap(row => {
@@ -74,11 +79,17 @@ const pageScript = String.raw`(() => {
       const name = text.split(/\r?\n/).map(line => line.trim()).find(line => line && line !== id && !/^(manager|MCC)$/i.test(line));
       return id && name ? [{ id, name, manager: /(^|\s)(Manager|MCC)(?=\s|$)/i.test(label.replace(name, '')) }] : [];
     });
+    const none = !choices.length && setup(document.body?.innerText || '');
+    if (none) return { phase: none, choices };
     return { phase: choices.length || /Select a Google Ads account/i.test(document.body?.innerText || '') ? 'choose_account' : 'loading', choices };
   }
   const ready = location.pathname.startsWith('/aw/keywordplanner/') &&
     /Discover new keywords|Get search volume and forecasts/i.test(document.body?.innerText || '');
-  if (!ready) return { phase: 'loading', overview: location.pathname === '/aw/overview' ? location.href : undefined };
+  // An account's overview opens Keyword Planner first; only a page with no way there is read for setup.
+  const overview = location.pathname === '/aw/overview' ? location.href : undefined;
+  const stuck = !ready && !overview && setup(document.body?.innerText || '');
+  if (stuck) return { phase: stuck };
+  if (!ready) return { phase: 'loading', overview };
   const heading = document.title.match(/^Keyword Planner\s*[-–—]\s*(.*?)\s*[-–—]\s*Google Ads$/i);
   return { phase: 'ready', name: heading?.[1] || '', url: location.href };
 })()`;
@@ -144,6 +155,8 @@ function resolvePage(page: Page, business: string, tab: string, saved?: PlannerA
   if (page.phase === 'choose_account') return { ok: false, phase: 'choose_account', tab, choices: page.choices,
     note: page.choices.some((choice) => !choice.manager) ? 'Which Google Ads account should Flash remember for this business?' : 'Choose the business’s advertiser account in Chrome.' };
   if (page.phase === 'signed_out') return { ok: false, phase: 'signed_out', tab, note: 'Sign in to Google in the Chrome tab I left open. I’ll check again when the page changes.' };
+  if (page.phase === 'sign_in_blocked') return { ok: false, phase: 'sign_in_blocked', tab, note: SIGN_IN_BLOCKED };
+  if (page.phase === 'no_ads_account' || page.phase === 'billing' || page.phase === 'suspended') return { ok: false, phase: page.phase, tab, note: adsSetupNote(page.phase) };
   return { ok: false, phase: 'needs_browser', tab, note: 'I left Google Ads open. Open Tools → Planning → Keyword Planner in the business’s Ads account, then continue.' };
 }
 

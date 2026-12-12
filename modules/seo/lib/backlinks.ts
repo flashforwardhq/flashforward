@@ -912,6 +912,13 @@ function answersText(m: Materials) {
   return a.length ? a.map(([k, v]) => `- ${k}: ${v}`).join('\n') : '(none yet)';
 }
 const isShot = (label: string) => /screenshot|image|photo|gallery|banner|cover/i.test(label);
+/** The next detail a directory still needs from the owner (a "needs details" task), or null when it has them all. */
+export async function nextInfo(bid: number, dirId: string): Promise<{ label: string; kind?: string; why?: string } | null> {
+  const [dir] = await q('SELECT fillable FROM seo_backlinks WHERE business_id = $1 AND directory_id = $2', [bid, dirId]);
+  const missing: { label: string; kind?: string; why?: string }[] = Array.isArray(dir?.fillable?.missing) ? dir.fillable.missing : [];
+  const s = await getSettings(bid);
+  return missing.find((x) => !answered(x, s.materials)) ?? null;
+}
 function answered(m: { label: string; kind?: string }, mat: Materials) {
   if (m.kind === 'file') return isShot(m.label) ? (mat.screenshot_rels ?? []).length > 0 : !!mat.logo_rel;
   const key = normName(m.label);

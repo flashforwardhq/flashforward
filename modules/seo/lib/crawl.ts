@@ -20,6 +20,8 @@ export const BOTS: Record<string, { name: string; ua: string; kind: 'search' | '
 export type Anchor = { to: string; text: string; body: boolean };
 export type PageFacts = {
   url: string; path: string; status: number; finalUrl: string; ms: number; bytes: number; error?: string;
+  /** How the audit came to read it (1.18.0): listed (the pages mapped in setup), the sitemap, or a link on a page it read. */
+  foundBy?: 'listed' | 'sitemap' | 'link';
   title: string; description: string; canonical: string; noindex: boolean; lang: string;
   h1: string[]; h2: number; words: number; mainWords: number; opening: string; firstWords: number;
   schema: string[]; schemaErrors: number; faqQuestions: string[]; faqOnPage: boolean;
@@ -56,7 +58,9 @@ export type TrustFacts = {
   hash: string;
 };
 export type SiteFacts = {
-  url: string; robots: string; robotsFound: boolean; llms: boolean; sitemap: { pages: number; lastmod: number; files: string[] };
+  url: string; robots: string; robotsFound: boolean; llms: boolean;
+  /** The sitemap: how many pages it lists, how many carry a date, its files, and (1.18.0) the paths it lists. */
+  sitemap: { pages: number; lastmod: number; files: string[]; paths?: string[] };
   bots: Record<string, { allowed: boolean; status?: number; note?: string }>;
   /** The business's profiles linked from the site or its structured data, and what each answers (404 = gone). */
   profiles?: { url: string; status: number }[];
@@ -258,7 +262,19 @@ export function robotsAllows(robots: string, bot: string, path = '/'): boolean {
 }
 
 // ---------------------------------------------------------------- the crawl
-export async function crawl(siteUrl: string, paths: string[], onProgress?: (done: number, total: number) => void) {
+const sameSite = (u: string, base: string) => { try { return new URL(u).hostname.replace(/^www\./, '') === new URL(base).hostname.replace(/^www\./, ''); } catch { return false; } };
+/** Links that aren't pages to read: files, feeds, the site's own API. */
+const NOT_A_PAGE = /\.(pdf|jpe?g|png|gif|webp|svg|ico|zip|gz|mp4|mp3|webm|css|js|json|xml|txt|csv|docx?|xlsx?|pptx?)$|^\/(api|cdn-cgi|_next|wp-admin|wp-json)\//i;
+/** The most pages one audit reads for a small site (listed, the sitemap's and found by following links together). */
+export const CRAWL_CAP = 400;
+const key = (p: string) => p.replace(/\/+$/, '') || '/';
+
+/**
+ * Read the site: the pages given (mapped in setup), every page in the sitemap, and (1.18.0, owner's call 2026-12-12)
+ * every page found by following the links on the pages read, the way Google finds them. A new site often has no
+ * sitemap, and pages added after setup were never read before.
+ */
+export async function crawl(siteUrl: string, paths: string[], onProgress?: (done: number, total: number) => void, o: { cap?: number; follow?: boolean } = {}) {
   const base = siteUrl.replace(/\/$/, '');
   // The site: robots.txt, llms.txt, the sitemap, and how the server answers each bot.
   const robotsRes = await fetchPage(`${base}/robots.txt`, BROWSER, 10_000).catch(() => null);
@@ -277,27 +293,42 @@ export async function crawl(siteUrl: string, paths: string[], onProgress?: (done
       bots[token] = { allowed, status: r.status, note: challenge ? 'gets a bot check page' : r.status >= 400 ? `gets ${r.status}` : '' };
     } catch (e: any) { bots[token] = { allowed, note: `no answer (${e.cause?.code ?? e.name})` }; }
   }
-  const site: SiteFacts = { url: base, robots, robotsFound, llms, sitemap: { pages: sm.urls.length, lastmod: sm.lastmod, files: sm.files }, bots };
+  const smPaths = sm.urls.map((u) => { try { return new URL(u).pathname || '/'; } catch { return ''; } }).filter(Boolean);
+  const site: SiteFacts = { url: base, robots, robotsFound, llms, sitemap: { pages: sm.urls.length, lastmod: sm.lastmod, files: sm.files, paths: smPaths }, bots };
 
-  // Every page, six at a time.
+  // Every page, six at a time: the listed ones and the sitemap's, then what their links lead to, round by round.
+  // Never fewer than before (every listed and sitemap page), plus up to 200 found by links.
+  const cap = o.cap ?? Math.max(CRAWL_CAP, paths.length, smPaths.length) + 200;
   const pages: PageFacts[] = [];
+  const seen = new Set<string>();
+  const todo: { path: string; by: PageFacts['foundBy'] }[] = [];
+  const want = (path: string, by: PageFacts['foundBy']) => {
+    const k = key(path);
+    if (seen.has(k) || seen.size >= cap || NOT_A_PAGE.test(k)) return;
+    seen.add(k); todo.push({ path, by });
+  };
+  for (const p of paths) want(p, 'listed');
+  for (const p of smPaths) want(p, 'sitemap');
   let i = 0, done = 0;
   const worker = async () => {
-    while (i < paths.length) {
-      const path = paths[i++];
+    while (i < todo.length) {
+      const { path, by } = todo[i++];
       const url = `${base}${path.startsWith('/') ? path : `/${path}`}`;
       try {
         const r = await fetchPage(url);
         const f = parse(r.finalUrl || url, r.html);
         if (/noindex/i.test(r.xRobots)) f.noindex = true;
-        pages.push({ url, path, status: r.status, finalUrl: r.finalUrl, ms: r.ms, bytes: r.html.length, ...f });
+        pages.push({ url, path, status: r.status, finalUrl: r.finalUrl, ms: r.ms, bytes: r.html.length, foundBy: by, ...f });
+        // A page that loads on this site leads on to the pages it links to (not one that redirected elsewhere).
+        if (o.follow !== false && r.status === 200 && sameSite(r.finalUrl || url, base)) for (const l of f.links) want(l, 'link');
       } catch (e: any) {
-        pages.push({ url, path, status: 0, finalUrl: url, ms: 0, bytes: 0, error: e.cause?.code ?? e.message, ...parse(url, '') });
+        pages.push({ url, path, status: 0, finalUrl: url, ms: 0, bytes: 0, error: e.cause?.code ?? e.message, foundBy: by, ...parse(url, '') });
       }
-      onProgress?.(++done, paths.length);
+      onProgress?.(++done, todo.length);
     }
   };
-  await Promise.all(Array.from({ length: Math.min(6, paths.length) }, worker));
+  // Workers end when the list runs dry; links found meanwhile start another round.
+  while (i < todo.length) await Promise.all(Array.from({ length: Math.min(6, todo.length - i) }, worker));
   pages.sort((a, b) => a.path.localeCompare(b.path));
   // The business's profiles (links and Organization sameAs): does each still answer? Only a 404 / 410 counts as gone,
   // since social sites often answer a logged-out reader with a login wall or a rate limit.

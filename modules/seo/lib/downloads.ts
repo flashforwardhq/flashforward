@@ -7,7 +7,20 @@ import { join, basename, extname } from 'node:path';
 import { homedir } from 'node:os';
 
 const run = promisify(execFile);
-export const downloadsDir = () => process.env.FF_DOWNLOADS || join(homedir(), 'Downloads');
+import { claudeProfiles, downloadPrefs, saveAsMessage } from '../../../src/chrome-doctor.ts';
+/** Where the owner's own Chrome saves downloads (Claude in Chrome): its own folder when the owner chose one (app
+ *  1.14.0; before, Flash only looked in ~/Downloads and never found the export), else ~/Downloads. */
+export const downloadsDir = () => process.env.FF_DOWNLOADS || claudeProfiles().map((d) => downloadPrefs(d).folder).find(Boolean) || join(homedir(), 'Downloads');
+/** Claude in Chrome's profiles that ask where to save each file (the "Save as" window), open ones first. */
+export const askingProfiles = () => claudeProfiles().filter((d) => downloadPrefs(d).ask);
+/** What to do when an export didn't arrive (1.14.0). FlashForward's own Chrome (`dir` given) saves where Flash reads;
+ *  the owner's Chrome may ask where to save ("Save as"), or save somewhere Flash can't read. */
+export function noDownloadHelp(dir?: string) {
+  if (dir) return 'Try again in FlashForward Chrome.';
+  const asking = askingProfiles();
+  if (asking.length) return saveAsMessage(asking);
+  return `Flash looks for it in ${downloadsDir().replace(homedir(), '~')}: check Chrome saves downloads there (Settings → Downloads) and that macOS lets FlashForward read that folder.`;
+}
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function downloadReadError(error: NodeJS.ErrnoException, dir: string) {

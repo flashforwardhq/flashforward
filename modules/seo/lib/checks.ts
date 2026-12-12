@@ -13,6 +13,9 @@ export const CHECKS: Record<string, Def> = {
   ai_training: { group: 'ai', label: 'AI training crawlers', about: 'Whether GPTBot, ClaudeBot and Google-Extended may use the site to train models. A choice, not an error.' },
   llms_txt: { group: 'ai', label: 'llms.txt is there', about: 'A plain-text map of the site for AI tools at /llms.txt.' },
   sitemap: { group: 'index', label: 'The sitemap lists your pages with dates', about: 'A sitemap Google can find, with a last-changed date on each page.' },
+  // 1.18.0 (owner's call 2026-12-12): the sitemap's pages are the right ones, and Google has it.
+  sitemap_pages: { group: 'index', label: 'The sitemap lists the right pages', about: 'Every page that should be found is in the sitemap, and nothing in it redirects, is missing, is marked noindex or names another page as the original.' },
+  sitemap_google: { group: 'index', label: 'Google has read your sitemap', about: 'The sitemap is submitted in Search Console (Sitemaps) and Google reads it without errors.' },
   status: { group: 'index', label: 'The page loads', about: 'The page answers 200, not an error or a redirect.' },
   noindex: { group: 'index', label: 'Google may index the page', about: 'No “noindex” tag or header keeping it out of Google.' },
   canonical: { group: 'index', label: 'The page names itself as the original', about: 'A canonical link that points to the page itself.' },
@@ -69,14 +72,23 @@ export type CheckContext = {
   byline?: '' | 'person' | 'company' | 'none';
   /** Last audit's date and text fingerprint per page, to catch a date that moved without a real change. */
   before?: Record<string, { date?: string; hash?: string }>;
+  /** What Search Console says about the site's sitemaps (1.18.0), read by the indexing check; absent when it wasn't. */
+  gscSitemaps?: GscSitemaps;
 };
+export type GscSitemaps = { at: string; list: { path: string; lastDownloaded?: string; errors?: number; warnings?: number; pending?: boolean; status?: string }[] };
+const pathKey = (p: string) => { try { p = new URL(p, 'https://x.invalid').pathname; } catch { /* a path */ } return p.replace(/\/+$/, '') || '/'; };
+const sameFile = (a: string, b: string) => { try { const x = new URL(a), y = new URL(b); return x.hostname.replace(/^www\./, '') === y.hostname.replace(/^www\./, '') && x.pathname === y.pathname; } catch { return a === b; } };
 
 export function runChecks(site: SiteFacts, pages: PageFacts[], ctx: CheckContext = {}): Result[] {
   const out: Result[] = [];
   const add = (check: string, page: string, status: Result['status'], detail: string) => out.push({ check, page, status, detail });
 
   // ---------- the whole site
-  add('robots_txt', '', site.robotsFound ? 'pass' : 'warn', site.robotsFound ? 'Found.' : 'No robots.txt. Crawlers read everything, but there’s no place to point them at the sitemap.');
+  // robots.txt is where crawlers look for the sitemap (1.18.0: it says where it is).
+  const smLine = /^\s*sitemap\s*:/im.test(site.robots);
+  const smAt = site.sitemap.files[0] ?? `${site.url}/sitemap.xml`;
+  add('robots_txt', '', site.robotsFound && smLine ? 'pass' : 'warn', !site.robotsFound ? 'No robots.txt. Crawlers read everything, but there’s no place to point them at the sitemap.'
+    : !smLine ? `robots.txt doesn’t say where the sitemap is. Add the line “Sitemap: ${smAt}”${site.sitemap.pages ? '' : ' once there is one'}.` : 'Found, and it points to the sitemap.');
   const bot = (t: string) => site.bots[t] ?? { allowed: true };
   const blockedBy = (list: string[]) => list.filter((t) => !bot(t).allowed);
   const refusedBy = (list: string[]) => list.filter((t) => bot(t).note);
@@ -95,7 +107,33 @@ export function runChecks(site: SiteFacts, pages: PageFacts[], ctx: CheckContext
   add('llms_txt', '', site.llms ? 'pass' : 'warn', site.llms ? 'Found.' : 'No /llms.txt. It’s cheap to add, and some AI tools read it to understand the site.');
   const sm = site.sitemap;
   add('sitemap', '', !sm.pages ? 'fail' : sm.lastmod < sm.pages * 0.5 ? 'warn' : 'pass',
-    !sm.pages ? 'No sitemap found in robots.txt or at /sitemap.xml.' : sm.lastmod < sm.pages * 0.5 ? `${sm.pages} pages, but ${sm.lastmod ? `only ${sm.lastmod} have` : 'none has'} a last-changed date. Dates tell Google and AI engines what’s fresh.` : `${sm.pages} pages, with dates.`);
+    !sm.pages ? `No sitemap found (robots.txt’s Sitemap line, /sitemap.xml, /sitemap-index.xml, /sitemap_index.xml). Google and AI engines then find pages only by following links: ${pages.filter((p) => p.status === 200).length} found that way here.` : sm.lastmod < sm.pages * 0.5 ? `${sm.pages} pages, but ${sm.lastmod ? `only ${sm.lastmod} have` : 'none has'} a last-changed date. Dates tell Google and AI engines what’s fresh.` : `${sm.pages} pages, with dates.`);
+
+  // The right pages in it (1.18.0): nothing that redirects, fails, is noindex or names another page as the original;
+  // every page that loads and may be indexed.
+  if (sm.pages) {
+    const listed = new Set((sm.paths ?? []).map(pathKey));
+    const why = (p: PageFacts) => p.status === 0 || p.status >= 400 ? `doesn’t load (${p.status || p.error || 'no answer'})`
+      : p.finalUrl && pathKey(p.finalUrl) !== pathKey(p.url) ? `redirects to ${pathKey(p.finalUrl)}`
+      : p.noindex ? 'is marked noindex' : p.canonical && pathKey(p.canonical) !== pathKey(p.path) ? `names ${pathKey(p.canonical)} as the original` : '';
+    const bad = pages.filter((p) => listed.has(pathKey(p.path)) && why(p)).map((p) => `${pathKey(p.path)} ${why(p)}`);
+    const missing = pages.filter((p) => !listed.has(pathKey(p.path)) && !why(p) && p.status === 200).map((p) => pathKey(p.path));
+    add('sitemap_pages', '', bad.length ? 'fail' : missing.length ? 'warn' : 'pass', [
+      bad.length && `The sitemap lists ${bad.length} page${bad.length > 1 ? 's' : ''} it shouldn’t: ${short(bad)}.`,
+      missing.length && `${missing.length} page${missing.length > 1 ? 's' : ''} that load${missing.length > 1 ? '' : 's'} and may be indexed ${missing.length > 1 ? 'aren’t' : 'isn’t'} in it: ${short(missing)}.`,
+    ].filter(Boolean).join(' ') || `All ${sm.pages} pages in it load and may be indexed, and every page found is in it.`);
+  }
+  // Google has it (1.18.0): from Search Console's Sitemaps report, when the indexing check read it.
+  const g = ctx.gscSitemaps;
+  if (g && sm.pages) {
+    const mine = g.list.filter((x) => sm.files.some((f) => sameFile(f, x.path)) || sm.files.length === 0);
+    const errs = mine.filter((x) => (x.errors ?? 0) > 0 || /error|couldn.t|could not/i.test(x.status ?? ''));
+    const day = (d?: string) => (d ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '');
+    add('sitemap_google', '', !mine.length ? 'warn' : errs.length ? 'warn' : 'pass',
+      !mine.length ? `Search Console has no sitemap for this site${g.list.length ? ` (it has ${short(g.list.map((x) => x.path), 2)})` : ''}. In Search Console → Sitemaps, submit ${smAt}.`
+        : errs.length ? `Google found problems in ${short(errs.map((x) => `${x.path}${x.errors ? ` (${x.errors} error${x.errors > 1 ? 's' : ''})` : x.status ? ` (${x.status})` : ''}`), 2)}. Open it in Search Console → Sitemaps to see them.`
+          : `Google has it${mine.some((x) => x.lastDownloaded) ? `, last read ${day(mine.map((x) => x.lastDownloaded).filter(Boolean).sort().at(-1))}` : ''}${mine.some((x) => x.pending) ? ' (still waiting to be read)' : ''}.`);
+  }
 
   // ---------- every page
   const ok = pages.filter((p) => p.status === 200 && p.finalUrl.replace(/\/$/, '') === p.url.replace(/\/$/, ''));

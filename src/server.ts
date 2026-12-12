@@ -9,7 +9,7 @@ import { connect, close } from './db.ts';
 import * as store from './store.ts';
 import * as heartbeat from './heartbeat.ts';
 import { defaultAgent, resolvedModel, savedAgent, versionOf } from './agents.ts';
-import { agentSetupState, browserChallenge, configureBrowser, connectAgent, isDownloadChallenge, setAgentModel } from './agent-setup.ts';
+import { agentSetupState, browserChallenge, chromeAction, configureBrowser, connectAgent, isDownloadChallenge, setAgentModel } from './agent-setup.ts';
 import { agentChrome } from './chrome.ts';
 import { profileTurn } from './profile.ts';
 import { APP_VERSION, MODULES } from './version.ts';
@@ -22,7 +22,11 @@ import { pathIn, getDoc } from './files.ts';
 import { TOOLS, toolById } from './tools/index.ts';
 import { startNow } from './heartbeat.ts';
 import { checkBusinessPatch, checkEnginePatch, engineOf, SETTINGS } from './loop-settings.ts';
-import { startFollowUp, continueFollowUp, undoFollowUp } from './followup.ts';
+import { applyOffer, continueFollowUp, declineOffer, undoFollowUp } from './followup.ts';
+import * as ready from './ready.ts';
+import { captureLog, getProblem, noteProblem, runDoctor, supportReport } from './doctor.ts';
+import { portMessage, portProblem, flashforwardAt, whoListens } from './startup.ts';
+import { askOf, cleanStep, discardable, takeProposal } from '../frontend/lib/ready-kinds.ts';
 import { PERMIT_TOKEN, askPermit, answerPermit, watchPermits, closeScope } from './permits.ts';
 
 const WEB = join(ROOT, 'frontend', 'out'); // the dashboard, built by `npm run build` (Next.js static export)
@@ -77,7 +81,7 @@ async function chatContext(bid: number, page: string) {
   const activeReady = ready.filter((i) => !away(i) && store.toolOn(b, i.tool));
   const open = tasks.filter((t) => t.status !== 'done' && !away(t) && store.toolOn(b, store.taskTool(t)));
   const waiting = [...activeReady.map((i) => `${String(i.label ?? i.kind)}: "${i.title}"`), ...open.map((t) => `Flash task: "${t.title}"`)].join('; ');
-  return { name: b?.name ?? '', site: b?.site ?? '', facts, waiting, page, ready: null as import('./flash.ts').ReadySubject | null };
+  return { name: b?.name ?? '', site: b?.site ?? '', facts, waiting, page, ready: null as import('./flash.ts').ReadySubject | null, problem: null as import('./flash.ts').ProblemContext | null };
 }
 
 async function api(req: IncomingMessage, res: ServerResponse, path: string) {
@@ -121,12 +125,26 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
       const ctl = new AbortController();
       res.once('close', () => ctl.abort());
       try {
+        if (['open_chrome', 'open_extension', 'open_in_chrome'].includes(String(b.action))) { await chromeAction(String(b.action)); return json(res, 200, await agentSetupState()); }
         if (b.action === 'connect') await connectAgent(b.id, ctl.signal, b.model);
         else if (b.action === 'model') await setAgentModel(b.model, b.revision);
         else await configureBrowser(String(b.action ?? ''), b.revision, ctl.signal);
         return json(res, 200, await agentSetupState());
       } catch (e: any) { return json(res, 400, { error: e.message }); }
     }
+  }
+
+  // ---- the safety net (app 1.9.0, src/doctor.ts): every check at once, the support report, an error the owner met
+  if (path === '/api/doctor' || path === '/api/doctor/report') {
+    const url = new URL(req.url ?? '/', 'http://x');
+    const bid = Number(url.searchParams.get('business')) || null;
+    if (path === '/api/doctor') return json(res, 200, { checks: await runDoctor(bid) });
+    return json(res, 200, { text: await supportReport(bid) });
+  }
+  if (m === 'POST' && path === '/api/problems') {
+    const b = await body(req);
+    const id = await noteProblem({ bid: Number(b.business) || null, place: String(b.place ?? '').slice(0, 120), message: String(b.message ?? ''), code: String(b.code ?? '').slice(0, 40), asked: !!b.asked });
+    return json(res, 200, { id });
   }
 
   // ---- businesses (shared)
@@ -156,6 +174,8 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
     await conn.ensureSetup(bid);
     const mods: Record<string, unknown> = {};
     for (const t of TOOLS) if (t.state) { try { mods[t.id] = await t.state(bid); } catch (e: any) { console.error(`[state] ${t.id}: ${e.message}`); } }
+    // A task's check that was a job and has ended: its result goes on the task and in its chat (app 1.6.0).
+    await ready.settleChecks(bid).catch((e: any) => console.error(`[state] checks: ${e.message}`));
     return json(res, 200, { ...(await store.state(bid)), connDefs: conn.publicDefs(), mods, version: APP_VERSION, modules: MODULES });
   }
   // Settings → Loop: this business's loop settings, what's running and why each job waits.
@@ -199,32 +219,10 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
   // Ask for edits / discard with a reason: the item leaves Ready for you with what the owner said, and its tool
   // decides what's next (redo it with the owner's words, drop that work, or try again later).
   if (what === 'items' && id && action === 'feedback') {
-    const kind = b.kind === 'edit' ? 'edit' : 'discard';
-    const next = kind === 'edit' ? 'redo' : (['redo', 'skip', 'later'].includes(b.next) ? b.next : 'skip');
-    const text = String(b.text ?? '').trim().slice(0, 4000); // a chat sent as edits can be long
-    if (kind === 'edit' && !text) return json(res, 400, { error: 'Say what Flash should change.' });
-    const item = await store.getItem(bid, id);
-    if (!item) return json(res, 404, { error: `No item ${id}.` });
-    const tool = toolById(item.tool);
-    // A task's pages go together (`also`: the other pages of the same task, with the same words).
-    const ids = [id, ...(Array.isArray(b.also) ? b.also.map(String).filter((x: string) => x && x !== id) : [])].slice(0, 40);
-    const fb = { kind, text, next, at: new Date().toISOString() } as const;
-    const moved: any[] = [];
-    for (const x of ids) {
-      const r = await store.moveItem(bid, x, 'discard');
-      if (r.error) { if (x === id) return json(res, 409, r); continue; }
-      await store.patchItem(bid, x, { feedback: fb });
-      await decided(bid, { ...r.item!, title: `${r.item!.title}${text ? ` (why: ${text})` : ''}` }, kind === 'edit' ? 'edit' : 'discard');
-      moved.push({ ...r.item!, feedback: fb });
-    }
-    // With words (and not a page left out by "Approve 4 pages"): Flash works the comment as a task and reports back.
-    if (text && !b.auto) {
-      await startFollowUp(bid, { tool: item.tool, source: kind, comment: text, items: moved });
-      return json(res, 200, { item: await store.getItem(bid, id), message: kind === 'edit' ? 'Got it. Flash is working on what you said and will update you.' : 'Discarded. Flash is looking into what you said and will update you.' });
-    }
-    let message = kind === 'edit' ? 'Flash will redo it.' : 'Discarded.';
-    for (const m of moved) try { if (tool?.feedback) message = await tool.feedback(bid, m, fb); } catch (e: any) { message = `Discarded, but Flash couldn’t plan what’s next: ${e.message}`; }
-    return json(res, 200, { item: await store.getItem(bid, id), message });
+    try {
+      const r = await ready.feedbackItems(bid, id, { kind: b.kind === 'edit' ? 'edit' : 'discard', text: b.text, next: b.next, also: b.also, auto: !!b.auto });
+      return json(res, 200, { item: r.item, message: r.message });
+    } catch (e: any) { return json(res, e.code ?? 400, { error: e.message }); }
   }
   // Updates from Flash: reply to one, answer its question, undo what Flash did by itself, or mark it read.
   if (what === 'followups' && /^\d+$/.test(id ?? '')) {
@@ -233,6 +231,8 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
       if (action === 'reply' || action === 'answer') return json(res, 200, { id: await continueFollowUp(bid, fid, String(b.text ?? '').slice(0, 1500), action) });
       if (action === 'undo') { await undoFollowUp(bid, fid); return json(res, 200, { ok: true }); }
       if (action === 'seen') { await store.patchFollowUp(bid, fid, { seen: true }); return json(res, 200, { ok: true }); }
+      // What Flash would also do after it (app 1.7.0): yes runs it once; no leaves everything as it is.
+      if (action === 'offer') { if (b.yes === true) return json(res, 200, await applyOffer(bid, fid)); await declineOffer(bid, fid); return json(res, 200, { ok: true }); }
     } catch (e: any) { return json(res, 400, { error: e.message }); }
   }
   // Ready for you, from any chat (app 1.2.0): "Later" (back by itself on that day; null: back now), discard a task, and
@@ -249,7 +249,17 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
     const ok = what === 'items' ? await store.setItemLater(bid, id, until) : await store.setTaskLater(bid, id, until);
     return json(res, ok ? 200 : 404, ok ? { ok: true } : { error: 'It isn’t waiting in Ready for you any more.' });
   }
+  // A task's own button ("Try again now", "I've signed in"): its check, at once. Pressing it is the owner's yes (app 1.6.0).
+  if (what === 'tasks' && id && action === 'check') {
+    const t: any = (await store.listTasks(bid)).find((x: any) => x.id === id);
+    if (!t || t.status === 'done') return json(res, 409, { error: 'It isn’t waiting in Ready for you any more.' });
+    try { return json(res, 200, await ready.checkTask(bid, t, String(b.chat ?? ''))); }
+    catch (e: any) { return json(res, 400, { error: e.message }); }
+  }
   if (what === 'tasks' && id && action === 'discard') {
+    const t: any = (await store.listTasks(bid)).find((x: any) => x.id === id);
+    if (t && !discardable({ kind: 'task', task: t })) return json(res, 409, { error: 'This one is needed for FlashForward to work, so it can’t be discarded. You can move it to another day.' });
+    if (t) { try { await ready.hooksOf(t)?.discard?.(bid, t, String(b.why ?? '').trim()); } catch (e: any) { return json(res, 400, { error: e.message }); } }
     const ok = await store.discardTask(bid, id, String(b.why ?? '').trim());
     return json(res, ok ? 200 : 404, ok ? { ok: true } : { error: `No task ${id}.` });
   }
@@ -257,22 +267,33 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
     const source = b.source === 'research' ? 'research' : b.source === 'change' ? 'change' : '';
     const text = String(b.text ?? '').trim().slice(0, 4000);
     if (!source || !text) return json(res, 400, { error: source ? 'Say what Flash should do.' : 'source must be research or change' });
-    let tool = 'core', items: any[] = [], heading = '', ref: unknown;
-    if (b.item) {
-      const it = await store.getItem(bid, String(b.item));
-      if (!it) return json(res, 404, { error: 'That approval is gone.' });
-      tool = it.tool; items = [it];
-    } else if (b.task) {
+    try {
+      if (b.item) {
+        const it = await store.getItem(bid, String(b.item));
+        if (!it) return json(res, 404, { error: 'That approval is gone.' });
+        if (source === 'change') { const r = await ready.feedbackItems(bid, it.id, { kind: 'edit', text }); return json(res, 200, r.followups[0] ?? { id: 0, run: null }); }
+        return json(res, 200, await ready.itemFollowUp(bid, it, 'research', text));
+      }
+      if (!b.task) return json(res, 400, { error: 'Say which task or approval it is about.' });
       const t: any = (await store.listTasks(bid)).find((x: any) => x.id === String(b.task));
       if (!t) return json(res, 404, { error: 'That task is gone.' });
-      tool = store.taskTool(t);
-      if (!toolById(tool)) tool = 'core';
-      heading = String(t.title ?? '');
-      if (t.seoTask) ref = { seoTask: Number(t.seoTask) };
-      if (t.item) { const it = await store.getItem(bid, String(t.item)); if (it) items = [it]; }
-    } else return json(res, 400, { error: 'Say which task or approval it is about.' });
-    const fid = await startFollowUp(bid, { tool, source, comment: text, items, heading, ref });
-    return json(res, 200, { id: fid, run: (await store.getFollowUp(bid, fid))?.run_id ?? null });
+      return json(res, 200, await ready.taskFollowUp(bid, t, source, text));
+    } catch (e: any) { return json(res, e.code ?? 400, { error: e.message }); }
+  }
+  // Ready for you, from a chat (app 1.4.0): a shortcut the owner pressed ("Use your suggestion", a choice, "It's done")
+  // becomes a proposal like Flash's own; yes runs it, no drops it (src/ready.ts).
+  if (what === 'proposals' && id === 'new') {
+    const subject = await ready.loadSubject(bid, { task: b.task, item: b.item, items: b.items });
+    if (!subject) return json(res, 409, { error: 'That isn’t waiting in Ready for you any more.' });
+    const steps = (Array.isArray(b.steps) ? b.steps : []).map((x: any) => cleanStep(x)).filter(Boolean);
+    const r = await ready.propose(bid, String(b.chat ?? ''), subject, { say: String(b.say ?? ''), steps });
+    return r.proposal ? json(res, 200, r) : json(res, 400, { error: r.note || 'Nothing to propose.' });
+  }
+  if (what === 'proposals' && /^\d+$/.test(id ?? '') && (action === 'confirm' || action === 'decline')) {
+    try {
+      if (action === 'decline') return json(res, 200, { proposal: await ready.decline(bid, Number(id)) });
+      return json(res, 200, await ready.confirm(bid, Number(id)));
+    } catch (e: any) { return json(res, 409, { error: e.message }); }
   }
   if (what === 'details') { await store.updateBusiness(bid, { name: b.name, site: b.site, line: b.line }); return json(res, 200, { business: await store.getBusinessRow(bid) }); }
   if (what === 'remove') { await store.removeBusiness(bid); return json(res, 200, { current: await store.current() }); }
@@ -290,7 +311,7 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
   }
   if (what === 'tasks' && id) {
     if (!['open', 'doing', 'done'].includes(b.status)) return json(res, 400, { error: 'status must be open, doing or done' });
-    return json(res, (await store.setTask(bid, id, b.status, b.note ?? '')) ? 200 : 404, { ok: true });
+    return json(res, (await store.setTask(bid, id, b.status, b.note ?? '', { again: false })) ? 200 : 404, { ok: true }); // the owner's own: same chat
   }
   // Flash reads the website (task "Create your business profile"). The dashboard watches /runs/<id>.
   if (what === 'read') {
@@ -407,19 +428,49 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
     // Done tasks too: after it's sorted, the owner can still ask the same chat how it went.
     const task = b.task ? (await store.listTasks(bid)).find((t: any) => t.id === String(b.task)) : null;
     const make = task ? toolById(String(task.tool ?? ''))?.workChats?.[String(task.flow ?? '')] : undefined;
-    // Opened from Ready for you (an open task, or an approval still waiting): the owner can move it later, discard it,
-    // ask for changes or research from the chat (src/flash.ts readyLines).
-    const item = !task && b.item ? await store.getItem(bid, String(b.item)) : null;
-    ctx.ready = task && task.status !== 'done' ? { kind: 'task', title: String(task.title) }
-      : item && item.status === 'ready' ? { kind: 'approval', title: String(item.title).slice(0, 160),
-        dated: item.tool === 'social' && item.kind === 'post' && item.slot ? String(item.when ?? 'a calendar day') : item.kind === 'backlink_batch' ? 'a day’s directory batch' : undefined }
-      : null;
+    // Opened from Ready for you (an open task, or an approval still waiting): whatever the owner types, Flash can propose
+    // what to do about it (save their answer, mark it done, approve, change, research, later, discard); they say yes
+    // before anything runs (src/ready.ts, src/flash.ts proposeLines).
+    const chatId = String(b.chat ?? '').slice(0, 80);
+    const subject = await ready.loadSubject(bid, task ? { task: task.id } : { item: b.item, items: b.items });
+    if (subject) {
+      const open = chatId ? await ready.openProposal(bid, chatId) : null;
+      const it = subject.kind === 'item' ? subject.item : null;
+      ctx.ready = {
+        kind: subject.kind === 'task' ? 'task' : 'approval', ask: askOf(subject),
+        title: String(subject.kind === 'task' ? subject.task.title : it.title).slice(0, 160),
+        dated: it?.tool === 'social' && it.kind === 'post' && it.slot ? String(it.when ?? 'a calendar day') : it?.kind === 'backlink_batch' ? 'a day’s directory batch' : undefined,
+        allowed: ready.allowedFor(subject), discardable: discardable(subject),
+        recommend: subject.kind === 'task' && subject.task.recommend ? String(subject.task.recommend).slice(0, 400) : undefined,
+        pending: subject.kind === 'task' && subject.task.pending ? String(subject.task.pending).slice(0, 1500) : undefined,
+        open: open ? { say: open.say, steps: open.steps } : null,
+        means: subject.kind === 'task' ? ready.hooksOf(subject.task)?.hint?.(subject.task) : undefined,
+      };
+    }
+    // "Ask Flash about this" on an error (app 1.9.0): Flash gets the error and a fresh look at this Mac (every check,
+    // recent failures), so it can say what's wrong and what to do. Plain code: nothing it reads costs an agent run.
+    const problem = Number(b.problem) ? await getProblem(Number(b.problem)) : null;
+    if (problem) ctx.problem = { place: problem.place, message: problem.message, checks: await runDoctor(bid) };
+    // Flash's reply: its PROPOSE line becomes a proposal the owner confirms (never shown as text).
+    const proposing = (send: (o: any) => void) => async (e: any) => {
+      if (e?.t !== 'reply') return send(e);
+      const got = takeProposal(String(e.text ?? ''));
+      let text = got.text;
+      if (subject && got.proposal) {
+        const r = await ready.propose(bid, chatId, subject, got.proposal);
+        if (r.note) text = `${text}\n\n${r.note}`.trim();
+        if (r.proposal) send({ t: 'proposal', proposal: r.proposal });
+      }
+      send({ ...e, text });
+    };
     if (task && make && b.chat) {
       const scope = `chat:${String(b.chat).slice(0, 40)}`;
       const work = await make(bid, task);
-      return await stream(req, res, async (send, sig) => {
-        const stop = watchPermits(bid, scope, (p) => send({ t: 'permit', permit: p }));
-        try { await withLabel({ business: bid, module: String(task.tool), step: 'chat', run: null }, () => workChat({ ctx, task, turns: b.turns, work, bid, scope, mode: (['ask', 'auto', 'all'] as const).find((x) => x === b.mode) ?? 'auto' }, send, sig)); }
+      return await stream(req, res, async (raw, sig) => {
+        const send = proposing(raw);
+        let last: Promise<void> = Promise.resolve();
+        const stop = watchPermits(bid, scope, (p) => raw({ t: 'permit', permit: p }));
+        try { await withLabel({ business: bid, module: String(task.tool), step: 'chat', run: null }, () => workChat({ ctx, task, turns: b.turns, work, bid, scope, mode: (['ask', 'auto', 'all'] as const).find((x) => x === b.mode) ?? 'auto' }, (o) => { last = last.then(() => send(o)); }, sig)); await last; }
         finally { stop(); await closeScope(bid, scope); }
       });
     }
@@ -430,7 +481,13 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
         ? 'For Search Console or Keyword Planner, use the Chrome profile with Claude in Chrome installed. Open the site links on the setup card from that profile.'
         : `For Search Console or Keyword Planner, use the dedicated Chrome profile named ${JSON.stringify(agentChrome.profileLabel().name)}. The setup card has Open Search Console to sign in and Open Keyword Planner to sign in buttons that open the sites in this same profile.`}
       If asked "which profile?" or "where do I sign in?", start with that specific Chrome window or profile and then explain which Google account to choose. Search Console needs an account with access to the property shown on the card; Keyword Planner needs access to the business’s Google Ads account. You do not know the email unless the owner gave it. The separate logged-out Debug Chrome is for AI-answer checks. A successful browser check only verifies basic Chrome access. Prefer the card's buttons or links to writing Markdown links in the chat.`;
-    return await stream(req, res, (send, sig) => withLabel({ business: bid, module: 'flash', step: 'chat', run: null }, () => chat({ ctx: { ...ctx, taskHelp }, turns: b.turns }, send, sig)));
+    return await stream(req, res, async (raw, sig) => {
+      const send = proposing(raw);
+      // The reply is sent once, at the end: wait for its proposal to be kept before the stream closes.
+      let last: Promise<void> = Promise.resolve();
+      await withLabel({ business: bid, module: 'flash', step: 'chat', run: null }, () => chat({ ctx: { ...ctx, taskHelp }, turns: b.turns }, (o) => { last = last.then(() => send(o)); }, sig));
+      await last;
+    });
   }
   return json(res, 404, { error: 'Not found' });
 }
@@ -512,11 +569,33 @@ const server = createServer(async (req, res) => {
   }
 });
 
-await connect();
-heartbeat.start();
-server.listen(config.port, '127.0.0.1', () => {
-  console.log(`[flashforward] ${APP_VERSION}  ·  open http://localhost:${config.port}  ·  database: ${config.databaseUrl ? 'DATABASE_URL' : 'data/postgres'}  ·  Ctrl+C to stop`);
-});
+captureLog(); // the server's last warnings, for "Copy a report for support" (src/doctor.ts)
+// Start-up problems (app 1.13.0, src/startup.ts). The port first: taken, FlashForward used to go on with no dashboard
+// and a second heartbeat (the listen error fell to the last-resort handler below). Then the database, which says why
+// it didn't start. The heartbeat starts only once the dashboard listens.
+// Stopping on a problem lets the process end by itself (a forced exit makes a library print a scary notice), with a
+// backstop in case something still holds it open.
+const stopWith = (message: string) => {
+  console.error(`\n[flashforward] ${message}\n`);
+  process.exitCode = 1;
+  setTimeout(() => process.exit(1), 5000).unref();
+};
+const problem = (await portProblem(config.port)) ??
+  (await connect().then(() => null, (e: any) => e?.message || 'FlashForward’s database didn’t start. Run npm run ff -- doctor to see why.'));
+if (problem) stopWith(problem);
+else {
+  server.once('error', async (e: any) => {
+    const why = e?.code === 'EADDRINUSE'
+      ? portMessage(config.port, { flashforward: await flashforwardAt(config.port), app: whoListens(config.port) })
+      : `The dashboard couldn’t start on port ${config.port}: ${e?.message ?? e}.`;
+    await close(); // only this process's connections: the database may be another FlashForward's
+    stopWith(why);
+  });
+  server.listen(config.port, '127.0.0.1', () => {
+    heartbeat.start();
+    console.log(`[flashforward] ${APP_VERSION}  ·  open http://localhost:${config.port}  ·  database: ${config.databaseUrl ? 'DATABASE_URL' : 'data/postgres'}  ·  Ctrl+C to stop`);
+  });
+}
 
 let closing = false;
 async function shutdown(sig: string) {

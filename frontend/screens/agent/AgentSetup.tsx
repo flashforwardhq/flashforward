@@ -8,6 +8,8 @@ import { useCallback, useEffect, useState } from 'react';
 import * as api from '../../lib/api.ts';
 import { Icon } from '../../components/icons.tsx';
 import type { Shell } from '../../lib/use-shell.ts';
+import { ProblemHelp } from '../../components/ProblemHelp.tsx';
+import { ChromeChain } from '../../components/ChromeChain.tsx';
 
 type Busy = '' | 'connect' | 'check' | 'skip' | 'open' | 'model';
 const CUSTOM = '__custom__';
@@ -119,7 +121,7 @@ function ModelField({ choice, value, disabled, onPick, onSave, busy }: {
 }
 
 /** Choose and connect the agent, then Chrome. `onDone` after Chrome is checked or put off. */
-export function AgentSetup({ agent, onDone, editing: startEditing = false }: { agent: Agent; onDone?: () => void; editing?: boolean }) {
+export function AgentSetup({ agent, onDone, editing: startEditing = false, shell }: { agent: Agent; onDone?: () => void; editing?: boolean; shell?: Shell }) {
   const s = agent.state;
   const [editing, setEditing] = useState(startEditing);
   const [choice, setChoice] = useState<string>('');
@@ -165,7 +167,7 @@ export function AgentSetup({ agent, onDone, editing: startEditing = false }: { a
       await agent.load();
     } finally { setBusy(''); }
   };
-  const err = error ? <p className="add-err" role="alert">{error}</p> : null;
+  const err = error ? <><p className="add-err" role="alert">{error}</p><ProblemHelp message={error} place={choosing ? 'Connect your agent CLI' : 'Chrome check'} shell={shell} /></> : null;
 
   const chooser = (
     <>
@@ -204,10 +206,8 @@ export function AgentSetup({ agent, onDone, editing: startEditing = false }: { a
           />
         </div>
       ) : null}
-      {saved?.id === 'claude' ? <>
-        <p className="sm-t">Install Claude in Chrome and sign in with the same account you use in Claude Code. Run <code>claude --chrome</code> in your terminal once and follow the connection prompts.</p>
-        <p className="sm-t"><a href="https://claude.com/chrome" target="_blank" rel="noopener noreferrer">Get Claude in Chrome</a></p>
-      </> : <>
+      {s.chain?.length ? <ChromeChain chain={s.chain} busy={busy === 'check'} onCheck={() => void act('check')} onReload={agent.load} /> : null}
+      {saved?.id === 'claude' ? null : <>
         <p className="sm-t">Chrome profile <b>{chromeName}</b></p>
         <p className="sm-t">Sign in to the sites you want Flash to use in this window. Flash reopens the same profile each time.</p>
         <p className="sm-t"><button className="btn sm" type="button" disabled={!!busy} onClick={() => void act('open')}>{busy === 'open' ? 'Opening Chrome…' : `Open ${chromeName} in Chrome`}</button>{' '}
@@ -217,9 +217,10 @@ export function AgentSetup({ agent, onDone, editing: startEditing = false }: { a
       {err}
       <div className="row agent-actions">
         {saved?.browser !== 'connected' ? <button className="btn ghost" type="button" disabled={!!busy} onClick={() => void act('skip')}>{busy === 'skip' ? 'Saving…' : 'Set up later'}</button> : null}
-        <button className="btn primary" type="button" disabled={!!busy} onClick={() => void act('check')}>
+        {/* With the chain, its own link holds Check Chrome until it passes (app 1.10.0). */}
+        {!s.chain?.length || saved?.browser === 'connected' ? <button className="btn primary" type="button" disabled={!!busy} onClick={() => void act('check')}>
           {busy === 'check' ? 'Checking Chrome…' : saved?.browser === 'connected' ? 'Check again' : 'Check Chrome'}
-        </button>
+        </button> : null}
       </div>
       <button className="btn sm ghost" type="button" disabled={!!busy} onClick={() => { setEditing(true); if (selected) pickAgent(selected); }}>Change or reconnect agent</button>
     </div>
@@ -237,9 +238,9 @@ export function AgentSetup({ agent, onDone, editing: startEditing = false }: { a
 }
 
 /** #/agent: the same, for an open business; back to Settings when Chrome is done. */
-export function AgentPage(_: { shell: Shell }) {
+export function AgentPage({ shell }: { shell: Shell }) {
   const agent = useAgent();
-  return <AgentSetup agent={agent} onDone={() => { location.hash = '#/settings'; }} />;
+  return <AgentSetup agent={agent} shell={shell} onDone={() => { location.hash = '#/settings'; }} />;
 }
 
 /** Settings → Agent and Chrome: which agent, its model selector, whether Chrome is connected, and a link to change it. */

@@ -9,9 +9,10 @@ import { pageKey, pageName } from './routing.ts';
 import { fileCard, pqCard, profSumCard } from './runs.ts';
 import { S, chat, openTasks, render, toast } from './store.ts';
 import type { Msg } from './store.ts';
-import { flowOf, helpers, refresh, startTask, taskStep, watchRun } from './tasks.ts';
+import { helpers, refresh, startTask, taskStep, watchRun } from './tasks.ts';
 import { clock, esc } from './util.ts';
-import { doCard, readyDo, subjectOf, takeDo } from './ready-chat.ts';
+import { confirmProposal, declineProposal, doCard, proposalCard, subjectOf, subjectRef } from './ready-chat.ts';
+import { openProposalOf, takeProposal, yesNo } from '../ready-kinds.ts';
 // ---------------------------------------------------------------- flash: messages and cards
 /** Claude Code asked to run something (a Flash task's working chat): the exact command, and Allow / Deny. */
 export function permitHTML(p: any): string {
@@ -38,10 +39,13 @@ export function cardHTML(c: any): string {
 }
 
 export function suggestions(): string[] {
+  // A proposal waiting for the owner's yes: its own Yes / No, nothing else.
+  if (openProposalOf(S.fl.msgs)) return [];
   const last = [...S.fl.msgs].reverse().find((m: Msg) => m.from !== 'did');
   if (last?.from === 'flash' && last.chips) return last.chips;
   if (profChat()) return [];
-  if (S.tasks.some((x: any) => x.chat === S.chatId && WORK_FLOWS.has(x.flow))) return []; // a working chat: no general suggestions
+  // A task's chat, or a chat about an approval: about that, so no general page suggestions.
+  if (S.tasks.some((x: any) => x.chat === S.chatId) || subjectOf(chat())) return [];
   return D.SUGGEST[pageKey()] ?? D.SUGGEST.home;
 }
 
@@ -61,6 +65,11 @@ export function say(text: string) {
     const yes = /^(yes|yep|yeah|y|ok|okay|sure|allow|go ahead|do it|run it|haan|ha)\b/i.test(t), no = /^(no|nope|n|deny|don'?t|stop|cancel|nahi|mat)\b/i.test(t);
     if (yes || no) { S.fl.draft = ''; push({ from: 'you', text: t }); void answerPermit(wait.card.permit.id, yes, no ? t : ''); return; }
   }
+  // A proposal waiting for the owner's yes (Flash's latest message): a plain yes or no answers it at once. Anything
+  // longer ("yes, but…") goes to Flash, which proposes again.
+  const open = t ? openProposalOf(S.fl.msgs) : null;
+  const yn = open ? yesNo(t) : null;
+  if (open && yn) { S.fl.draft = ''; push({ from: 'you', text: t }); render(); void (yn === 'yes' ? confirmProposal(open.id) : declineProposal(open.id)); return; }
   if (!t || S.fl.typing) return;
   S.fl.draft = '';
   const c = chat();
@@ -80,8 +89,6 @@ export function say(text: string) {
     return;
   }
   push({ from: 'you', text: t });
-  // Research / Ask for changes was pressed above the message box: this message is what to look into or change.
-  if (S.fl.arm) { const kind = S.fl.arm; S.fl.arm = ''; render(); void readyDo(c, kind, t); return; }
   // The chips Flash offers after finishing a task work in any chat.
   if (/^next task$/i.test(t)) { const n = openTasks()[0]; if (n) startTask(n.id); else push({ from: 'flash', time: clock(), text: 'Nothing else is waiting.' }); render(); return; }
   if (/^back to ready for you$/i.test(t)) { location.hash = '#/ready'; return; }
@@ -105,9 +112,10 @@ export async function ask(c: any) {
   let text = '';
   let err = '';
   let ran: string[] = [];
+  let proposal: any = null;
   askCtl = new AbortController();
   try {
-    const res = await fetch(api.chatPath(), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ turns, page: pageName(), task: task?.id, item: c.msgs[0]?.item, chat: c.id, mode: c.msgs[0]?.mode ?? 'auto' }), signal: askCtl.signal });
+    const res = await fetch(api.chatPath(), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ turns, page: pageName(), task: task?.id, ...(task ? {} : subjectRef(c)), chat: c.id, mode: c.msgs[0]?.mode ?? 'auto', problem: c.msgs[0]?.problem || undefined }), signal: askCtl.signal });
     if (!res.ok || !res.body) throw new Error(`The server answered ${res.status}.`);
     // Read as it comes: a working chat can stop to ask the owner (an Allow / Deny card) before the reply is done.
     const rd = res.body.getReader(), dec = new TextDecoder();
@@ -118,6 +126,7 @@ export async function ask(c: any) {
         const e = JSON.parse(line);
         if (e.t === 'reply') { text = e.text; ran = e.ran ?? []; runs = e.runs ?? []; }
         if (e.t === 'error') err = e.msg;
+        if (e.t === 'proposal') proposal = e.proposal; // what Flash will do once the owner says yes (src/ready.ts)
         if (e.t === 'row' && e.label) { S.fl.doing = e.label; render(); }
         if (e.t === 'permit') {
           const have = msgs.find((m: Msg) => m.card?.type === 'permit' && m.card.permit.id === e.permit.id);
@@ -140,16 +149,10 @@ export async function ask(c: any) {
     err = e instanceof TypeError ? 'I can’t reach FlashForward. Is `npm start` still running?' : String(e?.message ?? e);
   } finally { askCtl = null; }
   S.fl.typing = false; S.fl.doing = '';
-  // In a Flash task that asked the owner something, Flash ends its reply with "ANSWER: …" when it reads the owner's
-  // messages as an answer. That line isn't shown; the task's flow asks the owner to confirm it (see Flow.heard).
-  const heard = text.match(/^\s*ANSWER:\s*(.+)\s*$/m)?.[1]?.trim() ?? '';
-  if (heard) text = text.replace(/^\s*ANSWER:.*$/m, '').trim();
-  // Ready for you, from any chat: "DO: …" is what Flash understood (later, discard, change, research). Not shown as
-  // text: a card asks the owner to confirm it, and nothing happens before that (src/flash.ts readyLines).
-  const did = takeDo(text);
-  const doCardNow = did.card && subjectOf(c) ? did.card : null;
-  text = did.text;
-  msgs.push({ from: 'flash', time: clock(), text: text || (heard || doCardNow ? 'Got it.' : `I couldn’t answer: ${err || 'no reply from Claude.'}`), ...(ran.length ? { ran } : {}), ...(doCardNow ? { card: doCardNow } : {}) });
+  // The server took Flash's PROPOSE line out and sent the proposal: a card in this message, for the owner's yes.
+  text = takeProposal(text).text;
+  const card = proposal && subjectOf(c) ? proposalCard(c, proposal) : null;
+  msgs.push({ from: 'flash', time: clock(), text: text || (card ? 'Here’s what I’ll do. OK?' : `I couldn’t answer: ${err || 'no reply from Claude.'}`), ...(ran.length ? { ran } : {}), ...(card ? { card } : {}) });
   // A run Flash started from the chat (TRY_PUBLISH): Flash reports back in the same chat when it ends.
   for (const id of runs) watchRun(id, async (r: any) => {
     await refresh();
@@ -164,8 +167,6 @@ export async function ask(c: any) {
     render();
   });
   if (task?.flow === 'seo_unblock') void refresh().then(render);
-  const f = heard && task ? flowOf(task) : null;
-  if (f?.flow.heard) f.flow.heard(task, heard, f.ctx);
   if (msgs === S.fl.msgs) S.fl.stick = true;
   render();
 }

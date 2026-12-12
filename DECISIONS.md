@@ -1,0 +1,176 @@
+# Decisions
+
+Every decision the owner made, newest first: what was decided, and why. One short entry each. When a decision
+changes, add the new one on top and strike the old one (~~like this~~) with a pointer to the new date; never delete.
+Older decisions (before 2026-12-09) are in `GAMEPLAN.md`, `PLAN.md` and `modules/seo/PLAN.md` → Decided.
+
+How to add one: date, the decision in plain words, **Why**, and where it's built (version) if it is.
+
+## 2026-12-12
+
+- **The sitemap is checked and fixed end to end, and a site without one gets one.** The audit finds pages by
+  following links (not only the sitemap), checks the sitemap lists exactly the pages that should be found, that
+  robots.txt points to it and that Google has read it (Search Console), and Flash drafts the fixes: a new sitemap made
+  the site's own way, real last-changed dates from git, wrong pages out, missing ones in. Submitting it in Search
+  Console stays the owner's. **Why:** new websites often have no sitemap, and the audit then read only the home page.
+  *Built: SEO 1.18.0.*
+- **The weekly Internal links task also fixes pages that are far from the home page and pages whose text links to
+  few others.** **Why:** the audit flagged both, but nothing worked them (the free tools couldn't be reached from the
+  home page and no task said so). *Built: SEO 1.17.1.*
+- **Flash reads Google at most 10 pages an hour, from every step and business together.** A step that reaches the
+  limit keeps what it read and carries on by itself when the next page is free; it isn't a failure. This replaces the
+  30-minute gap between first-pass steps. **Why:** Google showed its robot check at the 26th page in about 40 minutes
+  (Ranking watch's 10, then 16 of the AI answers check), right after the owner had solved it. *Built: SEO 1.17.0.*
+- **The first checks are always finished in full, and a robot check waits for the owner for as long as it takes.**
+  In the first plan every Google search and every AI question is read; nothing passes part-done. At a robot check (on
+  Google, on ChatGPT, anywhere Flash reads), Flash keeps what it has, asks the owner with the robot task, reads
+  nothing more from that site until it's solved, and then carries on where it stopped (only what's left). No time
+  limit, no "write it anyway" after some days, no "Your first plan is stuck" for it, and ChatGPT's robot task can't be
+  discarded any more. After the first plan the weekly checks carry on the same way once it's solved. **Why:** the
+  owner wants the first report on complete data; on 12 Dec it ran on 1 of 10 rankings, and the AI answers check
+  stopped at 8 of 15. *Built: SEO 1.17.0.*
+- **The first report is written again now that Google was read in full, as a new report next to the first.** The
+  first report stays in Research as it was. The Game plan keeps every task it has, in its order and times (some are
+  already being worked on); the new report only adds tasks the fuller data shows that the plan doesn't have.
+  **Why:** the first report ran on 1 of 10 rankings, no Google AI answers and 1 competitor brief. Writing it over
+  would have lost the first one and added its tasks a second time. *Built: SEO 1.16.5 (`first_report` with
+  `again`).*
+- **A robot check is solved on the page Google actually refused, not on a fixed search.** **Why:** Google let "what
+  is seo" through while it refused the business's own searches, so the window showed no check, "I've solved it"
+  passed, and the Ranking watch was refused again three times. *Built: SEO 1.16.4.*
+- **A task that comes back after it was closed starts a new chat; the old chat stays as history.** It begins with
+  when it came back and when it was last closed. The old chat stays the task's chat when it's the same piece of work:
+  the task never closed, you reopened it yourself (Bring back), an undo, or Flash bringing back a "done, I'll confirm
+  it later" the same day. **Why:** the robot check task came back the next day and opened the finished chat that
+  ended "The task is closed". *Built: app 1.15.1, SEO 1.16.3.*
+- ~~**In the first plan, a step that got less than half its Google data fails instead of passing as done.** The Ranking
+  watch fails when Google gave fewer than half the target searches; the AI answers check fails when Google or ChatGPT
+  refused it (a robot check, a rate limit, a login wall) before half the questions. What was read is kept, and the
+  step finishes the rest by itself once the cause is fixed (for a robot check, once you solve it and its task closes).
+  A site that was only slow doesn't fail it. **Why:** on 11–12 Dec the Ranking watch read 1 of 10 searches and the
+  AI check got no Google answers; both counted as done, so the competitor study made 1 brief and the first report
+  came out on that thin data. *Built: SEO 1.16.2.*~~ Changed the same day (see above): not half, every one.
+- **For a normal user, all of this works from the dashboard:** the robot check is a task in Ready for you, solved once
+  in Debug Chrome, and the steps run again by themselves. Nothing needs the terminal.
+
+## 2026-12-11
+
+- **When Google refuses Debug Chrome ("403 Forbidden"), Flash never saves it as a result: it gives Google a 2-hour
+  break and carries on by itself, without a task.** It also reuses a search it read in the last few hours instead of
+  asking Google again, and ~~leaves 30 minutes between two first-pass steps that read Google~~ (2026-12-12: replaced
+  by at most 10 Google pages an hour). Only if the same step is
+  refused 3 times in a day does "Your first plan is stuck" ask you. **Why:** the ranking watch read 10 searches right
+  after "Google results" read 10, Google refused, and Flash saved "not in the top 20" for every one. The 7 wrong rows
+  were deleted with the owner's yes. *Built: SEO 1.16.1.*
+- **The SEO first pass waits until everything it reads is connected.** Only the site audit starts as soon as the
+  website is connected; the rest waits for Chrome, Debug Chrome, your goals, Search Console and Keyword Planner, and
+  the Game plan says "Waiting for you: …". **Why:** step 2 (Search Console) ran before Search Console was connected,
+  failed, and then waited until the next morning even after the owner connected it; and research ran without the
+  market set. This replaces "get it done yourself first" for the first pass only. *Built: SEO 1.16.0.*
+- **A failed first-pass step asks you at once, with one task: "Your first plan is stuck".** It says what failed and
+  why, with Try again; Flash first tries once more by itself 5 minutes later. No second task when one already asks
+  about the cause (Chrome, Google sign-in, a robot check); none when you stopped the step; it closes by itself once
+  the steps work. **Why:** the first pass decides the Game plan, so waiting 3 days for a "keeps failing" task was too
+  late. *Built: SEO 1.16.0.*
+- **A failed step runs again as soon as its cause is fixed**, not the next morning: a check that passed or a task that
+  closed after the failure starts it again; any Search Console read that worked counts for step 2. **Why:** the
+  owner's Search Console read worked at 12:43 but step 2 still said "Trying again tomorrow". *Built: SEO 1.16.0.*
+- **The first pass doesn't wait for the daily limit** (its runs still count) and doesn't run in quiet hours; a waiting
+  step says why. **Why:** the first pass takes about 9 agent runs plus setup's, and the default limit is 10, so a new
+  owner's plan would have stopped halfway with no reason given. *Built: SEO 1.16.0.*
+- **No step of the first pass passes empty.** Ranking watch starts Debug Chrome itself, and it and the AI answers check
+  fail with why when they read nothing. **Why:** the first report was written without competitor data when Debug
+  Chrome happened to be closed. *Built: SEO 1.16.0.*
+- **Search Console connects in Chrome or by key; uploading a ZIP is removed.** A Google sign-in comes later as the
+  third way. **Why:** the owner doesn't allow it; the upload also couldn't give the indexing report, so the first
+  report could never come. *Built: SEO 1.16.0.*
+- **Flash closes every Chrome tab and window it opened when the job ends, unless a task asks you to look at that
+  tab.** Done, failed or stopped by you: closed. Kept open only when Flash raises a task in Ready for you about it
+  (Keyword Planner waiting for you to pick your Google Ads account, a Google sign-in, a robot check); it closes once
+  that task closes. Only tabs Flash opened in that job, never yours. FlashForward's own code decides, not Claude.
+  **Why:** a failed or stopped job's tab is clutter unless Flash wants you to see it, and then it says so with a task.
+  *How FlashForward closes them in the owner's own Chrome: not decided yet.*
+- ~~**Flash closes the Chrome tabs and windows it opened, but only when the job is finished.** A job that isn't
+  finished (it stopped, failed, or left a tab for you to act in, like Keyword Planner waiting for you to pick your
+  Google Ads account) leaves its tabs open; a tab waiting for you closes once that step is done. Everywhere Flash
+  works in Chrome. **Why:** onboarding's Search Console check left its Claude in Chrome tab group open after it was
+  done; but closing a tab while something is still unfinished would lose what the owner needs to see or do.~~
+  Changed the same day: see above.
+- **Several Search Console sites: Flash lists them and you pick yours; a bigger property is allowed.** When no
+  property is exactly the website, Flash shows the sites your accounts have. The whole domain (acme.com for
+  blog.acme.com) can be picked: Flash keeps only your site's pages and says the totals cover the whole domain.
+  **Why:** before, Flash only said "can't see it" and refused a whole-domain property. *Built: SEO 1.12.0.*
+- **Signed out of Google: Flash says which account to sign in with and gives a Sign in to Google button; you sign in,
+  Flash never does.** Covers never signed in, signed out later, and the remembered account removed. A job that hits it
+  later raises a Ready for you task that closes by itself once Google works. **Why:** the old message pointed at a
+  button that didn't exist, and named the wrong Chrome for Claude Code users. *Built: SEO 1.11.0.*
+- **Every decision is written here from now on**, in the same change as the work (rule in AGENTS.md → Rules).
+  **Why:** decisions were split across private notes, PLAN files and chats; the team couldn't see them all.
+- **Search Console: Flash tries each signed-in Google account and remembers the one that works.** Links carry the
+  account (`authuser`). When none has the site, Flash names the accounts it tried. It never signs in for you.
+  **Why:** the owner had two Google logins in the same Chrome profile; Google opened the first one, which had no
+  access, and Flash's advice ("switch accounts", "wrong Chrome profile") was a guess. *Built: SEO 1.10.0, app 1.12.1
+  (not committed yet).*
+- **Pick the website folder with the Mac's own "Choose a folder" window**, not by typing a path. *Built: app 1.11.0.*
+- **A Chrome problem is a task in Ready for you.** "Connect Chrome so Flash can work in it" if you put it off, "Chrome
+  stopped working for Flash" if it breaks later. Both close by themselves once Chrome works. **Why:** "Set up later"
+  left Chrome jobs blocked forever with no way back. *Built: app 1.12.0.*
+
+## 2026-12-10
+
+- **Background work stays hidden.** FlashForward's Chrome windows come to the front only when the owner must act (a
+  robot check, a Google sign-in), even if minimised. **Why:** "Open the window" opened nothing visible; and Chrome
+  starting by itself jumped in front of what the owner was doing. *Built: app 1.10.0.*
+- **Only FlashForward's own Chrome** is used, never another copy's on the same port. *Built: app 1.10.0.*
+- **Mac only** for now. No Windows work.
+- **Chrome only, no Edge.** Edge is detected on the first screen, with "Open FlashForward in Chrome" if Chrome is
+  installed. Edge support only if customers ask. **Why:** a customer on Edge without Chrome got empty errors at every
+  step. *Built: app 1.10.0.*
+- **Onboarding: every way it can fail is caught, explained (why + what to do), and fixed by Flash or walked through
+  with the owner.** Built in 7 phases: 1 reasons kept, 2 safety net, 3 Chrome chain + Edge, 4 Chrome tasks,
+  5 Search Console, 6 Keyword Planner, 7 start-up (Node, port, database, agent CLI). **Why:** a customer got stuck at
+  Chrome, then Claude in Chrome, then sign-in, with errors that never said what to do.
+  *Built: phases 1–4 app 1.8–1.12, phase 5 SEO 1.10–1.13, phase 6 SEO 1.14.0, phase 7 app 1.13.0; the extra failure
+  points (wrong Chrome profile or extension off, Save as, Google refusing sign-in, Planner ranges, unreadable website)
+  app 1.14.0 / SEO 1.15.0. Left: the combined real check, together.*
+- **An error no one recognises still has a way out:** "Ask Flash about this", a support report (keys and emails
+  removed, the owner decides whether to send it) and `ff doctor`. Errors are kept for the next release.
+  *Built: app 1.9.0.*
+- **Search Console help covers every case:** never set up, set up but signed out, wrong Google account, several sites
+  in one account (owner picks), new site with no data yet.
+  *Built: wrong account SEO 1.10.0, signed out 1.11.0, several sites 1.12.0, no data yet 1.13.0.*
+- **Keyword Planner: a step-by-step checklist** (and a video if the owner gives one) to make a Google Ads account.
+  Google asks for a card even though nothing is charged; that step is the owner's. **Flash never types card details.**
+  *Built: SEO 1.14.0 (Flash recognises no Ads account, the payment page and a suspended account; the card shows
+  the checklist). No video yet: one can go on the card when the owner records it.*
+- **Real end-to-end Chrome checks are done together at the end**, not after every phase.
+- **Robot checks: free sources only for now; Flash asks the owner to solve it.** When Google or ChatGPT asks "are you
+  a robot?", Flash opens debug Chrome in front and asks for help; a job that gets stuck later raises a task.
+  Paid sources (DataForSEO, treg) as an option come later. Flash never solves CAPTCHAs itself. *Built: SEO 1.7.0.*
+- **Flash does only what you said yes to.** After "look into it" or "change it", a new draft is made at once (it comes
+  back for your OK anyway); anything extra (skip a day, drop an idea, save a fact) is asked first: "I'd also like to:
+  … OK?". Not done with an Undo. *Built: app 1.7.0.*
+- **This is THE method for every module**, written in AGENTS.md → How Ready for you works, with a test that fails if
+  a module acts on typed words. *Built: app 1.7.0.*
+- **Later:** one central place to give Flash any new task to go and do (not tied to an item). Not built yet.
+- **"It's done" is checked.** A task with a check button is strict: typing "done" runs the same check, no "close it
+  anyway". A task without one: Flash checks where it can, and the owner may close it anyway. Checks that cost an agent
+  run happen only when the owner says it's done. *Built: app 1.6.0.*
+
+## 2026-12-09
+
+- **Pushback goes to Flash and comes back.** "Look into it", "make it shorter": the item waits under **With Flash**,
+  then comes back with what Flash found. An approval comes back as the report itself (no separate update); a task comes
+  back with its report in Updates from Flash and in the chat. **Why:** the owner leaves the chat and needs to see the
+  answer in Ready for you. *Built: app 1.5.0.*
+- **Flash always says what it will do, and nothing runs before yes.** Typing, not buttons: Flash works out what you
+  meant (save an answer, research, change, ask more, mark done, reschedule, discard with the reason) and proposes it.
+  Answering a question needs no yes; doing does. A chip or button on the card is the yes. Replaces an earlier "do it
+  now with Undo" idea. **Why:** a "Save this answer" chip was sent into a changes job, so answers couldn't be saved.
+  *Built: app 1.4.0.*
+- **Ready for you is global** (every module, not just SEO), with three kinds: **Do with me** (owner acts, Flash checks
+  and closes it), **Tell me** (Flash asks, owner confirms), **Your OK** (approve, or push back in words).
+- **Later and Discard** on every item, except essentials (business profile, choosing the agent CLI, connectors a tool
+  can't run without), which can't be discarded.
+- **The global "armed" Ask-for-changes / Research mode is removed**; buttons live on each item's card.
+- **This work happens in `flashforward main` only**, not the other copy in `~/Desktop/flashforward`.

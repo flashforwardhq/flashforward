@@ -4,9 +4,17 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a style, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
-## 1.2.1 (2026-12-09)
+## 1.3.1 (2026-12-11)
 
-- **Create post music search fix:** Fixed searching a second time inside the **Create a post** modal by reading the live `#soc-cr-mus-q` input value, supporting Enter-to-search, guarding concurrent/out-of-order requests with monotonic request IDs, stopping stale preview audio, showing mood chips, and displaying loading/error/empty-result states.
+- **Merged from main (was 1.2.1 there):** the second music search in the **Create a post** modal works: it reads the
+  live `#soc-cr-mus-q` input, searches on Enter, ignores out-of-order answers, stops stale preview audio, shows mood
+  chips, and shows loading, error and no-result states.
+
+## 1.3.0 (2026-12-10)
+
+- **Flash asks before skipping a day or dropping an idea** (owner's call, 2026-12-10, with app 1.7.0): after you ask for
+  changes, REMAKE (a new version, back for your OK) still happens at once; SKIP_DAY and DROP_IDEA are offered first
+  ("I'd also like to: no post on Tuesday. OK?"), `socialDrafts`. On an older app they happen at once, as before.
 
 ## 1.2.0 (2026-12-07)
 

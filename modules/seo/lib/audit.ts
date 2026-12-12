@@ -13,7 +13,7 @@ import * as S from './store.ts';
 import { saveLinkMap, ensureLinkTask, LINK_CHECKS } from './links.ts';
 import { crawl } from './crawl.ts';
 import { runChecks, byCheck, CHECKS, type Result } from './checks.ts';
-import { sitemapUrls } from './site.ts';
+import { sitemapUrls, readFolder, fileFor } from './site.ts';
 import { bylineChoice } from './trust.ts';
 import { q } from '../../../src/db.ts';
 
@@ -65,9 +65,20 @@ export async function runAudit(ctx: StepContext) {
   // fingerprint per page (to catch a date that moved without a real change).
   const prev = await q(`SELECT path, facts FROM seo_pages WHERE business_id = $1`, [bid]);
   const before = Object.fromEntries(prev.filter((p: any) => p.facts?.trust).map((p: any) => [p.path, { date: p.facts.trust.date, hash: p.facts.trust.hash }]));
-  const results = runChecks(sf, pages, { targets, brands: await S.brandNames(bid), byline: await bylineChoice(bid), before });
+  // Search Console's Sitemaps report, when the weekly indexing check read it in the last 30 days (1.18.0).
+  const gscSitemaps = site.gsc_sitemaps && Date.now() - new Date(site.gsc_sitemaps.at).getTime() < 30 * 864e5 ? site.gsc_sitemaps : undefined;
+  const results = runChecks(sf, pages, { targets, brands: await S.brandNames(bid), byline: await bylineChoice(bid), before, gscSitemaps });
   await S.saveChecks(bid, audit, results);
   await saveLinkMap(bid, pages); // the link map the internal links track works from (lib/links.ts)
+  // Pages setup didn't list (1.18.0): found by following links or newly in the sitemap. They're the site's pages from
+  // now on, with their source file when the code is in a folder.
+  const known = new Set(paths.map((x) => x.replace(/\/+$/, '') || '/'));
+  const found = pages.filter((p) => p.status === 200 && !p.noindex && p.finalUrl.replace(/\/$/, '') === p.url.replace(/\/$/, '') && !known.has(p.path.replace(/\/+$/, '') || '/'));
+  if (found.length) {
+    const files = site.folder ? new Set(await readFolder(site.folder).then((f) => f.files).catch(() => [] as string[])) : new Set<string>();
+    const added = await S.addPages(bid, found.map((p) => ({ url: p.url, path: p.path, file: files.size ? fileFor(p.path, files) : '', via: p.foundBy === 'sitemap' ? 'sitemap' as const : 'link' as const })));
+    if (added) out.items.push({ k: 'note', text: `${added} page${added === 1 ? '' : 's'} found that weren’t listed (${found.some((p) => p.foundBy === 'link') ? 'by following links' : 'in the sitemap'}): read now and from now on` });
+  }
   await S.savePageFacts(bid, pages.map((p) => ({
     path: p.path, title: p.title, status: p.status,
     facts: { description: p.description, h1: p.h1[0] ?? '', words: p.mainWords, schema: p.schema, links: p.links.length, ms: p.ms, opening: p.opening.slice(0, 200),

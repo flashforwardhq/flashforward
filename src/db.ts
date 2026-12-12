@@ -13,6 +13,7 @@ import pg from 'pg';
 import EmbeddedPostgres from 'embedded-postgres';
 import { runner } from 'node-pg-migrate';
 import { config, ROOT } from './config.ts';
+import { clearStaleLock, dbStartMessage, portFree, whoListens } from './startup.ts';
 
 export let pool: pg.Pool;
 let embedded: EmbeddedPostgres | null = null;
@@ -35,17 +36,28 @@ async function embeddedUrl(): Promise<string> {
   const url = `postgres://flashforward:${encodeURIComponent(password)}@127.0.0.1:${config.pgPort}/flashforward`;
   if (await reachable(url)) return url;
 
+  // Start-up problems (app 1.13.0, src/startup.ts): the port taken by another app, a lock file a crash left, and
+  // Postgres's own last lines kept, so a failed start says why (embedded-postgres rejects with no reason).
+  if (!(await portFree(config.pgPort))) throw new Error(dbStartMessage('', { port: config.pgPort, dir, taken: whoListens(config.pgPort) }));
+  try { const moved = clearStaleLock(dir); if (moved) console.log(`[db] ${moved}`); } catch (e: any) { console.error(`[db] lock file: ${e.message}`); }
+  let log = '';
+  const keep = (s: string) => { log = (log + s).slice(-4000); };
   const fresh = !existsSync(join(dir, 'PG_VERSION'));
   embedded = new EmbeddedPostgres({
     databaseDir: dir, port: config.pgPort, user: 'flashforward', password,
     authMethod: 'scram-sha-256', persistent: true,
     postgresFlags: ['-c', 'listen_addresses=127.0.0.1'],
-    onLog: () => {},
-    onError: (e) => { const s = String(e instanceof Error ? e.message : e).trim(); if (s) console.error(`[postgres] ${s}`); },
+    onLog: (m) => keep(String(m)),
+    onError: (e) => { const s = String(e instanceof Error ? e.message : e).trim(); if (s) { keep(s + '\n'); console.error(`[postgres] ${s}`); } },
   });
-  if (fresh) { console.log('[db] first run: creating the database in data/postgres'); await embedded.initialise(); }
-  await embedded.start();
-  if (fresh) await embedded.createDatabase('flashforward');
+  try {
+    if (fresh) { console.log('[db] first run: creating the database in data/postgres'); await embedded.initialise(); }
+    await embedded.start();
+    if (fresh) await embedded.createDatabase('flashforward');
+  } catch (e: any) {
+    embedded = null;
+    throw new Error(dbStartMessage(`${log}\n${e?.message ?? ''}`, { port: config.pgPort, dir }));
+  }
   return url;
 }
 
