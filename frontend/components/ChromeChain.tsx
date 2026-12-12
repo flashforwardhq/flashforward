@@ -3,7 +3,7 @@
 // link at a time (src/chrome-doctor.ts → chromeChain). The first broken link is open, with what to do and, where
 // FlashForward can, a button that does it (open Chrome, open Claude in Chrome's page). The links after it wait: fixing
 // it may change them. Shown on the first screen, in Settings → Agent and Chrome; SEO's setup card shows the same.
-// Also the Edge check (EdgeGate): FlashForward works only in Google Chrome (Mac only, for now).
+// Also the browser choice (BrowserChoice, app 1.16.0): Chrome or Edge, one for everything (Mac only, for now).
 import { useEffect, useState } from 'react';
 import * as api from '../lib/api.ts';
 import { Icon } from './icons.tsx';
@@ -16,7 +16,8 @@ function Copy({ text }: { text: string }) {
 }
 
 /** The links. `onCheck`: the live check (Check Chrome); `onReload`: look again (free); `busy`: a check is running. */
-export function ChromeChain({ chain, onCheck, onReload, busy }: { chain: api.ChainLink[]; onCheck: (e?: any) => void; onReload: () => Promise<void>; busy?: boolean }) {
+export function ChromeChain({ chain, onCheck, onReload, busy, b }: { chain: api.ChainLink[]; onCheck: (e?: any) => void; onReload: () => Promise<void>; busy?: boolean; b?: api.BrowserInfo }) {
+  const name = b?.short ?? 'Chrome';
   const [doing, setDoing] = useState('');
   const [err, setErr] = useState('');
   const first = chain.findIndex((l) => !l.ok);
@@ -38,13 +39,14 @@ export function ChromeChain({ chain, onCheck, onReload, busy }: { chain: api.Cha
                 <div className="chain-fix">
                   <p className="sm-t">{l.say} {l.fix}</p>
                   <div className="row">
-                    {l.action === 'download_chrome' ? <a className="btn sm primary" href="https://www.google.com/chrome/" target="_blank" rel="noopener noreferrer">Download Chrome</a> : null}
-                    {l.action === 'open_chrome' ? <button className="btn sm primary" type="button" disabled={!!doing || busy} onClick={() => void act('open_chrome')}>{doing === 'open_chrome' ? 'Opening…' : 'Open Chrome'}</button> : null}
-                    {l.action === 'open_extension' ? <button className="btn sm primary" type="button" disabled={!!doing || busy} onClick={() => void act('open_extension')}>{doing === 'open_extension' ? 'Opening…' : 'Open Claude in Chrome’s page in Chrome'}</button> : null}
+                    {l.action === 'download_chrome' ? <a className="btn sm primary" href={b?.download ?? 'https://www.google.com/chrome/'} target="_blank" rel="noopener noreferrer">Download {name}</a> : null}
+                    {l.action === 'open_chrome' ? <button className="btn sm primary" type="button" disabled={!!doing || busy} onClick={() => void act('open_chrome')}>{doing === 'open_chrome' ? 'Opening…' : `Open ${name}`}</button> : null}
+                    {l.action === 'open_extension' ? <button className="btn sm primary" type="button" disabled={!!doing || busy} onClick={() => void act('open_extension')}>{doing === 'open_extension' ? 'Opening…' : `Open Claude in Chrome’s page in ${name}`}</button> : null}
+                    {l.action === 'open_other_extensions' ? <button className="btn sm primary" type="button" disabled={!!doing || busy} onClick={() => void act('open_other_extensions')}>{doing === 'open_other_extensions' ? 'Opening…' : `Open ${name === 'Edge' ? 'Chrome' : 'Edge'}’s extensions`}</button> : null}
                     {l.action === 'copy_link_command' ? <Copy text="claude --chrome" /> : null}
                     {l.action === 'update_claude' ? <Copy text="claude update" /> : null}
                     {l.action === 'check'
-                      ? <button className="btn sm primary" type="button" disabled={!!doing || busy} onClick={onCheck}>{busy ? 'Checking Chrome…' : 'Check Chrome'}</button>
+                      ? <button className="btn sm primary" type="button" disabled={!!doing || busy} onClick={onCheck}>{busy ? `Checking ${name}…` : `Check ${name}`}</button>
                       : <button className="btn sm" type="button" disabled={!!doing || busy} onClick={() => void again()}>{doing === 'reload' ? 'Checking…' : 'Check again'}</button>}
                   </div>
                 </div>
@@ -72,33 +74,31 @@ export function ChromeTaskCard({ chain, busy, done, onCheck, onReload }: { chain
   return <div className="fc"><ChromeChain chain={links} busy={busy} onCheck={onCheck} onReload={onReload} /></div>;
 }
 
-/** Opened in Microsoft Edge: FlashForward works only in Google Chrome (owner's call, 2026-12-10). Before anything else. */
-export function EdgeGate() {
-  const [chrome, setChrome] = useState<boolean | null>(null);
-  const [busy, setBusy] = useState(false);
+/**
+ * Chrome or Edge (app 1.16.0, owner's call 2026-12-12): one browser for everything Flash does. Both are Chromium, with
+ * the same Claude in Chrome. Picking one moves everything to it; a browser not on this Mac says how to get it.
+ */
+export function BrowserChoice({ b, onChange, disabled }: { b: api.BrowserInfo; onChange: (s: api.AgentState) => void; disabled?: boolean }) {
+  const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
-  const load = async () => { try { setChrome(!!(await api.agents()).chrome); } catch { setChrome(null); } };
-  useEffect(() => { void load(); }, []);
-  const open = async () => {
-    setBusy(true); setErr('');
-    try { await api.chromeAction('open_in_chrome'); } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+  const pick = async (id: 'chrome' | 'edge') => {
+    setBusy(id); setErr('');
+    try { onChange(await api.chooseBrowser(id)); } catch (e: any) { setErr(e.message); } finally { setBusy(''); }
   };
+  const opts = [{ id: 'chrome' as const, name: 'Google Chrome', get: 'https://www.google.com/chrome/' }, { id: 'edge' as const, name: 'Microsoft Edge', get: 'https://www.microsoft.com/edge' }];
   return (
-    <div className="welcome edge-gate">
-      <section className="card">
-        <h1>FlashForward works in Google Chrome</h1>
-        {chrome === false ? <>
-          <p>You’re in Microsoft Edge, and Google Chrome isn’t on this Mac. Flash does its work in Chrome (Search Console, Keyword Planner, your posts), so FlashForward needs it, even if you keep using Edge for everything else.</p>
-          <ol className="cn-steps"><li>Download Google Chrome and open it once.</li><li>Come back here and press <b>Check again</b>.</li></ol>
-          <div className="row"><a className="btn primary" href="https://www.google.com/chrome/" target="_blank" rel="noopener noreferrer">Download Chrome</a>
-            <button className="btn" type="button" onClick={() => void load()}>Check again</button></div>
-        </> : <>
-          <p>You’re in Microsoft Edge. FlashForward works in Google Chrome{chrome ? ', which is on this Mac' : ''}: open it there and carry on. Everything you did is kept.</p>
-          <div className="row"><button className="btn primary" type="button" disabled={busy} onClick={() => void open()}>{busy ? 'Opening…' : 'Open FlashForward in Chrome'}</button></div>
-          <p className="muted sm-t">Or copy this into Chrome’s address bar: <code>{typeof location === 'undefined' ? '' : location.origin}</code></p>
-        </>}
-        {err ? <p className="add-err" role="alert">{err}</p> : null}
-      </section>
+    <div className="browser-choice">
+      <p className="sm-t"><b>Your browser.</b> Flash does all its browser work in one: Search Console, Keyword Planner, Instagram, directory listings. Pick the one you use and are signed in to.</p>
+      <div className="row" role="radiogroup" aria-label="Your browser">
+        {opts.map((o) => {
+          const here = b.installed.includes(o.id), on = b.id === o.id;
+          return <button key={o.id} type="button" role="radio" aria-checked={on} className={`btn sm ${on ? 'primary' : ''}`} disabled={disabled || !!busy || (on && !!b.chosen)} onClick={() => void pick(o.id)}>
+            {busy === o.id ? 'Switching…' : o.name}{here ? '' : ' (not on this Mac)'}{on && !b.chosen ? ' · picked for you' : ''}
+          </button>;
+        })}
+      </div>
+      {!b.installed.includes(b.id) ? <p className="sm-t">{b.name} isn’t on this Mac. <a href={b.download} target="_blank" rel="noopener noreferrer">Get {b.name}</a>, open it once, then check again.</p> : null}
+      {err ? <p className="add-err" role="alert">{err}</p> : null}
     </div>
   );
 }

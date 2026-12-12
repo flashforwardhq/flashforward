@@ -6,6 +6,7 @@
 //                 the network: it only sees the pictures and fonts placed next to it.
 //   collectPhotos product photos from your own website → library/, so posts show what you really sell.
 import { execFile } from 'node:child_process';
+import { browserApp, otherBrowser } from './browser-app.ts';
 import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, extname, join } from 'node:path';
@@ -85,12 +86,16 @@ export async function makeImage(bid: number, prompt: string, refs: string[] = []
 }
 
 // ---------------------------------------------------------------- slides (HTML → PNG)
-const CHROME = process.env.FF_CHROME || [
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+// The owner's browser, hidden (app 1.16.0: Chrome or Edge, src/browser-app.ts); any Chromium will do for a picture, so
+// the other one is used when the chosen one isn't here.
+const chromeBin = () => process.env.FF_CHROME || [
+  ...browserApp().bins, ...otherBrowser().bins,
   '/Applications/Chromium.app/Contents/MacOS/Chromium',
   '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
 ].find((p) => existsSync(p)) || '';
-export const canRender = () => !!CHROME;
+export const canRender = () => !!chromeBin();
+/** Why slides can't be drawn, in the owner's browser's words. */
+export const noRenderMessage = (what = 'slides') => `${browserApp().name} isn’t installed, so FlashForward can’t draw ${what}. Install it, or set FF_CHROME to a Chrome or Edge.`;
 
 const FONTS: [string, string][] = [
   ['Inter', 'node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2'],
@@ -110,7 +115,7 @@ body{font-family:Inter,-apple-system,Helvetica,Arial,sans-serif;-webkit-font-smo
 
 function chrome(args: string[], timeout = 45_000): Promise<void> {
   return new Promise((resolve, reject) => {
-    execFile(CHROME, args, { timeout }, (err) => (err ? reject(new Error(`Chrome couldn’t draw the slide: ${err.message.split('\n')[0]}`)) : resolve()));
+    execFile(chromeBin(), args, { timeout }, (err) => (err ? reject(new Error(`${browserApp().short} couldn’t draw the slide: ${err.message.split('\n')[0]}`)) : resolve()));
   });
 }
 
@@ -119,7 +124,7 @@ function chrome(args: string[], timeout = 45_000): Promise<void> {
  * the files in `assets` (relative names, like "photo-1.png"). Writes each PNG to `outRel(i)` inside the business folder.
  */
 export async function renderSlides(bid: number, slides: string[], assets: string[], outRel: (i: number) => string, size: { w: number; h: number; transparent?: boolean } = { w: W, h: H }) {
-  if (!CHROME) throw new Error('Google Chrome isn’t installed, so FlashForward can’t draw slides. Install Chrome, or set FF_CHROME to its path.');
+  if (!chromeBin()) throw new Error(noRenderMessage());
   const dir = mkdtempSync(join(tmpdir(), 'ff-slide-'));
   try {
     for (const [, f] of FONTS) if (existsSync(join(ROOT, f))) copyFileSync(join(ROOT, f), join(dir, basename(f)));

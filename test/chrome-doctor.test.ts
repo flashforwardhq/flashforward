@@ -65,7 +65,7 @@ const mac = { chrome: true, extension: true, linked: true };
 test('each reason in plain words, with what to do, and the words it came from', () => {
   const say = (r: any, local = mac) => explainChrome(r, 'claude', local);
   assert.equal(say({}, { ...mac, chrome: false }).code, 'no_chrome');
-  assert.match(chromeMessage(say({}, { ...mac, chrome: false })), /Google Chrome isn’t on this Mac\. FlashForward works in Chrome \(not Edge or Safari\)\. Download it/);
+  assert.match(chromeMessage(say({}, { ...mac, chrome: false })), /Google Chrome isn’t on this Mac\. Download it[\s\S]*or choose the other browser/);
   assert.equal(say({}, { ...mac, extension: false }).code, 'no_extension');
   assert.equal(say({}, { ...mac, linked: false }).code, 'not_linked');
   assert.equal(say({ chrome: { errors: ['Browser extension is not connected.'] } }).code, 'not_connected');
@@ -109,11 +109,11 @@ test('the chain stops at the first broken link, says what to do, and doesn’t j
   const { chromeChain } = await import('../src/chrome-doctor.ts');
   const all = { chrome: true, extension: ['Profile 1'], linked: true, running: true, cliChrome: true, connected: true, names: { 'Profile 1': 'Work' } };
   const first = (s: any) => { const c = chromeChain('claude', s); const i = c.findIndex((l) => !l.ok); return { c, i, l: c[i] }; };
-  assert.deepEqual(chromeChain('claude', all).map((l) => l.id), ['chrome', 'cli', 'extension', 'linked', 'running', 'live']);
+  assert.deepEqual(chromeChain('claude', all).map((l) => l.id), ['chrome', 'cli', 'extension', 'other', 'linked', 'running', 'live']);
   assert.ok(chromeChain('claude', all).every((l) => l.ok), 'all set');
   assert.match(chromeChain('claude', all)[2].say, /“Work”/, 'the profile by the name the owner gave it');
   let f = first({ ...all, chrome: false });
-  assert.equal(f.l.id, 'chrome'); assert.equal(f.l.action, 'download_chrome'); assert.match(f.l.say, /not Edge or Safari/);
+  assert.equal(f.l.id, 'chrome'); assert.equal(f.l.action, 'download_chrome'); assert.match(f.l.fix, /or choose the other browser/);
   assert.ok(f.c.slice(1).every((l) => l.ok === null && !l.say), 'nothing after it is judged');
   assert.equal(first({ ...all, cliChrome: false }).l.action, 'update_claude');
   assert.equal(first({ ...all, extension: [] }).l.action, 'open_extension');
@@ -126,14 +126,14 @@ test('the chain stops at the first broken link, says what to do, and doesn’t j
   assert.deepEqual(chromeChain('codex', { ...all, connected: false }).map((l) => l.id), ['chrome', 'live'], 'Codex uses FlashForward’s own Chrome window');
 });
 
-test('Edge is told FlashForward works in Chrome; the buttons only ever open fixed pages', async () => {
+test('the dashboard can tell Edge; the buttons only ever open fixed pages', async () => {
   const { isEdge } = await import('../frontend/lib/browser.ts');
   assert.equal(isEdge('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.2903.86'), true);
   assert.equal(isEdge('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'), false);
   assert.equal(isEdge('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15'), false);
   await assert.rejects(setup.chromeAction('open_url'), /Unknown action|isn’t on this Mac/);
   const src = (await import('node:fs')).readFileSync(new URL('../src/agent-setup.ts', import.meta.url), 'utf8');
-  assert.match(src, /action === 'open_extension' \? 'https:\/\/claude\.com\/chrome'/);
+  assert.match(src, /action === 'open_extension' \? \(b\.id === 'edge' \? `https:\/\/chromewebstore\.google\.com\/detail\/\$\{CLAUDE_EXTENSION_ID\}` : 'https:\/\/claude\.com\/chrome'\)/);
   assert.match(src, /action === 'open_in_chrome' \? `http:\/\/localhost:\$\{config\.port\}\/`/, 'only FlashForward’s own address');
 });
 

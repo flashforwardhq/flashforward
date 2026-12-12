@@ -1,7 +1,7 @@
 import { agentChrome, cdp, sleep, type ChromeTab } from '../../../src/chrome.ts';
 import type { Check } from './store.ts';
 import { ADS_PAGE_PATTERNS, adsSetupNote, type AdsSetupPhase } from './ads-setup.ts';
-import { SIGN_IN_BLOCKED, SIGN_IN_BLOCKED_RE } from '../../../src/chrome-doctor.ts';
+import { signInBlockedMessage, SIGN_IN_BLOCKED_RE } from '../../../src/chrome-doctor.ts';
 import { savedAgent, defaultAgent } from '../../../src/agents.ts';
 
 export const PLANNER_URL = 'https://ads.google.com/aw/keywordplanner/home';
@@ -155,7 +155,7 @@ function resolvePage(page: Page, business: string, tab: string, saved?: PlannerA
   if (page.phase === 'choose_account') return { ok: false, phase: 'choose_account', tab, choices: page.choices,
     note: page.choices.some((choice) => !choice.manager) ? 'Which Google Ads account should Flash remember for this business?' : 'Choose the business’s advertiser account in Chrome.' };
   if (page.phase === 'signed_out') return { ok: false, phase: 'signed_out', tab, note: 'Sign in to Google in the Chrome tab I left open. I’ll check again when the page changes.' };
-  if (page.phase === 'sign_in_blocked') return { ok: false, phase: 'sign_in_blocked', tab, note: SIGN_IN_BLOCKED };
+  if (page.phase === 'sign_in_blocked') return { ok: false, phase: 'sign_in_blocked', tab, note: signInBlockedMessage() };
   if (page.phase === 'no_ads_account' || page.phase === 'billing' || page.phase === 'suspended') return { ok: false, phase: page.phase, tab, note: adsSetupNote(page.phase) };
   return { ok: false, phase: 'needs_browser', tab, note: 'I left Google Ads open. Open Tools → Planning → Keyword Planner in the business’s Ads account, then continue.' };
 }

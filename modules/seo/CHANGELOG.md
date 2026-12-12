@@ -4,6 +4,12 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a check, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.18.1 (2026-12-12)
+
+Needs app 1.16.0. Works in the owner's browser, Chrome or Edge: Keyword Planner's "Google refused to sign in" help says
+which (`signInBlockedMessage`); the debug browser SEO reads Google with is the chosen one (it uses the core's
+`chromePath`, which follows the choice).
+
 ## 1.18.0 (2026-12-12)
 
 Needs app 1.14.0. **The sitemap, fixed end to end, and sites without one** (owner's call, 2026-12-12).

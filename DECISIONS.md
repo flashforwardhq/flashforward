@@ -8,6 +8,14 @@ How to add one: date, the decision in plain words, **Why**, and where it's built
 
 ## 2026-12-12
 
+- **Chrome or Edge: the owner picks one browser in setup, and everything runs in it** (Claude in Chrome, FlashForward's
+  own browser, the debug browser, slides). Claude in Chrome is switched off in the other one, so Flash never works
+  there. **Why:** Edge is Chromium too (same debugging, same extension, and Claude Code links to it), and owners who
+  live in Edge shouldn't need Chrome. *Built: app 1.16.0.*
+- **No "Sign in with Google" for Search Console for now.** Search Console stays connected by a service account key
+  or read in the owner's Chrome. **Why:** one-click sign-in needs FlashForward's own Google OAuth client (a Google
+  Cloud project, then Google's verification past 100 users); "make your own client" (OpenSEO's self-hosted way) is no
+  easier than today's key. Later, if owners ask.
 - **The sitemap is checked and fixed end to end, and a site without one gets one.** The audit finds pages by
   following links (not only the sitemap), checks the sitemap lists exactly the pages that should be found, that
   robots.txt points to it and that Google has read it (Search Console), and Flash drafts the fixes: a new sitemap made
@@ -123,9 +131,9 @@ How to add one: date, the decision in plain words, **Why**, and where it's built
   starting by itself jumped in front of what the owner was doing. *Built: app 1.10.0.*
 - **Only FlashForward's own Chrome** is used, never another copy's on the same port. *Built: app 1.10.0.*
 - **Mac only** for now. No Windows work.
-- **Chrome only, no Edge.** Edge is detected on the first screen, with "Open FlashForward in Chrome" if Chrome is
+- ~~**Chrome only, no Edge.** Edge is detected on the first screen, with "Open FlashForward in Chrome" if Chrome is
   installed. Edge support only if customers ask. **Why:** a customer on Edge without Chrome got empty errors at every
-  step. *Built: app 1.10.0.*
+  step. *Built: app 1.10.0.*~~ Changed 2026-12-12: Chrome or Edge, one for everything.
 - **Onboarding: every way it can fail is caught, explained (why + what to do), and fixed by Flash or walked through
   with the owner.** Built in 7 phases: 1 reasons kept, 2 safety net, 3 Chrome chain + Edge, 4 Chrome tasks,
   5 Search Console, 6 Keyword Planner, 7 start-up (Node, port, database, agent CLI). **Why:** a customer got stuck at

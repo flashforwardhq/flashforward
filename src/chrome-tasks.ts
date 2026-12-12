@@ -8,6 +8,7 @@
 //                                              next time a Chrome run works.
 // Both have the Chrome checklist in their chat (frontend: the `chrome` card) and a Check Chrome button: a job
 // (core.chrome_check), so it survives a reload and shows under With Flash meanwhile.
+import { forBrowser } from './browser-app.ts';
 import { savedAgent, type AgentId } from './agents.ts';
 import { q } from './db.ts';
 import * as store from './store.ts';
@@ -17,7 +18,7 @@ export const connectId = (bid: number) => `t-chrome-connect-${bid}`;
 export const brokenId = (bid: number) => `t-chrome-broken-${bid}`;
 
 /** Chrome's own reasons. The agent's (usage limit, signed out) have the sign-in task; unknown ones aren't sure enough. */
-const CHROME_CODES: ChromeWhy['code'][] = ['no_chrome', 'no_extension', 'extension_off', 'not_linked', 'not_connected', 'extension_signed_out', 'site_permission'];
+const CHROME_CODES: ChromeWhy['code'][] = ['no_chrome', 'no_extension', 'extension_off', 'two_browsers', 'not_linked', 'not_connected', 'extension_signed_out', 'site_permission'];
 
 const clock = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 const UNBLOCKS = 'Everything Flash does in Chrome: Search Console, Keyword Planner, reading pages that need you signed in';
@@ -57,11 +58,11 @@ export async function syncChromeTasks() {
     if (have?.discarded_at) continue; // the owner decided: Settings → Agent and Chrome still has Check Chrome
     if (have && have.status !== 'done') continue;
     await store.putTask(b.id, {
-      id, kind: 'do', title: 'Connect Chrome so Flash can work in it', flow: 'chrome', tool: 'core', step: 'chrome_check', input: {}, mins: 3,
-      sub: agent.browser === 'skipped'
+      id, kind: 'do', title: forBrowser('Connect Chrome so Flash can work in it'), flow: 'chrome', tool: 'core', step: 'chrome_check', input: {}, mins: 3,
+      sub: forBrowser(agent.browser === 'skipped'
         ? 'You chose “Set up later” for Chrome. Until it’s connected, Flash can’t do the work that happens in Chrome.'
-        : 'Chrome hasn’t been checked for the agent you use now. Until it is, Flash can’t do the work that happens in Chrome.',
-      unblocks: UNBLOCKS,
+        : 'Chrome hasn’t been checked for the agent and browser you use now. Until it is, Flash can’t do the work that happens in Chrome.'),
+      unblocks: forBrowser(UNBLOCKS),
     });
     if (have) await store.setTask(b.id, id, 'open');
   }
@@ -78,8 +79,8 @@ export async function chromeBroke(why: Pick<ChromeWhy, 'code' | 'say' | 'fix'>) 
     if (have?.discarded_at && Date.now() - new Date(have.discarded_at).getTime() < 24 * 3600_000) continue; // discarded today: not again until tomorrow
     await store.putTask(b.id, {
       ...(have?.payload ?? {}),
-      id, kind: 'fix', title: 'Chrome stopped working for Flash', flow: 'chrome', tool: 'core', step: 'chrome_check', input: {}, mins: 3,
-      sub: `${why.say} ${why.fix}`.trim(), code: why.code, unblocks: UNBLOCKS,
+      id, kind: 'fix', title: forBrowser('Chrome stopped working for Flash'), flow: 'chrome', tool: 'core', step: 'chrome_check', input: {}, mins: 3,
+      sub: `${why.say} ${why.fix}`.trim(), code: why.code, unblocks: forBrowser(UNBLOCKS),
     });
     if (!have || have.status === 'done') await store.setTask(b.id, id, 'open');
   }
@@ -88,7 +89,7 @@ export async function chromeBroke(why: Pick<ChromeWhy, 'code' | 'say' | 'fix'>) 
 /** A Chrome run worked: "Chrome stopped working" closes in every business, with a word in its chat. */
 export async function chromeWorks() {
   for (const b of await q(`SELECT id FROM businesses`)) {
-    await closeChecked(b.id, brokenId(b.id), '**Chrome works for Flash again.** A job just used it without a problem, so I’ve closed this task.');
+    await closeChecked(b.id, brokenId(b.id), forBrowser('**Chrome works for Flash again.** A job just used it without a problem, so I’ve closed this task.'));
   }
 }
 
