@@ -98,10 +98,13 @@ function Card({ shell, c }: { shell: Shell; c: any }) {
     const tid = shell.taskTool(t);
     const m = shell.toolMeta(tid);
     const on = shell.toolOn(tid);
+    // A chat from an earlier time of this task (it was closed, then raised again; app 1.15.1): done here, and the card
+    // opens the new time's chat.
+    const earlier = !shell.sameRound(c, t);
     return (
       <a className="fc task-h" href={`#/task/${t.id}`}><KindIcon kind={t.kind} size={16} />
         <div className="grow"><span className={`k-l t-${D.KINDS[t.kind].color}`}>{D.KINDS[t.kind].label} · {m.name}</span><b>{t.title}</b>{t.unblocks ? <span><Icon name="arrow" size={11} /> {t.unblocks}</span> : null}</div>
-        {t.status === 'done' ? <span className="chip c-green">Done</span> : !on ? <span className="chip c-gray">Off</span> : null}</a>
+        {t.status === 'done' || earlier ? <span className="chip c-green">{earlier && t.status !== 'done' ? 'Done · it came back' : 'Done'}</span> : !on ? <span className="chip c-gray">Off</span> : null}</a>
     );
   }
   if (c.type === 'run' && c.run) return <RunCard shell={shell} run={c.run} kind={c.kind} title={c.title ?? 'Working'} />;

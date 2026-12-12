@@ -18,7 +18,7 @@ const pause = (ms: number, signal: AbortSignal) => new Promise<void>((ok) => { c
 /** Google's two engines are one site: a Google block stops both. */
 export const SITE: Record<data.AiEngine, 'google' | 'chatgpt'> = { ai_overview: 'google', ai_mode: 'google', chatgpt: 'chatgpt' };
 export const SITE_NAME = { google: 'Google', chatgpt: 'ChatGPT' } as const;
-export type Blocked = Partial<Record<'google' | 'chatgpt', { why: string; after: number; of: number }>>;
+export type Blocked = Partial<Record<'google' | 'chatgpt', { why: string; after: number; of: number; kind?: 'blocked' | 'timeout' }>>;
 /** Why an engine didn't answer: it refused us (blocked), it was slow (timeout), or something else broke (error). */
 export function failKind(err: any): 'blocked' | 'timeout' | 'error' {
   if (err?.kind === 'blocked' || err?.kind === 'timeout') return err.kind;
@@ -82,9 +82,10 @@ export async function runAiCheck(ctx: StepContext, o: { ask?: typeof data.aiAnsw
     const cut = await sql(`SELECT id, output, created_at FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = 'ai_check' AND status IN ('failed', 'skipped')
                             AND id <> $2 AND created_at > greatest($3::timestamptz, now() - interval '4 days')`, [bid, ctx.run ?? 0, ok?.ended_at ?? '-infinity']);
     if (cut.length) {
-      for (const r of await sql(`SELECT question_id, engine FROM seo_ai_runs WHERE business_id = $1 AND run_id = ANY($2::bigint[])`, [bid, cut.map((c: any) => c.id)]))
+      for (const r of await sql(`SELECT question_id, engine FROM seo_ai_runs WHERE business_id = $1 AND run_id = ANY($2::bigint[])${firstPass ? ' AND NOT failed' : ''}`, [bid, cut.map((c: any) => c.id)]))
         have.add(`${r.question_id}:${r.engine}`);
-      for (const c of cut) Object.assign(blockedBy, c.output?.blocked ?? {});
+      // In the first pass a block isn't kept (SEO 1.16.2): the check failed because of it, and runs again once it's solved.
+      if (!firstPass) for (const c of cut) Object.assign(blockedBy, c.output?.blocked ?? {});
       const left = qs.length * engines.length - have.size;
       out.items.push({ k: 'note', text: `Carrying on the check that was cut off: ${have.size} answer${have.size === 1 ? '' : 's'} already in, asking the ${Math.max(left, 0)} left.` });
     }
@@ -123,6 +124,7 @@ export async function runAiCheck(ctx: StepContext, o: { ask?: typeof data.aiAnsw
         const why = kind === 'timeout' && (slow[e] = (slow[e] ?? 0) + 1) >= 2 ? `it didn’t answer in time twice in a row (${rec.error})` : kind === 'blocked' ? rec.error : '';
         if (why) {
           blockedBy[site] = { why, after: done[site] ?? 0, of: qs.length };
+          if (firstPass) blockedBy[site]!.kind = kind === 'timeout' ? 'timeout' : 'blocked';
           // A robot check on the free path (1.7.0): ask the owner to solve it before the next check.
           if (via === 'debug_chrome' && robot.isRobot(why)) await robot.raiseRobot(bid, site, ctx.run).catch(() => {});
           out.items.push({ k: 'note', text: `${SITE_NAME[site]} blocked us after ${done[site] ?? 0} of ${qs.length} questions: ${why}. Not asking it again in this check; its other questions are left out of the numbers.` });
@@ -144,6 +146,18 @@ export async function runAiCheck(ctx: StepContext, o: { ask?: typeof data.aiAnsw
   if (site.first_pass === 'report' && !site.first_report_at && !out.asked && !have.size) {
     const why = Object.entries(blockedBy).map(([k, b]) => `${SITE_NAME[k as 'google']}: ${b!.why}`).join('; ');
     throw new Error(`No AI engine answered${why ? ` (${why})` : ''}. Flash never gets around a block: if Ready for you asks you to solve a check in Debug Chrome, do that, then press Try again.`);
+  }
+  // A site that refused us (a robot check, a rate limit, a login wall) before half its questions (SEO 1.16.2): the
+  // first report would miss it, so the check fails with why. Its answers are kept; the run after it (input.fill) asks
+  // only what's missing, once the cause is fixed. A site that was only slow doesn't fail it.
+  const missing = firstPass ? Object.entries(blockedBy).filter(([, b]) => b!.kind === 'blocked' && b!.after * 2 < b!.of) : [];
+  if (missing.length) {
+    const kept = out.asked + have.size;
+    const robotWall = missing.some(([, b]) => robot.isRobot(b!.why));
+    throw new Error(missing.map(([k, b]) => `${SITE_NAME[k as 'google']} refused the AI answers check after ${b!.after} of ${b!.of} questions (${b!.why})`).join('; ')
+      + `. ${kept} answer${kept === 1 ? '' : 's'} kept. `
+      + (robotWall ? 'Solve the robot check in Debug Chrome (the task in Ready for you); Flash then asks the rest by itself.'
+        : 'Flash never gets around a block: it tries again tomorrow morning, or press Try again.'));
   }
   // Every question was asked on every site that didn't block us: the check is complete (a crash or a stop never gets here).
   out.complete = true;

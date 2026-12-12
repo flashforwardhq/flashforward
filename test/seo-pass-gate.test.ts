@@ -191,3 +191,22 @@ test('the first pass waits out Google’s break by itself: no stuck task, the ro
   assert.equal(j?.step, 'serp_read');
   assert.match(j.key, /:fixed:/);
 });
+
+test('a step held by Google’s gap still counts as done: the Competitor study starts right after Ranking watch (SEO 1.16.2)', async () => {
+  await connectAll();
+  for (const st of ['audit', 'gsc_read', 'research_seeds', 'kw_planner', 'serp_read', 'research', 'questions', 'ai_check', 'index_watch']) await ran(st, 'done');
+  await db.q(`UPDATE runs SET ended_at = now() - interval '2 hours' WHERE business_id = $1`, [bid]);
+  await ran('rank_watch', 'done'); // just now: Google reads wait 30 minutes
+  const gp = await import('../modules/seo/lib/google-pause.ts');
+  assert.ok(await gp.googleWait(), 'the gap between Google reads is on');
+  assert.deepEqual((await due()).map((j: any) => j.step), ['serp_study']);
+});
+
+test('the first Ranking watch fails when Google gave less than half the searches, and says what to do', async () => {
+  const { shortRead } = await import('../modules/seo/lib/ranks.ts');
+  assert.equal(shortRead(5, 10), '', 'half is enough');
+  assert.equal(shortRead(0, 10), '', 'none read has its own message');
+  assert.match(shortRead(1, 10, 'ai social media manager: The page showed a bot check instead of results.', true),
+    /^Google was read for only 1 of 10 target searches \(.*bot check.*\)\. Solve the robot check in Debug Chrome/);
+  assert.match(shortRead(2, 10), /Open Debug Chrome on SEO & AEO → Setup/);
+});

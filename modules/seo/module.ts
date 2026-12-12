@@ -547,7 +547,7 @@ const everDone = async (bid: number, step: string) =>
 export const seo: Tool = {
   id: 'seo', name: 'SEO & AEO',
   // This module's version: bump it with every change here (AGENTS.md → Versions). Changes: CHANGELOG.md in this folder.
-  version: '1.16.1', requires: '1.14.0',
+  version: '1.16.4', requires: '1.14.0',
   steps: {
     google_download: {
       label: 'Checking Chrome downloads', manual: true, thinks: true, timeoutMs: 3 * 60_000,
@@ -1061,7 +1061,7 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
             const quiet = inQuiet(businessLoop(b.settings));
             const google = await gp.googleWait(); // Google's break after a 403, or a gap between Google reads (1.16.1)
             const held = (step: string) => quiet || (thin && step === 'research_seeds') || (!!gate && step !== 'audit') || (!!google && gp.GOOGLE_READERS.has(step));
-            const jobs = await firstPass((step, _label, why, input) => passRun(b, { step, why, input }, s), (step) => everDone(b.id, step), REPORT_PASS, held);
+            const jobs = await firstPass((step, _label, why, input) => passRun(b, { step, why, input }, s), (step) => everDoneAny(b.id, passSteps(step)), REPORT_PASS, held);
             due.push(...jobs.map((j) => ({ ...j, maxAttempts: 2 }))); // firstPass sets 1; the pass gets its retry
             await syncStuck(b.id, gate);
           }
@@ -1872,7 +1872,7 @@ export const seoReady: ReadyHookMap = {
     strict: true,
     async check(bid, t) {
       const r: any = await seo.routes!.retryBacklinkAuth(bid, { directoryId: t.directoryId, note: '' });
-      await store.setTask(bid, String(t.id), 'open'); // retrying closes it; it waits for the result instead
+      await store.setTask(bid, String(t.id), 'open', '', { again: false }); // retrying closes it; it waits for the result instead, in the same chat
       return { run: Number(r.run), saw: `I’m trying ${t.directoryName ?? 'the directory'} again in Chrome now. It waits under With Flash meanwhile, and I’ll write here whether the sign-in worked.` };
     },
     async settle(bid, t, run) {
@@ -1936,7 +1936,7 @@ export const seoReady: ReadyHookMap = {
     },
     async check(bid, t, note) {
       const r: any = await seo.routes!.retryBacklink(bid, { directoryId: t.directoryId, note: note ? `The owner said: ${note}` : '' });
-      await store.setTask(bid, String(t.id), 'open'); // retrying closes it; it waits for the result instead
+      await store.setTask(bid, String(t.id), 'open', '', { again: false }); // retrying closes it; it waits for the result instead, in the same chat
       return { run: Number(r.run), saw: `I’m trying ${t.directoryName ?? 'the directory'} again now${note ? ', with what you said' : ''}. It waits under With Flash meanwhile, and I’ll write here how it went.` };
     },
     async settle(bid, t, run) {
@@ -1975,7 +1975,7 @@ seoReady.seo_robot = {
   async check(bid, t) {
     const site = String(t.site) as robot.RobotSite;
     const name = robot.ROBOT_SITES[site]?.name ?? 'the site';
-    const r = await robot.lookAgain(site);
+    const r = await robot.lookAgain(site, t.url ? String(t.url) : null);
     if (!r.ok) return { ok: false, saw: `${name}: ${r.why}.`, next: `Press **Open the window**, solve the check there (tick the box, or pick the pictures it asks for), then press **I’ve solved it**.` };
     const next = await robot.carryOn(bid, t);
     return { ok: true, saw: `${name} opens normally in debug Chrome now.${next ? ` ${next}` : ''}` };

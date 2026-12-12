@@ -25,10 +25,25 @@ export function startTask(id: string) {
     return;
   }
   if (t.chat && S.chats.some((c: any) => c.id === t.chat)) { openChat(t.chat); location.replace(`#/flash/${t.chat}`); return; }
-  const c = newChat(t.title, [{ from: 'flash', time: clock(), card: { type: 'task', id } }]);
+  // A task its module raised again after it was closed (app 1.15.1) starts a new chat, saying it came back; the chat of
+  // the time before stays in the list as it was.
+  const msgs: Msg[] = [{ from: 'flash', time: clock(), card: { type: 'task', id, ...(t.round ? { round: t.round } : {}) } }];
+  if (t.round) msgs.push({ from: 'flash', text: cameBack(t) });
+  const c = newChat(t.title, msgs);
   t.chat = c.id; if (t.status === 'open') t.status = 'doing';
   location.replace(`#/flash/${c.id}`);
   taskOpen(t);
+}
+/** "This came back today at 10:21. It was closed on 11 Dec at 17:55; that chat is still in your chats." */
+export function cameBack(t: any) {
+  const at = (iso: string) => {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    return d.toDateString() === new Date().toDateString() ? `today at ${time}` : `on ${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} at ${time}`;
+  };
+  const back = t.back_at ? at(t.back_at) : '', closed = t.closed_at ? at(t.closed_at) : '';
+  return `This came back${back ? ` ${back}` : ''}: it happened again after it was sorted.${closed ? ` The last time was closed ${closed}; that chat is still in your chats.` : ''}`;
 }
 export function taskOpen(t: any) {
   if (t.flow === 'profile') { profOpen(); return; }
@@ -172,6 +187,8 @@ export function mergeTasks(list: any[]) {
   for (const t of list) {
     const mine = S.tasks.find((x: any) => x.id === t.id);
     if (!mine) { S.tasks.push({ chat: '', at: '', ...t }); continue; }
+    // Raised again after it was closed (app 1.15.1): a new time of the task, with its own chat once it's started.
+    if (Number(t.round ?? 0) !== Number(mine.round ?? 0)) { Object.keys(mine).forEach((k) => delete mine[k]); Object.assign(mine, { chat: '', at: '', ...t }); continue; }
     const wasDiscarded = !!mine.discarded_at;
     mine.later = t.later; // Later (app 1.2.0) is the server's
     // With Flash (app 1.5.0) and checks (1.6.0) are the server's too: what Flash is working on, and what it found.

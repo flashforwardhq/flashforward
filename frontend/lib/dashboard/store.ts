@@ -95,6 +95,9 @@ export function toolMeta(id?: string) {
 /** Whether a module/tool is switched on (non-toggleable core/business tasks are always on). */
 export const toolOn = (id?: string) => { const t = id ? tool(id) : null; return t ? !!t.on : true; };
 
+/** Is this chat about this time of the task (app 1.15.1)? A chat from before it was closed and raised again isn't. */
+export const sameRound = (card: any, t: any) => Number(card?.round ?? 0) === Number(t?.round ?? 0);
+
 /** Active approvals in Ready for you (items of turned-off modules stay hidden until turned back on). */
 export const readyItems = () => S.ready.filter((r: any) => toolOn(r.tool));
 /** Open tasks in Ready for you; one moved to later, with Flash, or belonging to an off module waits out of it. */

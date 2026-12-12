@@ -4,6 +4,21 @@ The app's own changes: the loop, approvals, connectors, the database and the das
 own changelog in its folder (`modules/<id>/CHANGELOG.md`). How versions work: [AGENTS.md → Versions](AGENTS.md#versions)
 and [RELEASING.md](RELEASING.md).
 
+## 1.15.1 (2026-12-12)
+
+**A task that comes back gets a new chat.** "Help Flash past a robot check on Google" was solved and closed on 11 Dec;
+Google asked again the next morning, the same task opened again, and "Start with Flash" took you to the finished chat
+ending "The task is closed".
+- `store.setTask`: a finished task its module raises again (a new robot check, Chrome broke again, a sign-in needed
+  again, "Your first plan is stuck" again) gets the next `round`, with `back_at` and `closed_at`; `putTask` keeps them.
+  The dashboard starts a new chat for it, beginning "This came back today at 10:21… The last time was closed on 11 Dec
+  at 17:55; that chat is still in your chats." The old chat stays as it was, its task card marked done.
+- The old chat stays the chat when it should: the task is still open; you reopen it yourself (Bring back, through
+  the dashboard's route, `{ again: false }`); an undo; a flow that closes and reopens it in one go (a directory
+  sign-in retried); and "done, Flash confirms it later" coming back within a day, as promised in that chat.
+- `store.taskChat` finds the chat of this time only, so "it works again" goes to the right chat. A dashboard already
+  open takes a task's new time at once (before, a task reopened by its module stayed "done" there until a reload).
+
 ## 1.15.0 (2026-12-11)
 
 **Merged from main (was 1.3.1 there): module names on tasks, and a module turned off hides its items.**

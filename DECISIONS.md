@@ -6,6 +6,23 @@ Older decisions (before 2026-12-09) are in `GAMEPLAN.md`, `PLAN.md` and `modules
 
 How to add one: date, the decision in plain words, **Why**, and where it's built (version) if it is.
 
+## 2026-12-12
+
+- **A task that comes back after it was closed starts a new chat; the old chat stays as history.** It begins with
+  when it came back and when it was last closed. The old chat stays the task's chat when it's the same piece of work:
+  the task never closed, you reopened it yourself (Bring back), an undo, or Flash bringing back a "done, I'll confirm
+  it later" the same day. **Why:** the robot check task came back the next day and opened the finished chat that
+  ended "The task is closed". *Built: app 1.15.1, SEO 1.16.3.*
+- **In the first plan, a step that got less than half its Google data fails instead of passing as done.** The Ranking
+  watch fails when Google gave fewer than half the target searches; the AI answers check fails when Google or ChatGPT
+  refused it (a robot check, a rate limit, a login wall) before half the questions. What was read is kept, and the
+  step finishes the rest by itself once the cause is fixed (for a robot check, once you solve it and its task closes).
+  A site that was only slow doesn't fail it. **Why:** on 11–12 Dec the Ranking watch read 1 of 10 searches and the
+  AI check got no Google answers; both counted as done, so the competitor study made 1 brief and the first report
+  came out on that thin data. *Built: SEO 1.16.2.*
+- **For a normal user, all of this works from the dashboard:** the robot check is a task in Ready for you, solved once
+  in Debug Chrome, and the steps run again by themselves. Nothing needs the terminal.
+
 ## 2026-12-11
 
 - **When Google refuses Debug Chrome ("403 Forbidden"), Flash never saves it as a result: it gives Google a 2-hour

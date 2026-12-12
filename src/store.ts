@@ -202,7 +202,9 @@ export async function listTasks(bid: number) {
 export async function putTask(bid: number, t: { id?: string; kind: string; title: string; position?: number; [k: string]: unknown }) {
   const { id = newId('t'), kind, title, position = 0, status: _s, note: _n, ...payload } = t as any;
   await q(`INSERT INTO tasks (id, business_id, kind, title, position, payload) VALUES ($1, $2, $3, $4, $5, $6)
-           ON CONFLICT (id) DO UPDATE SET kind = EXCLUDED.kind, title = EXCLUDED.title, payload = EXCLUDED.payload
+           ON CONFLICT (id) DO UPDATE SET kind = EXCLUDED.kind, title = EXCLUDED.title,
+             -- which time this task is (setTask): kept when a module writes the task again
+             payload = EXCLUDED.payload || jsonb_strip_nulls(jsonb_build_object('round', tasks.payload->'round', 'back_at', tasks.payload->'back_at', 'closed_at', tasks.payload->'closed_at'))
            WHERE tasks.business_id = EXCLUDED.business_id`,
   [id, bid, kind, title, position, JSON.stringify(payload)]);
   return id;
@@ -216,11 +218,24 @@ export async function findTask(bid: number, flow: string) {
   const [r] = await q(`SELECT id, status, payload FROM tasks WHERE business_id = $1 AND payload->>'flow' = $2 ORDER BY created_at LIMIT 1`, [bid, flow]);
   return r ?? null;
 }
-export async function setTask(bid: number, id: string, status: 'open' | 'doing' | 'done', note = '') {
-  // Open again (the owner brought it back, or its module raised it again): no longer discarded.
+/**
+ * Open again (the owner brought it back, or its module raised it again): no longer discarded.
+ * A finished task its module raises again (a new robot check, Chrome broke again) is a new time of it (app 1.15.1):
+ * `round` goes up, with when it came back and when it was closed, so the dashboard starts a new chat for it instead of
+ * continuing the finished one. `again: false` keeps the same time: the owner reopening it themselves (Bring back), an
+ * undo, or a flow that closes and reopens it in one go; those carry on in the same chat.
+ */
+export async function setTask(bid: number, id: string, status: 'open' | 'doing' | 'done', note = '', opts: { again?: boolean } = {}) {
+  const again = opts.again !== false;
   const [r] = await q(`UPDATE tasks SET status = $3, note = $4, done_at = CASE WHEN $3 = 'done' THEN now() ELSE NULL END,
-                         discarded_at = CASE WHEN $3 = 'done' THEN discarded_at ELSE NULL END
-                       WHERE business_id = $1 AND id = $2 RETURNING id`, [bid, id, status, note]);
+                         discarded_at = CASE WHEN $3 = 'done' THEN discarded_at ELSE NULL END,
+                         payload = CASE WHEN $5 AND tasks.status = 'done' AND $3 <> 'done'
+                             -- closed as "done, Flash confirms it later" and back within a day: that's the promise kept,
+                             -- in the same chat ("I'll bring it back if it isn't")
+                             AND NOT (coalesce(payload->'flash_note'->>'later', '') = 'true' AND tasks.done_at > now() - interval '1 day')
+                           THEN payload || jsonb_build_object('round', coalesce((payload->>'round')::int, 0) + 1, 'back_at', now(), 'closed_at', tasks.done_at)
+                           ELSE payload END
+                       WHERE business_id = $1 AND id = $2 RETURNING id`, [bid, id, status, note, again]);
   return !!r;
 }
 /** "Later" from a chat or Ready for you: the task leaves Ready for you until `until` (null: back now). */
@@ -465,8 +480,13 @@ export async function putChat(bid: number, id: string, title: string, msgs: unkn
            WHERE chats.business_id = EXCLUDED.business_id`, [id, bid, title.slice(0, 120), JSON.stringify([...msgs, ...keep])]);
 }
 /** The chat a Flash task was opened in (its first message is the task's card), if the owner opened it. */
+/** The chat of this time of the task (app 1.15.1: a task raised again after it was closed has a new chat; the old one
+ *  is history). */
 export async function taskChat(bid: number, taskId: string): Promise<string | null> {
-  const [r] = await q(`SELECT id FROM chats WHERE business_id = $1 AND msgs->0->'card'->>'type' = 'task' AND msgs->0->'card'->>'id' = $2 ORDER BY updated_at DESC LIMIT 1`, [bid, taskId]);
+  const [r] = await q(`SELECT c.id FROM chats c JOIN tasks t ON t.business_id = c.business_id AND t.id = $2
+                       WHERE c.business_id = $1 AND c.msgs->0->'card'->>'type' = 'task' AND c.msgs->0->'card'->>'id' = $2
+                         AND coalesce((c.msgs->0->'card'->>'round')::int, 0) = coalesce((t.payload->>'round')::int, 0)
+                       ORDER BY c.updated_at DESC LIMIT 1`, [bid, taskId]);
   return r ? String(r.id) : null;
 }
 /** Flash writes into a chat by itself (a follow-up reporting back, app 1.5.0). `msg.srv` is its id, so it's added once. */

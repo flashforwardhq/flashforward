@@ -79,3 +79,23 @@ test('every free read asks for help: a robot check anywhere raises the task, and
   const src = (await import('node:fs')).readFileSync(new URL('../modules/seo/lib/data.ts', import.meta.url), 'utf8');
   assert.deepEqual(src.match(/await dbg\.(googleSerp|googleAiMode|chatgpt)\(/g) ?? [], [], 'no debug Chrome read outside free()');
 });
+
+// SEO 1.16.4 (2026-12-12): Google let a popular search ("what is seo") through while it still refused the job's own
+// searches, so the task's window showed no check, "I've solved it" passed, and the next job was refused again.
+test('the robot task opens and re-checks the page the job was refused on, not a fixed one', async () => {
+  const dbg = await import('../modules/seo/lib/debug-chrome.ts');
+  const plain = dbg.serpUrl('ai social media manager');
+  assert.equal(plain, 'https://www.google.com/search?q=ai%20social%20media%20manager&hl=en&gl=us');
+  assert.doesNotMatch(plain, /num=|pws=/, 'Google sends a search with num= or pws=0 to its robot page');
+  assert.equal(robot.robotPage('google', null), robot.ROBOT_SITES.google.url, 'nothing refused yet: the fixed page');
+  assert.equal(robot.robotPage('google', 'https://www.google.com/search?q=saved'), 'https://www.google.com/search?q=saved', 'after a restart: the page saved on the task');
+  dbg.rememberBlocked(plain);
+  assert.equal(robot.robotPage('google', 'https://www.google.com/search?q=saved'), plain, 'this session’s refused page comes first');
+  assert.equal(robot.robotPage('chatgpt', null), robot.ROBOT_SITES.chatgpt.url, 'a Google refusal doesn’t move ChatGPT’s page');
+  await robot.raiseRobot(bid, 'google', await run('rank_watch'));
+  const id = robot.robotTaskId(bid, 'google');
+  assert.equal((await task(id)).url, plain, 'the refused page is saved on the task');
+  await store.setTask(bid, id, 'done');
+  await robot.raiseRobot(bid, 'google', await run('rank_watch'));
+  assert.equal((await task(id)).url, plain, 'and kept when the task comes back');
+});

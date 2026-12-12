@@ -311,7 +311,7 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
   }
   if (what === 'tasks' && id) {
     if (!['open', 'doing', 'done'].includes(b.status)) return json(res, 400, { error: 'status must be open, doing or done' });
-    return json(res, (await store.setTask(bid, id, b.status, b.note ?? '')) ? 200 : 404, { ok: true });
+    return json(res, (await store.setTask(bid, id, b.status, b.note ?? '', { again: false })) ? 200 : 404, { ok: true }); // the owner's own: same chat
   }
   // Flash reads the website (task "Create your business profile"). The dashboard watches /runs/<id>.
   if (what === 'read') {

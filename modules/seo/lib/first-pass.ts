@@ -158,7 +158,10 @@ export async function firstPass(first: FirstRun, done: (step: string) => Promise
   for (const s of steps) {
     let ready = true;
     for (const a of s.after) if (!(await isDone(a))) { ready = false; break; }
-    if (!ready || held(s.step)) { state.set(s.step, false); continue; }
+    if (!ready) { state.set(s.step, false); continue; }
+    // Held (quiet hours, setup, Google's break): nothing new starts, but a step that already finished still counts,
+    // so the step after it isn't held up too (SEO 1.16.2: a done Ranking watch held up the Competitor study).
+    if (held(s.step)) { state.set(s.step, await done(s.step)); continue; }
     const r = await first(s.step, s.label, s.why, s.input);
     state.set(s.step, r === 'done');
     if (r && r !== 'done') due.push({ ...r, maxAttempts: 1 });

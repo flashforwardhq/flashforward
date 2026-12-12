@@ -4,6 +4,37 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a check, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.16.4 (2026-12-12)
+
+Needs app 1.14.0. **A solved robot check stays solved.** Google let a popular search ("what is seo") through while it
+still sent the business's own searches to its robot page. The robot task's window opened that popular search, so the
+owner saw no check, "I've solved it" looked at the same page and passed, and the next Ranking watch was refused after
+1 search, three times in a row.
+- **The task opens and re-checks the page the job was refused on** (`robot.ts → robotPage`, `debug-chrome.ts →
+  rememberBlocked`): this session's refused page, else the one saved on the task (`url`), else the fixed page.
+  "I've solved it" checks the task's own page, not any business's.
+- **Google searches are read at their plain address** (`debug-chrome.ts → serpUrl`): no `num=20` or `pws=0`. Google
+  sent a search carrying them to its robot page while the same search without them opened (and it ignores `num=`
+  since 2025, so nothing was lost). After this, the Ranking watch read all 10 searches.
+
+## 1.16.3 (2026-12-12)
+
+Works with app 1.14.0; the new chat for a task that comes back needs app 1.15.1. A directory sign-in retried and an
+undo of a dropped task reopen it in the same chat (`setTask(…, { again: false })`).
+
+## 1.16.2 (2026-12-12)
+
+Needs app 1.14.0. **The first plan no longer goes on with thin Google data** (owner's call, 2026-12-12). On the first
+real pass the Ranking watch read 1 of 10 searches before Google's robot check, the AI answers check got no Google
+answers, both counted as done, and the first report came out on that.
+- **A step waiting for Google's 30-minute gap still counts as done** (`first-pass.ts → firstPass`): a finished
+  Ranking watch held the Competitor study back until the gap was over, while the Game plan said "Next".
+- **The first Ranking watch fails below half** (`ranks.ts → shortRead`): "Google was read for only 1 of 10 target
+  searches (…). Solve the robot check in Debug Chrome…". What it read is kept; it runs again once the robot task closes.
+- **The first AI answers check fails when a site refused it before half its questions** (a robot check, a rate limit,
+  a login wall; not a slow site), with how many answers were kept. The run after it asks only what's missing: in the
+  first pass an old block isn't carried over and a failed answer is asked again.
+
 ## 1.16.1 (2026-12-11)
 
 Needs app 1.14.0. **Google refusing Debug Chrome** (`lib/google-pause.ts`). In the first real pass, Google answered the

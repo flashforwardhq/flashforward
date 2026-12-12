@@ -11,7 +11,7 @@ import { rivalTask } from './rivals.ts';
 import { isDark, nowText, pageName, parse } from './routing.ts';
 import { profPanel } from './runs.ts';
 import { approveLabel, igPost, modCtx, postMissing, postOn } from './social.ts';
-import { bizName, busyFollowUps, chat, conn, down, drawn, firstSel, fuNew, fuSel, gkey, groupHeads, groupOf, isSoon, laterTasks, listeners, mergeServerMsgs, needDone, needsYou, openTasks, readyItems, render, S, selOk, setDown, state, takeLive, taskTool, toApprove, toast, tool, toolMeta, toolOn } from './store.ts';
+import { bizName, busyFollowUps, chat, conn, down, drawn, firstSel, fuNew, fuSel, gkey, groupHeads, groupOf, isSoon, laterTasks, listeners, mergeServerMsgs, needDone, needsYou, openTasks, readyItems, render, S, sameRound, selOk, setDown, state, takeLive, taskTool, toApprove, toast, tool, toolMeta, toolOn } from './store.ts';
 import { dayName, subjectOf } from './ready-chat.ts';
 import { helpers, mergeTasks, watchRun } from './tasks.ts';
 import { rich } from './util.ts';
@@ -32,7 +32,7 @@ export const shell = {
   }, toast: (msg: string, ic?: string) => toast(msg, ic), render: () => render(),
   version: () => drawn,
   subscribe: (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
-  needsYou: () => needsYou(), toolState: (t: any) => state(t), tool: (id: string) => tool(id), isSoon: (id: string) => isSoon(id), taskTool: (t: any) => taskTool(t), toolMeta: (id?: string) => toolMeta(id), toolOn: (id?: string) => toolOn(id), readyItems: () => readyItems(),
+  needsYou: () => needsYou(), toolState: (t: any) => state(t), tool: (id: string) => tool(id), isSoon: (id: string) => isSoon(id), taskTool: (t: any) => taskTool(t), toolMeta: (id?: string) => toolMeta(id), toolOn: (id?: string) => toolOn(id), readyItems: () => readyItems(), sameRound: (card: any, t: any) => sameRound(card, t),
   nowText: () => nowText(), bizName: () => bizName(), isDark: () => isDark(),
   watchRun: (id: number) => watchRun(id), profTask: () => profTask(), rivalTask: () => rivalTask(),
   toApprove: () => toApprove(), openTasks: () => openTasks(), laterTasks: () => laterTasks(), busyFollowUps: () => busyFollowUps(), dayName: (d: string) => dayName(d), needDone: (n: any) => needDone(n), conn: (id: string) => conn(id),

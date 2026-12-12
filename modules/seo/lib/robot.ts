@@ -38,10 +38,15 @@ export async function raiseRobot(bid: number, site: RobotSite, run?: number | nu
   await store.putTask(bid, {
     id, kind: 'do', title: `Help Flash past a robot check on ${s.name}`, flow: 'seo_robot', tool: 'seo', site, mins: 1,
     sub: `${s.name} showed “are you a robot?” in debug Chrome, the separate signed-out browser Flash uses to ${s.does}. It happens with a new browser. Flash never gets around it: solve it once yourself and Flash carries on.`,
-    unblocks: `Flash can ${s.does}`, resume, after /* not `later`: that's a task moved to another day */, essential: s.essential, why: s.essential ? undefined : 'Optional: without it, ChatGPT is skipped in the AI answers check.',
+    unblocks: `Flash can ${s.does}`, resume, url: dbg.blockedUrl(site) ?? have?.payload?.url, after /* not `later`: that's a task moved to another day */, essential: s.essential, why: s.essential ? undefined : 'Optional: without it, ChatGPT is skipped in the AI answers check.',
   });
   if (!have || have.status === 'done') await store.setTask(bid, id, 'open');
 }
+
+/** The page the robot task opens and looks at again: the one the job was refused on (this session's, else the one saved
+ *  on the task), and only without either the site's fixed page (2026-12-12: Google let "what is seo" through while it
+ *  still refused the job's own searches, so the owner saw no check, the task closed, and the job was refused again). */
+export const robotPage = (site: RobotSite, saved?: string | null) => dbg.blockedUrl(site) ?? (saved || ROBOT_SITES[site].url);
 
 const shown = new Map<RobotSite, string>(); // the tab "Open the window" opened last, per site (1.8.0)
 
@@ -51,21 +56,20 @@ export async function openRobot(bid: number, site: RobotSite) {
   const s = ROBOT_SITES[site];
   if (!s) throw new Error('Unknown site.');
   if (!(await dbg.alive())) await dbg.launch();
-  const tab = await dbg.openTab(s.url, { front: true });
+  const [t] = await q(`SELECT payload->>'url' AS url FROM tasks WHERE business_id = $1 AND id = $2`, [bid, robotTaskId(bid, site)]);
+  const tab = await dbg.openTab(robotPage(site, t?.url), { front: true });
   tab.client.close(); // the tab stays open for the owner; only our connection to it closes
   const before = shown.get(site);
   shown.set(site, tab.id);
   if (before && before !== tab.id) await dbg.closeTab(before);
-  void bid;
   return { ok: true };
 }
 
-/** Look at the site again in debug Chrome: does it open normally now? */
-export async function lookAgain(site: RobotSite): Promise<{ ok: boolean; why: string }> {
-  const s = ROBOT_SITES[site];
+/** Look at the site again in debug Chrome: does it open normally now? `saved`: the page saved on the task. */
+export async function lookAgain(site: RobotSite, saved?: string | null): Promise<{ ok: boolean; why: string }> {
   if (!(await dbg.alive())) return { ok: false, why: 'debug Chrome isn’t running' };
   try {
-    const p = await dbg.readPage(s.url);
+    const p = await dbg.readPage(robotPage(site, saved));
     const why = dbg.blocked(p);
     return why ? { ok: false, why: `it still shows ${why}` } : { ok: true, why: '' };
   } catch (e: any) { return { ok: false, why: String(e.message).slice(0, 200) }; }
