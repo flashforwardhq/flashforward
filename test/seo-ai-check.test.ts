@@ -86,6 +86,7 @@ test('every site answers: complete, nothing blocked', async () => {
 });
 
 test('ChatGPT blocks at question 3: Google carries on, ChatGPT is not asked again, the check is complete', async () => {
+  await S.patchSite(bid, { first_report_at: new Date().toISOString() } as any); // a site past its first pass
   const r = await check((e, n) => { if (e === 'chatgpt' && n === 3) throw new dbg.EngineError('ChatGPT showed a “too many requests” page.', 'blocked'); return 'An answer.'; });
   assert.equal(r.output.complete, true);
   assert.deepEqual(r.output.blocked.chatgpt, { why: 'ChatGPT showed a “too many requests” page.', after: 2, of: 4 });
@@ -124,10 +125,44 @@ test('failed answers are kept but left out of the numbers; no AI Overview is a r
 });
 
 test('both sites blocked: the check stops early and is still complete', async () => {
+  await S.patchSite(bid, { first_report_at: new Date().toISOString() } as any); // a site past its first pass
   const r = await check(() => { throw new dbg.EngineError('The page showed a bot check instead of results.', 'blocked'); });
   assert.equal(r.output.complete, true);
   assert.ok(r.output.blocked.google && r.output.blocked.chatgpt);
   assert.equal((await saved()).length, 2, 'one try on each site, then nothing more');
+});
+
+test('in the first pass (SEO 1.16.0), a check where no engine answered fails with why instead of passing empty', async () => {
+  await assert.rejects(check(() => { throw new dbg.EngineError('The page showed a bot check instead of results.', 'blocked'); }),
+    /^Error: Waiting for you to solve the robot check on Google .*Google refused the AI answers check after 0 of 4 questions .*ChatGPT refused/, 'a robot check: the owner is asked (1.17.0)');
+  await assert.rejects(check(() => { throw new dbg.EngineError('ChatGPT showed a “too many requests” page.', 'blocked'); }),
+    /refused the AI answers check after 0 of 4 questions.*Flash never gets around a block/);
+});
+
+test('in the first pass (SEO 1.16.2), Google’s robot check fails the check; the run after asks only what’s missing', async () => {
+  await S.patchSite(bid, { first_pass: 'report' } as any);
+  const [cut] = await q(`INSERT INTO runs (tool, step, why, dedupe_key, input, business_id, status) VALUES ('seo', 'ai_check', 'x', 'k-first', '{}', $1, 'failed') RETURNING id`, [bid]);
+  const ctx: any = { business: bid, run: Number(cut.id), input: { source: 'debug_chrome' }, signal: new AbortController().signal, progress: () => {}, log: () => {} };
+  const robotWall = async (_b: number, engine: any, question: string) => {
+    if (engine !== 'chatgpt') throw new dbg.EngineError('The page showed a bot check instead of results.', 'blocked');
+    return { engine, query: question, text: 'An answer.', links: [], items: [], source: 'debug_chrome', at: '' } as any;
+  };
+  await assert.rejects(ai.runAiCheck(ctx, { ask: robotWall, pauseMs: 0 }),
+    /^Error: Waiting for you to solve the robot check on Google .* Google refused the AI answers check after 0 of 4 questions \(.*bot check.*\)\. 4 answers kept\.$/);
+  // Solved: the next run (a fill-in) asks Google every question, and ChatGPT none.
+  const asked: string[] = [];
+  const r = await ai.runAiCheck({ ...ctx, run: null, input: { source: 'debug_chrome', fill: true } }, { pauseMs: 0, ask: async (_b, engine, question) => { asked.push(engine); return { engine, query: question, text: 'x', links: [], items: [], source: 'debug_chrome', at: '' } as any; } });
+  assert.equal(asked.filter((e) => e === 'chatgpt').length, 0);
+  assert.equal(asked.length, 8, 'AI Overview and AI Mode, 4 questions each');
+  assert.equal(r.output.complete, true);
+  assert.deepEqual(r.output.blocked, {}, 'the old block isn’t kept in the first pass');
+});
+
+test('in the first pass, a site that was only slow doesn’t fail the check', async () => {
+  await S.patchSite(bid, { first_pass: 'report' } as any);
+  const r = await check((e) => { if (e === 'chatgpt') throw new dbg.EngineError('ChatGPT didn’t answer in time.', 'timeout'); return 'An answer.'; });
+  assert.equal(r.output.complete, true);
+  assert.equal(r.output.blocked.chatgpt?.kind, 'timeout');
 });
 
 test('our own side breaking is a crash, not a complete check', async () => {
@@ -152,6 +187,7 @@ test('every 3 days in the evening from the last complete check; a fill-in the mo
 });
 
 test('a fill-in asks only what the cut-off check didn’t get to, and keeps its blocked site skipped', async () => {
+  await S.patchSite(bid, { first_report_at: new Date().toISOString() } as any); // a site past its first pass
   const qs: any[] = await S.liveQuestions(bid);
   const [cut] = await q(`INSERT INTO runs (tool, step, why, dedupe_key, input, business_id, status, error, output) VALUES ('seo', 'ai_check', 'x', 'k-cut', '{}', $1, 'failed', 'Stopped part-way', $2) RETURNING id`,
     [bid, JSON.stringify({ items: [], blocked: { chatgpt: { why: 'too many requests', after: 1, of: 4 } } })]);

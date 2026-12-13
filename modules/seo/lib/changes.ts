@@ -13,8 +13,9 @@ const JUDGE_DAYS = 30; // the 28 days after, plus Search Console's ~2 days of de
 
 /** Changes that never start a page's wait: links added to a page from elsewhere, site-wide files, layout-wide
  *  structured data. A gate (a broken, blocked or unindexed page) may change during a wait. */
-const NO_WAIT_CHECKS = new Set(['target_links', 'orphan', 'text_links', 'broken_links', 'depth', 'breadcrumbs', 'schema_home', 'robots_txt', 'sitemap', 'llms_txt', 'ai_bots', 'search_bots', 'ai_training']);
-const SITE_FILES = /(^|\/)(robots\.txt|sitemap[^/]*\.xml|llms(-full)?\.txt)$/i;
+const NO_WAIT_CHECKS = new Set(['target_links', 'orphan', 'text_links', 'broken_links', 'depth', 'breadcrumbs', 'schema_home', 'robots_txt', 'sitemap', 'sitemap_pages', 'sitemap_google', 'llms_txt', 'ai_bots', 'search_bots', 'ai_training']);
+// The site's own files, not pages (1.18.0: also a sitemap or robots.txt made in code, like Next's app/sitemap.ts).
+const SITE_FILES = /(^|\/)(robots\.(txt|ts|js)|sitemap[^/]*\.(xml|ts|js|mjs)|llms(-full)?\.txt)$/i;
 export const GATE_CHECKS = new Set(['status', 'noindex', 'canonical', 'broken_links', 'search_bots', 'in_html']);
 /** May this task change a page that's waiting? Only the gates, and undoing a change that made things worse. */
 export const isGate = (t: { check_id?: string | null }) => !!t.check_id && (GATE_CHECKS.has(t.check_id) || /^(gsc|undo):/.test(t.check_id) || t.check_id === 'undo');
@@ -45,7 +46,7 @@ export async function recordChanges(bid: number, it: any, task: any | null) {
   const changes: any[] = it.changes ?? [];
   const siteOnly = changes.length > 0 && changes.every((c) => SITE_FILES.test(String(c.file ?? '')));
   const counts = !siteOnly && !(task?.check_id && (NO_WAIT_CHECKS.has(task.check_id) || /^links:|^stuck:.*:links$/.test(task.check_id)));
-  const newPage = changes.some((c) => c.create) || task?.kind === 'page';
+  const newPage = !siteOnly && (changes.some((c) => c.create) || task?.kind === 'page');
   // A new page went live: its target search now points at it, so the stuck check, the competitor study, Ranking watch
   // and the internal links track follow it from here (it said "new" until now).
   const forSearch = String(task?.check_id ?? '').startsWith('newpage:') ? String(task.check_id).slice(8) : '';

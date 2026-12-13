@@ -13,6 +13,7 @@ import type { Shell } from '../../lib/use-shell.ts';
 import { stamp } from '../../lib/format.ts';
 import { LoopNow, Engine, useLoop } from './Loop.tsx';
 import { AgentCard } from '../agent/AgentSetup.tsx';
+import { HelpCard } from '../../components/ProblemHelp.tsx';
 
 const ZONES = (() => { try { return (Intl as any).supportedValuesOf('timeZone') as string[]; } catch { return ['Asia/Kolkata', 'UTC']; } })();
 const LIMITS: Record<string, number> = { light: 4, normal: 10, busy: 25 };
@@ -94,6 +95,8 @@ export function Settings({ shell }: { shell: Shell }) {
         <LoopNow loop={loop} shell={shell} />
 
         <AgentCard toast={shell.toast} />
+
+        <HelpCard toast={shell.toast} />
 
         <section className="card"><h3><Icon name="code" size={16} /> Your own agents</h3>
           <p className="sm-t">Claude Code, Codex or any agent can use FlashForward from a terminal in the <code>flashforward-platform</code> folder. It works on the business that’s open here. Only you can approve what goes out.</p>

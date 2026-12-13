@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react';
 import { Icon } from './icons.tsx';
 import type { Shell } from '../lib/use-shell.ts';
+import { ProblemHelp } from './ProblemHelp.tsx';
 
 export const LIVE = ['queued', 'running'];
 /** Why a waiting run is held by its business's settings (the server's `wait.kind`), and its icon, as Settings → The loop. */
@@ -60,7 +61,7 @@ export function RunCard({ shell, run: id, kind, title }: { shell: Shell; run: nu
             </div>
           );
         }) : live ? <div className="rn-note">{search ? 'Starting the search…' : kind === 'site' ? 'Opening the site…' : 'Starting…'}</div> : null}
-        {r.status === 'failed' && r.error ? <div className="rn-note err">{r.error}</div> : null}
+        {r.status === 'failed' && r.error ? <><div className="rn-note err">{r.error}</div><ProblemHelp message={String(r.error)} place={title} shell={shell} /></> : null}
       </div>
       <div className="rn-f">
         {live ? (

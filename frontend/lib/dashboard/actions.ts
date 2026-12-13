@@ -5,16 +5,15 @@ import * as api from '../api.ts';
 import { MODULES } from '../modules/index.ts';
 import { addBusiness, loadBusinesses, removeCurrent, switchTo } from './businesses.ts';
 import { cdef, connectTo, submitIg, submitKey } from './connect.ts';
-import { answerPermit, push, say } from './flash.ts';
+import { answerPermit, ask, push, say } from './flash.ts';
 import { ago, answerDeferred, profTask, readFile, runCtl } from './profile.ts';
 import { addRival, rivalTask, rivalsSearch } from './rivals.ts';
 import { go, isDark, parse, resetItem } from './routing.ts';
 import { goesUp, igPost, modCtx, postMissing, postOn } from './social.ts';
 import { bizName, chat, conn, firstSel, fuNew, fuSel, gkey, groupHeads, groupOf, newChat, readyItems, render, S, selOk, taskTool, toast, tool, toolMeta, toolOn } from './store.ts';
-import type { Msg } from './store.ts';
 import { refresh, saveTask, watchRun } from './tasks.ts';
 import { clock, esc } from './util.ts';
-import { bringBack, confirmDo, dayFrom, readyDo, subjectOf } from './ready-chat.ts';
+import { bringBack, checkNow, confirmProposal, declineProposal } from './ready-chat.ts';
 // ---------------------------------------------------------------- actions
 export const current = () => { const list = readyItems(); return list.find((x: any) => x.id === S.sel) ?? list[0]; };
 function reviewBusy(r: any, includeEditing = false) {
@@ -127,25 +126,41 @@ export function section(id: string) {
   return sec;
 }
 
+// ---------------------------------------------------------------- the safety net (app 1.9.0)
+/** "Ask Flash about this" on an error: a new chat with the error; Flash gets a fresh look at this Mac (src/doctor.ts)
+ *  and says what most likely went wrong and how to fix it. When the agent itself can't answer, the checks still show. */
+export async function askAboutError(place: string, message: string) {
+  if (!message.trim()) return;
+  let id = 0;
+  try { id = (await api.noteProblem({ place, message, asked: true })).id; } catch { /* Flash still sees the error in the chat */ }
+  const c = newChat('About an error', [{ from: 'flash', time: clock(), problem: id || undefined,
+    text: `You got this error${place ? ` (${place})` : ''}:\n\n“${message}”\n\nI’ll look at what’s on this Mac and tell you what I think went wrong, and how to fix it.` }]);
+  c.msgs.push({ from: 'you', text: 'What went wrong, and how do I fix it?' });
+  S.drawer = false; S.dock = true; render();
+  void ask(c);
+}
+/** "Copy a report for support": versions, every check, recent failures and errors, keys and emails removed. */
+export async function copyReport() {
+  try {
+    const { text } = await api.supportReport();
+    await navigator.clipboard.writeText(text);
+    toast('Copied the support report. It has no keys, passwords or emails: paste it to whoever helps you with FlashForward.', 'check');
+  } catch (e: any) { toast(`Couldn’t copy it (${esc(e.message)}). Settings → Help shows the report to copy by hand.`, 'alert'); }
+}
+
 export const ACT: Record<string, (arg: string, el: HTMLElement) => void> = {
-  // Ready for you, from any chat (ready-chat.ts): the buttons above the message box, and Flash's DO cards.
-  readyMenu: () => { S.fl.later = !S.fl.later; render(); },
-  readyLater: (a, el) => {
-    const day = a === 'tomorrow' ? dayFrom(1) : a === 'week' ? dayFrom(7) : a === 'month' ? dayFrom('month') : a || (el as HTMLInputElement).value;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
-    S.fl.later = false; render();
-    void readyDo(chat(), 'LATER', day);
-  },
-  readyDiscard: () => { S.fl.later = false; void readyDo(chat(), 'DISCARD', ''); },
-  readyArm: (a) => {
-    const kind = a === 'CHANGE' ? 'CHANGE' : 'RESEARCH';
-    const sub = subjectOf(chat());
-    // An approval talked through already: "Ask for changes" sends what you settled on, as before.
-    if (kind === 'CHANGE' && sub?.kind === 'item' && S.fl.msgs.some((m: Msg) => m.from === 'you')) { ACT.chatEdits('', document.body); return; }
-    S.fl.arm = S.fl.arm === kind ? '' : kind; S.fl.later = false; render();
-    (document.querySelector('.composer .ask-f input') as HTMLInputElement | null)?.focus();
-  },
-  readyConfirm: (a) => { void confirmDo(a); },
+  // arg: JSON {place, message} (module pages build it with h.problem)
+  askError: (a) => { let p: any; try { p = JSON.parse(a); } catch { p = { message: a }; } void askAboutError(String(p?.place ?? ''), String(p?.message ?? '')); },
+  copyReport: () => { void copyReport(); },
+  // The Chrome chain on a module's card (app 1.10.0): open Chrome or Claude in Chrome's page, copy a command, look again.
+  chromeOpen: (a) => { if (a !== 'open_chrome' && a !== 'open_extension') return; void api.chromeAction(a).then(() => setTimeout(() => void refresh(), 1500)).catch((e) => toast(esc(e.message), 'alert')); },
+  chromeReload: () => { void refresh().then(() => toast('Looked again.', 'check')); },
+  // A task's own check, from a card in its chat (app 1.12.0: the Chrome tasks' Check Chrome).
+  taskCheck: (id) => { const t = S.tasks.find((x: any) => x.id === id); if (t) void checkNow(t); },
+  copyText: (a) => { void navigator.clipboard?.writeText(a).then(() => toast('Copied.', 'copy')).catch(() => {}); },
+  // Ready for you, from a chat (ready-chat.ts): Yes / No on what Flash proposed (a typed yes / no does the same).
+  proposalConfirm: (a) => { void confirmProposal(Number(a)); },
+  proposalDecline: (a) => { void declineProposal(Number(a)); },
   laterBack: (a) => { const [what, id] = a.split('|'); void bringBack(what === 'items' ? 'items' : 'tasks', id); },
   taskBack: (id) => {
     const t = S.tasks.find((x: any) => x.id === id);
@@ -185,26 +200,8 @@ export const ACT: Record<string, (arg: string, el: HTMLElement) => void> = {
   fbOpen: (a) => { if (a && reviewBusy(current(), true)) return; S.fb = a as any; S.editing = false; render(); (document.getElementById('fb-text') as HTMLTextAreaElement | null)?.focus(); },
   fuOpen: (a) => { S.fuOpen = Number(a) || 0; S.fuReply = 0; S.drawer = false; render(); },
   fuClose: () => { S.fuOpen = 0; S.fuReply = 0; render(); },
-  // From a chat about an approval: the conversation goes to Flash as "Ask for edits" (a follow-up redrafts it).
   chatMode: (a) => { const c = chat(); if (!c?.msgs[0] || !['ask', 'auto', 'all'].includes(a)) return; c.msgs[0].mode = a; c.updated_at = new Date().toISOString(); render(); },
   permitAnswer: (a) => { const [id, y] = a.split(':'); void answerPermit(Number(id), y === '1'); },
-  chatEdits: () => {
-    const first = S.fl.msgs[0];
-    const r = first?.item ? S.ready.find((x: any) => x.id === first.item) : null;
-    if (!r) { toast('That draft is no longer waiting in To approve.', 'alert'); return; }
-    const plain = (t: string) => String(t ?? '').replace(/[*`>#]/g, '').replace(/\s+/g, ' ').trim();
-    const said = S.fl.msgs.slice(1).filter((m: Msg) => (m.from === 'you' || m.from === 'flash') && m.text)
-      .map((m: Msg) => `${m.from === 'you' ? 'Owner' : 'Flash'}: ${plain(m.text!).slice(0, 700)}`).join('\n').slice(-3500);
-    const text = `We talked about this draft in a chat. Make the changes the owner settled on there:\n${said}`;
-    const ids = (first.items ?? [r.id]).filter((id: string) => S.ready.some((x: any) => x.id === id));
-    for (const id of ids) { const it = takeOut(id); if (it) S.discarded.unshift(it); }
-    first.sent = true;
-    push({ from: 'did', text: 'Sent as edits. Flash is making the changes we discussed; the new version comes back to To approve, with an update on what it did.' });
-    render();
-    api.itemFeedback(ids[0], { kind: 'edit', text, next: 'redo', also: ids.slice(1) })
-      .then(async () => { await refresh(); render(); })
-      .catch((e: any) => { toast(`Couldn’t send that: ${esc(e.message)}`, 'alert'); first.sent = false; void refresh().then(render); });
-  },
   fuReply: (a) => { S.fuReply = Number(a) || 0; render(); if (S.fuReply) (document.getElementById(`fu-text-${S.fuReply}`) as HTMLTextAreaElement | null)?.focus(); },
   fuSend: (a) => {
     const x = S.followups.find((f: any) => f.id === Number(a));
@@ -220,6 +217,16 @@ export const ACT: Record<string, (arg: string, el: HTMLElement) => void> = {
   },
   fuUndo: (a) => {
     api.followUp(Number(a), 'undo').then(async () => { toast('Undone. Everything Flash changed is back as it was.', 'refresh'); await refresh(); render(); }).catch((e: any) => toast(esc(e.message), 'alert'));
+  },
+  // What Flash would also do (app 1.7.0): "Yes, do it" / "No thanks" on the update. Pressing Yes is the owner's yes.
+  fuOffer: (a) => {
+    const [id, y] = String(a).split(':');
+    const x = S.followups.find((f: any) => f.id === Number(id));
+    if (!x?.result?.offer || x.result.offer.state !== 'open') return;
+    x.result.offer.state = 'running'; render();
+    api.followUpOffer(Number(id), y === '1')
+      .then(async (r: any) => { toast(y === '1' ? esc(r?.text || 'Done.') : 'Okay, nothing changed.', y === '1' ? 'check' : 'x'); await refresh(); render(); })
+      .catch(async (e: any) => { toast(esc(e.message), 'alert'); await refresh(); render(); });
   },
   fuSeen: (a) => {
     const x = S.followups.find((f: any) => f.id === Number(a));
@@ -326,7 +333,7 @@ export const ACT: Record<string, (arg: string, el: HTMLElement) => void> = {
     const body = r.kind === 'post' || r.kind === 'email' ? String(r.text ?? '').slice(0, 1500) : '';
     const head = simpleKind(r) ? sumOf(g).headline : r.title;
     const pages = g.map((x: any) => x.page).filter(Boolean);
-    const text = `This is waiting for your OK in Ready for you: **${head}** (${simpleKind(r) ? qLabel(g) : r.label ?? r.kind}).${r.summary ? `\n\n${tidy(r.summary)}` : ''}${pages.length ? `\n\n${pages.length > 1 ? 'Pages' : 'Page'}: ${pages.join(', ')}` : ''}${changes ? `\n\nThe changes:\n${changes}` : ''}${body ? `\n\n${body}` : ''}${why ? `\n\nWhy:\n${why}` : ''}\n\nAsk me anything about it: why, what I'd change, or what happens if you approve.`;
+    const text = `This is waiting for your OK in Ready for you: **${head}** (${simpleKind(r) ? qLabel(g) : r.label ?? r.kind}).${r.summary ? `\n\n${tidy(r.summary)}` : ''}${pages.length ? `\n\n${pages.length > 1 ? 'Pages' : 'Page'}: ${pages.join(', ')}` : ''}${changes ? `\n\nThe changes:\n${changes}` : ''}${body ? `\n\n${body}` : ''}${why ? `\n\nWhy:\n${why}` : ''}\n\nAsk me anything about it: why, what I'd change, or what happens if you approve. Or tell me what to do: approve it, change something, do it another day, or skip it. I’ll check with you before I do anything.`;
     newChat(`About: ${String(head).slice(0, 40)}`, [{ from: 'flash', time: clock(), text, item: r.id, items: g.map((x: any) => x.id) }]);
     S.drawer = false; S.dock = true; render();
     (document.getElementById('dock-in') as HTMLInputElement | null)?.focus();

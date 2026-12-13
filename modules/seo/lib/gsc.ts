@@ -47,6 +47,11 @@ async function api(tok: string, path: string, body?: unknown) {
   return r;
 }
 
+/** The sitemaps submitted for a property (1.18.0): read-only, so the audit can say whether Google has the sitemap. */
+export async function sitemaps(tok: string, property: string) {
+  const r = await api(tok, `/sites/${encodeURIComponent(property)}/sitemaps`);
+  return (r.sitemap ?? []).map((x: any) => ({ path: String(x.path ?? ''), lastDownloaded: x.lastDownloaded || undefined, errors: Number(x.errors ?? 0) || 0, warnings: Number(x.warnings ?? 0) || 0, pending: !!x.isPending }));
+}
 /** The properties the service account was added to. */
 export async function listSites(tok: string): Promise<{ siteUrl: string; permissionLevel: string }[]> {
   return ((await api(tok, '/sites')).siteEntry ?? []).filter((s: any) => s.permissionLevel !== 'siteUnverifiedUser');

@@ -135,7 +135,8 @@ const git = async (dir: string, ...args: string[]) => (await run('git', ['-C', d
  */
 export async function readFolder(raw: string) {
   const dir = expand(String(raw ?? '').trim()).replace(/\/+$/, '');
-  if (!raw || !existsSync(dir) || !statSync(dir).isDirectory()) throw new Error(`There’s no folder at ${raw || '(empty)'}. Paste the full path, like ~/Sites/my-website.`);
+  if (!String(raw ?? '').trim()) throw new Error('Press Choose folder… and pick the folder with your website’s code, or type its full path, like ~/Sites/my-website.');
+  if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new Error(`There’s no folder at ${raw}. Press Choose folder… and pick it, or type its full path, like ~/Sites/my-website.`);
   let top = '';
   try { top = await git(dir, 'rev-parse', '--show-toplevel'); } catch { throw new Error('That folder isn’t a git checkout. Flash publishes approved changes with git, so it needs the folder you cloned from GitHub (or your host).'); }
   // Run in the folder itself: git lists only what's under it, relative to it.

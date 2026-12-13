@@ -26,6 +26,23 @@ export function htmlToText(html: string): string {
   return s.split('\n').map((l) => l.replace(/[ \t ]+/g, ' ').trim()).filter((l) => l && l !== '-' && l !== '|').join('\n').replace(/\n{3,}/g, '\n\n');
 }
 
+/** Why a website couldn't be read, in plain words with what to do (app 1.14.0). Before, the interview said
+ *  "Something went wrong while reading acme.com: Flash found nothing." */
+export function whyUnreadable(host: string, e: any, textLength?: number): string {
+  const code = String(e?.cause?.code ?? e?.code ?? ''), msg = String(e?.message ?? e ?? '');
+  const status = Number(/^\d{3}$/.test(msg) ? msg : 0);
+  if (textLength != null && !e) return `The home page of ${host} has almost no text a program can read (it’s drawn by scripts).`;
+  if (/ENOTFOUND/.test(code)) return `There’s no website at ${host}. Check the address (the spelling, .com or .in…).`;
+  if (/EAI_AGAIN/.test(code)) return `${host} couldn’t be looked up: this Mac may be offline. Check the internet connection.`;
+  if (/CERT|SSL|TLS|SELF_SIGNED|UNABLE_TO_VERIFY/i.test(code + msg)) return `${host}’s security certificate is broken, so it can’t be read safely. Whoever runs the website can renew it.`;
+  if (/ECONNREFUSED|ECONNRESET|ETIMEDOUT|UND_ERR|TimeoutError|aborted due to timeout/i.test(code + msg + (e?.name ?? ''))) return `${host} didn’t answer: it may be down or slow. Open it in your browser to check.`;
+  if ([401, 403, 429, 503].includes(status)) return `${host} blocks programs from reading it (it answered ${status}), often a protection like Cloudflare.`;
+  if (status === 404 || status === 410) return `${host} answered “page not found”. Check the address.`;
+  if (status >= 500) return `${host} had an error of its own (${status}). Try again later.`;
+  if (/not a web page/.test(msg)) return `${host} isn’t a web page (it sent a file). Check the address.`;
+  return `${host} couldn’t be read (${msg.slice(0, 80) || 'no answer'}).`;
+}
+
 /** Fetch one page and read it. */
 export async function readPage(url: string, signal?: AbortSignal): Promise<Page> {
   const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'text/html,*/*' }, redirect: 'follow', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20_000)]) : AbortSignal.timeout(20_000) });

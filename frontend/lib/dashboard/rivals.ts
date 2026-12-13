@@ -78,11 +78,12 @@ export function rivalsStep(t: any, raw: string) {
     f('I’m still searching. I’ll show you what I found when I’m done, or say **stop** to stop here.', { chips: ['Stop'] });
     return;
   }
-  if (/^(done|looks right|save|keep)/.test(x)) { void rivalsKeep(t); return; }
-  if (/^skip/.test(x)) { doneTask(t, 'Skipped.', 'Skipped. My suggestions stay on the Competitors page, so you can review them any time.', { type: 'link', href: '#/competitors', label: 'Open Competitors' }); return; }
-  if (/^search again|^find more/.test(x)) { void rivalsSearch(t); return; }
-  // A website, an @handle or "add <name>" typed here goes on the list; anything else is a question for Flash.
-  const m = raw.trim().match(/^add\s+(.+)$/i);
-  if (m || /^@\w+$/.test(raw.trim()) || /^(https?:\/\/)?[\w-]+(\.[\w-]+)+\/?$/i.test(raw.trim())) { void addRival({ name: m ? m[1] : raw }, t); return; }
+  // The chips act at once (pressing one is the owner's yes). Typed words go to Flash (app 1.7.0), which proposes: add
+  // the competitors they name, keep the list, or skip it, and it runs once they say yes. A website typed here used to
+  // be added at once, and "done…" or "skip…" anywhere at the start acted.
+  const s = raw.trim();
+  if (s === 'Done') { void rivalsKeep(t); return; }
+  if (s === 'Skip for now') { doneTask(t, 'Skipped.', 'Skipped. My suggestions stay on the Competitors page, so you can review them any time.', { type: 'link', href: '#/competitors', label: 'Open Competitors' }); return; }
+  if (s === 'Search again') { void rivalsSearch(t); return; }
   void ask(chat());
 }

@@ -9,6 +9,7 @@ import { cAv } from './social.ts';
 import { S, chat, conn, newChat, render, toast } from './store.ts';
 import { doneTask, refresh, runLive, saveTask, watchRun } from './tasks.ts';
 import { clock, esc } from './util.ts';
+import { proposeIn } from './ready-chat.ts';
 // ---------------------------------------------------------------- connecting (Flash tasks "Connect …")
 // Each tool lists what it needs; the server turns a missing one into a Flash task. Flash shows the steps and a
 // key box: the key goes straight to the server (never into the chat, never to Claude) and is checked there.
@@ -83,7 +84,12 @@ export function watchIg(t: any, run: number) {
   });
 }
 export function connectStep(t: any, raw: string) {
-  if (/^(it.s )?(done|connected)/i.test(raw)) { void refresh().then(() => { if (connTask((t.conns ?? [])[0])) push({ from: 'flash', time: clock(), text: 'It isn’t connected yet. Paste the key in the box above, and I’ll check it.' }); render(); }); return; }
+  // "It's done" (app 1.7.0): the same as everywhere, a check of whether it's connected now, proposed first. The key
+  // itself only ever goes in the card's box.
+  if (/^(it.s |i.ve |i have )?(done|connected|added it|sorted)/i.test(raw.trim())) {
+    const c = S.chats.find((x: any) => x.id === t.chat);
+    if (c) { void proposeIn(c, [{ do: 'check' }], 'Check whether it’s connected now, and close this task if it is'); return; }
+  }
   void ask(chat());
 }
 /** Go to the setup task for a connector (or a chat with its setup card when there's no task for it). */

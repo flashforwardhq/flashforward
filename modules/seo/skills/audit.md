@@ -26,3 +26,9 @@ bring buyers (services, pricing, comparisons, the home page) matter more than le
 
 **Who does it:** Flash can change anything in the site's code (titles, descriptions, text, markup, links, robots.txt,
 the sitemap). Only the owner can do things outside the code: the host's settings, Search Console, a decision.
+
+**The sitemap.** No sitemap (a new site often has none) is a high-impact Flash task: Flash makes one from the pages the
+audit found. Wrong pages in it, pages missing from it, missing dates and a robots.txt without its Sitemap line are Flash
+tasks too (one task for all of them, check `sitemap_pages`, `sitemap` or `robots_txt`, whichever is worst). "Google has
+read your sitemap" failing is the owner's: in Search Console → Sitemaps, submit the sitemap's address (or open it to
+see Google's errors); Flash checks again with next week's indexing report.

@@ -1,5 +1,6 @@
 'use client';
 // Small pieces every React screen shares. Same markup and classes as the old screens (styles/app.css applies).
+import { inBrowser } from '../lib/browser.ts';
 import { FILES } from '../lib/logos.ts';
 import { KINDS } from '../lib/data.ts';
 import { Icon, Mark } from './icons.tsx';
@@ -63,7 +64,7 @@ export const RivalAv = ({ name }: { name: string }) => <span className="rv-av c-
  *  data-act, handled by a document listener), placed with no box
  *  of its own. React sets it again only when the string changes, so what the owner types into it stays. */
 export const Html = ({ html, className }: { html: string; className?: string }) =>
-  html ? <div className={className} style={className ? undefined : { display: 'contents' }} dangerouslySetInnerHTML={{ __html: html }} /> : null;
+  html ? <div className={className} style={className ? undefined : { display: 'contents' }} dangerouslySetInnerHTML={{ __html: inBrowser(html) }} /> : null;
 
 /** Text with its line breaks. */
 export const Lines = ({ text }: { text: string }) => <>{String(text ?? '').split('\n').map((l, i) => <span key={i}>{i ? <br /> : null}{l}</span>)}</>;

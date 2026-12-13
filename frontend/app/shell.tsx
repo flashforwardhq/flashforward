@@ -187,7 +187,7 @@ export function Welcome({ shell }: { shell: Shell }) {
   const theme = <button className="icon-btn theme-btn" onClick={shell.on('theme')} aria-label={`Switch to ${dark ? 'light' : 'dark'} mode`} title={`${dark ? 'Light' : 'Dark'} mode`}><Icon name={dark ? 'sun' : 'moon'} size={15} /></button>;
   if (!agent.state) return <div className="welcome"><Mark size={44} /><p className="muted">{agent.error ? `Couldn’t load: ${agent.error}` : 'Loading…'}</p></div>;
   if (needsSetup(agent.state) || editing) {
-    return <div className="welcome welcome-agent"><Mark size={44} /><AgentSetup agent={agent} editing={editing} onDone={() => setEditing(false)} /><div className="welcome-t">{theme}</div></div>;
+    return <div className="welcome welcome-agent"><Mark size={44} /><AgentSetup agent={agent} shell={shell} editing={editing} onDone={() => setEditing(false)} /><div className="welcome-t">{theme}</div></div>;
   }
   return (
     <div className="welcome"><Mark size={44} /><h1>Welcome to Flash<em>Forward</em></h1>

@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { setOwnerBrowser } from '../browser.ts';
 import { icon } from '../icons.ts';
 import * as api from '../api.ts';
 import { MODULES, type Helpers, type Flow, type FlowCtx } from '../modules/index.ts';
@@ -10,9 +11,10 @@ import { rivalsOpen, rivalsStep } from './rivals.ts';
 import { go } from './routing.ts';
 import { runCard } from './runs.ts';
 import { loadDoc, md } from './social.ts';
-import { S, chat, conn, newChat, openChat, openTasks, render, taskTool, toast, toolMeta, toolOn } from './store.ts';
+import { chat, conn, mergeServerMsgs, newChat, openChat, openTasks, render, S, takeLive, taskTool, toast, toolMeta, toolOn } from './store.ts';
 import type { Msg } from './store.ts';
 import { clock, esc } from './util.ts';
+import { checkNow, proposeIn } from './ready-chat.ts';
 // ---------------------------------------------------------------- tasks done together in a Flash chat
 export function startTask(id: string) {
   const t = S.tasks.find((x: any) => x.id === id);
@@ -24,19 +26,35 @@ export function startTask(id: string) {
     return;
   }
   if (t.chat && S.chats.some((c: any) => c.id === t.chat)) { openChat(t.chat); location.replace(`#/flash/${t.chat}`); return; }
-  const c = newChat(t.title, [{ from: 'flash', time: clock(), card: { type: 'task', id } }]);
+  // A task its module raised again after it was closed (app 1.15.1) starts a new chat, saying it came back; the chat of
+  // the time before stays in the list as it was.
+  const msgs: Msg[] = [{ from: 'flash', time: clock(), card: { type: 'task', id, ...(t.round ? { round: t.round } : {}) } }];
+  if (t.round) msgs.push({ from: 'flash', text: cameBack(t) });
+  const c = newChat(t.title, msgs);
   t.chat = c.id; if (t.status === 'open') t.status = 'doing';
   location.replace(`#/flash/${c.id}`);
   taskOpen(t);
+}
+/** "This came back today at 10:21. It was closed on 11 Dec at 17:55; that chat is still in your chats." */
+export function cameBack(t: any) {
+  const at = (iso: string) => {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    return d.toDateString() === new Date().toDateString() ? `today at ${time}` : `on ${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} at ${time}`;
+  };
+  const back = t.back_at ? at(t.back_at) : '', closed = t.closed_at ? at(t.closed_at) : '';
+  return `This came back${back ? ` ${back}` : ''}: it happened again after it was sorted.${closed ? ` The last time was closed ${closed}; that chat is still in your chats.` : ''}`;
 }
 export function taskOpen(t: any) {
   if (t.flow === 'profile') { profOpen(); return; }
   if (t.flow === 'competitors') { rivalsOpen(t); return; }
   if (t.flow === 'connect') { connectOpen(t); return; }
   if (t.flow === 'retry_step') { retryOpen(t); return; }
+  if (t.flow === 'chrome') { chromeOpen(t); return; }
   const f = flowOf(t);
   if (f) { f.flow.open(t, f.ctx); return; }
-  push({ from: 'flash', time: clock(), text: `**${esc(t.title)}**${t.sub ? `\n\n${esc(t.sub)}` : ''}\n\nTell me when it’s done, or ask me about it.`, chips: ['It’s done'] });
+  push({ from: 'flash', time: clock(), text: `**${esc(t.title)}**${t.sub ? `\n\n${esc(t.sub)}` : ''}\n\nTell me when it’s done, ask me about it, or tell me to do it another day.`, chips: ['It’s done'] });
 }
 export function doneTask(t: any, note: string, text: string, card?: any) {
   t.status = 'done'; t.note = note; t.at = clock();
@@ -50,27 +68,39 @@ export function taskStep(t: any, raw: string) {
   if (t.flow === 'competitors') { rivalsStep(t, raw); return; }
   if (t.flow === 'connect') { connectStep(t, raw); return; }
   if (t.flow === 'retry_step') { retryStep(t, raw); return; }
+  if (t.flow === 'chrome') { chromeStep(t, raw); return; }
   const f = flowOf(t);
   if (f) { if (!f.flow.say?.(t, raw, f.ctx)) void ask(chat()); return; }
-  if (/^it.s done|^done/.test(x)) { doneTask(t, 'Done.', 'Thanks. Marked as done.'); return; }
+  // A task of the core's own: "it's done" is proposed like everything else, and closes once the owner says yes.
+  if (/^it.s done|^done/.test(x)) { const c = S.chats.find((y: any) => y.id === t.chat); if (c) void proposeIn(c, [{ do: 'done' }], 'Mark this task done'); return; }
   void ask(chat());
 }
 
 // "<step> keeps failing" (src/first-run.ts): a first-time step failed on 3 days, so the loop stopped trying and asks.
 function retryOpen(t: any) {
-  push({ from: 'flash', time: clock(), text: `**${esc(t.title)}**\n\n${esc(t.sub ?? '')}\n\nI’ve stopped trying by myself. Fix what the error points at if you can (or ask me about it), then try again.`, chips: ['Try again now', 'Not now'] });
+  push({ from: 'flash', time: clock(), text: `**${esc(t.title)}**\n\n${esc(t.sub ?? '')}\n\nFix what it points at (or ask me about it), then press Try again or tell me it’s sorted. I try it again, and this task closes only once it works.`, chips: ['Try again now', 'Not now'] });
 }
 function retryStep(t: any, raw: string) {
   const x = raw.toLowerCase();
-  if (/^try again/.test(x)) {
-    api.runStep(t.tool, t.step, (t.input as Record<string, unknown>) ?? {}).then(({ run }) => {
-      doneTask(t, 'Tried again', 'Started it again; you can follow it in Activity. If it fails again, this task comes back with the new reason.', run ? { type: 'run', run, title: 'Trying again' } : undefined);
-      if (run) watchRun(run);
-      render();
-    }).catch((e) => { push({ from: 'flash', time: clock(), text: `I couldn’t start it: ${esc(e.message)}` }); render(); });
-    return;
-  }
+  // The button: the task's check at once (app 1.6.0). It stays open until the step works (it used to close on start).
+  if (raw.trim() === 'Try again now') { void checkNow(t); return; }
   if (/^not now/.test(x)) { push({ from: 'flash', time: clock(), text: 'OK. It waits here until you try again.' }); return; }
+  void ask(chat());
+}
+
+// The Chrome tasks (app 1.12.0, src/chrome-tasks.ts): "Connect Chrome…" and "Chrome stopped working for Flash". The
+// chat shows the Chrome checklist (the `chrome` card: what's fine, the first thing to fix, a button where FlashForward
+// can do it), and Check Chrome runs the task's check: a job, and the task closes only if Chrome really works.
+function chromeOpen(t: any) {
+  const broken = t.id.startsWith('t-chrome-broken-');
+  push({ from: 'flash', time: clock(), text: `**${esc(t.title)}**\n\n${esc(t.sub ?? '')}\n\n${broken
+    ? 'Here’s what I can see on this Mac. Fix the first thing marked, then press **Check Chrome**: I open a test page in Chrome, type and click. If it works, this task closes and the jobs that need Chrome carry on.'
+    : 'Here’s what Flash needs, one step at a time. Do the first one that isn’t ticked, then press **Check Chrome**: I open a test page in Chrome, type and click. If it works, this task closes.'}`,
+  card: { type: 'chrome', id: t.id }, chips: ['Check Chrome', 'Not now'] });
+}
+function chromeStep(t: any, raw: string) {
+  if (raw.trim() === 'Check Chrome') { void checkNow(t); return; }
+  if (/^not now/i.test(raw.trim())) { push({ from: 'flash', time: clock(), text: 'OK. It waits here. You can also press Check Chrome in Settings → Agent and Chrome.' }); return; }
   void ask(chat());
 }
 
@@ -138,10 +168,11 @@ export async function refresh() {
     const st = await api.loadState();
     if (st.business.id !== S.business?.id) return;
     S.business = st.business; S.biz = st.biz; S.rivals = st.rivals; S.activity = st.activity;
-    S.ready = st.ready; S.laterItems = st.laterItems ?? []; S.approved = st.approved; S.discarded = st.discarded;
-    S.ideas = st.ideas ?? []; S.docs = st.docs ?? []; S.rivalPosts = st.rivalPosts ?? []; S.followups = st.followups ?? []; S.connDefs = st.connDefs ?? S.connDefs; S.mods = st.mods ?? {}; S.version = st.version ?? ''; S.modules = st.modules ?? [];
+    S.ready = st.ready; S.laterItems = st.laterItems ?? []; takeLive(st); S.approved = st.approved; S.discarded = st.discarded;
+    S.ideas = st.ideas ?? []; S.docs = st.docs ?? []; S.rivalPosts = st.rivalPosts ?? []; S.followups = st.followups ?? []; S.connDefs = st.connDefs ?? S.connDefs; S.mods = st.mods ?? {}; S.version = st.version ?? ''; setOwnerBrowser(st.browser); S.modules = st.modules ?? [];
     S.conns = connsFrom(st);
     mergeTasks(st.tasks);
+    mergeServerMsgs(st.chats); // what Flash wrote into chats by itself (a report, a check's result)
     api.rebase(S);
   } catch { /* the next poll catches up */ }
 }
@@ -157,8 +188,12 @@ export function mergeTasks(list: any[]) {
   for (const t of list) {
     const mine = S.tasks.find((x: any) => x.id === t.id);
     if (!mine) { S.tasks.push({ chat: '', at: '', ...t }); continue; }
+    // Raised again after it was closed (app 1.15.1): a new time of the task, with its own chat once it's started.
+    if (Number(t.round ?? 0) !== Number(mine.round ?? 0)) { Object.keys(mine).forEach((k) => delete mine[k]); Object.assign(mine, { chat: '', at: '', ...t }); continue; }
     const wasDiscarded = !!mine.discarded_at;
     mine.later = t.later; // Later (app 1.2.0) is the server's
+    // With Flash (app 1.5.0) and checks (1.6.0) are the server's too: what Flash is working on, and what it found.
+    mine.with_flash = t.with_flash; mine.flash_note = t.flash_note; mine.checking = t.checking;
     if (t.status === 'done' && mine.status !== 'done') { mine.status = 'done'; mine.note = t.note; mine.discarded_at = t.discarded_at; }
     else if (t.status !== 'done' && mine.status === 'done' && t.flow === 'seo_setup') mine.status = t.status; // something was disconnected: the task is open again
     // A task you discarded that its module raised again (the server cleared discarded_at): open here too.
@@ -181,6 +216,9 @@ export function helpers(): Helpers {
     askFlash: (title, text) => { newChat(title, [{ from: 'flash', time: clock(), text }]); S.dock = true; render(); (document.getElementById('dock-in') as HTMLInputElement | null)?.focus(); },
     tell: (t, text, card, chips) => { tpush(t, { from: 'flash', time: clock(), text, card, chips }); render(); },
     did: (t, text) => { tpush(t, { from: 'did', text }); render(); },
+    propose: (t, steps, sayIt) => { const c = S.chats.find((x: any) => x.id === t?.chat); if (c) void proposeIn(c, steps, sayIt); },
+    check: (t) => { void checkNow(t); },
+    problem: (message, place) => !String(message ?? '').trim() ? '' : `<div class="problem-help">${api.businessId() ? `<button class="btn sm" data-act="askError" data-arg="${esc(JSON.stringify({ place, message: String(message).slice(0, 1200) }))}">${icon('sparkle', 12)} Ask Flash about this</button>` : ''}<button class="btn sm ghost" data-act="copyReport">Copy a report for support</button></div>`,
     finish: (t, note, text) => {
       if (t.chat && t.chat === S.chatId) doneTask(t, note, text);
       else { t.status = 'done'; t.note = note; tpush(t, { from: 'did', text: `Done · ${t.title}` }, { from: 'flash', time: clock(), text }); }

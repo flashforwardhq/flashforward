@@ -24,7 +24,7 @@ import * as store from '../../src/store.ts';
 import * as conn from '../../src/connectors.ts';
 import { writeFile, writeDoc, readText, exists, ageDays, today, isoWeek, slug } from '../../src/files.ts';
 import { q } from '../../src/db.ts';
-import { collectPhotos, canRender, renderSlides } from '../../src/media.ts';
+import { collectPhotos, canRender, noRenderMessage, renderSlides } from '../../src/media.ts';
 import { type Tool, type Planned } from '../../src/tools/types.ts';
 import { PURPOSES, PURPOSE, planOf, mergePlan, weekCounts, ymd, dateOf, addDays, type Purpose } from './lib/plan.ts';
 import * as data from './lib/data.ts';
@@ -38,12 +38,16 @@ import { writePost } from './lib/write-post.ts';
 import { routes } from './lib/routes.ts';
 
 // ---------------------------------------------------------------- the tool
+/** Follow-up actions that make a new draft (app 1.7.0): REMAKE comes back to Ready for you for the owner's OK, so it runs
+ *  at once. SKIP_DAY and DROP_IDEA are offered first: the owner says yes before a day loses its post or an idea goes. */
+export const socialDrafts: readonly string[] = ['REMAKE'];
+
 export const social: Tool = {
   id: 'social',
   name: 'Social posts',
   // This module's version: bump it with every change here (AGENTS.md → Versions). Changes: CHANGELOG.md in this folder.
-  version: '1.2.1',
-  requires: '1.0.0',
+  version: '1.3.2',
+  requires: '1.16.0',
   // The Usage page's forecast: posts to make in the next 7 days, plus the weekly research and learn.
   async expect(b) {
     const now = new Date();
@@ -197,7 +201,7 @@ export const social: Tool = {
         const bid = ctx.business!;
         const b = (await store.getBusinessRow(bid))!;
         const p = planOf(b.settings);
-        if (!canRender()) throw new Error('Google Chrome isn’t installed, so FlashForward can’t draw previews.');
+        if (!canRender()) throw new Error(noRenderMessage('previews'));
         const handle = (await conn.secretOf(bid, 'instagram_api'))?.data?.username ?? '';
         let n = 0;
         for (const s of listStyles().filter((x) => x.usable && x.sample)) {

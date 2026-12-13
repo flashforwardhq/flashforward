@@ -42,7 +42,7 @@ export const business: Tool = {
         if (!bid) throw new Error('No business.');
         const url = String(input.url ?? '');
         const host = store.hostOf(url);
-        const out = { url, host, name: '', line: '', items: [] as any[], facts: [] as any[], err: '' };
+        const out = { url, host, name: '', line: '', items: [] as any[], facts: [] as any[], err: '', why: '' };
         const label = (src: string) => (src.startsWith('/') ? `${host}${src === '/' ? '' : src}` : src || host);
         await readSite(url, (e: any) => {
           if (e.t === 'note') out.items.push({ k: 'note', text: e.text });
@@ -53,6 +53,7 @@ export const business: Tool = {
           if (e.t === 'name') { out.name = String(e.name ?? ''); out.line = String(e.line ?? ''); }
           if (e.t === 'fact') out.facts.push({ section: e.section, text: e.text, src: label(String(e.source ?? '')), from: String(e.source ?? ''), guess: e.confidence === 'guess' });
           if (e.t === 'error') out.err = String(e.msg ?? '');
+          if (e.t === 'why') out.why = String(e.msg ?? '');
           progress(out);
         }, signal);
         progress(out);
@@ -65,6 +66,8 @@ export const business: Tool = {
           if (!signal.aborted) await competitorTask(bid);
         }
         if (!out.facts.length && out.err) throw new Error(out.err);
+        // Nothing read and no error (1.14.0): say why, so the interview doesn't say only "Flash found nothing".
+        if (!out.facts.length && !signal.aborted) throw new Error(`${out.why || `Flash couldn’t find anything about the business on ${host}.`} You can try another address, or tell Flash about the business yourself.`);
         const pages = out.items.filter((x) => x.k === 'row' && x.status === 'ok').length;
         return { summary: `Read ${host}: ${out.facts.length} facts from ${pages} page${pages === 1 ? '' : 's'}`, output: out };
       },

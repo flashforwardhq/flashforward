@@ -34,26 +34,33 @@
 // an Ads account. The later volume read enters the requested keywords.
 import { homedir } from 'node:os';
 import { readFile, stat } from 'node:fs/promises';
-import { basename } from 'node:path';
 import { relay } from '../../src/flash.ts';
 import { AGENTS, defaultAgent, savedAgent } from '../../src/agents.ts';
 import { agentChrome } from '../../src/chrome.ts';
-import { withDownloadChallenge } from '../../src/agent-setup.ts';
-import type { ThinkOptions } from '../../src/brain.ts';
-import { startNow } from '../../src/heartbeat.ts';
+import { checkChromeNow, chromeFailed, withDownloadChallenge } from '../../src/agent-setup.ts';
+import { chooseFolder } from '../../src/choose-folder.ts';
+import { chainState, chromeChain, saveAsMessage } from '../../src/chrome-doctor.ts';
+import type { ThinkOptions, ThinkResult } from '../../src/brain.ts';
+import { startNow, loopState } from '../../src/heartbeat.ts';
 import * as store from '../../src/store.ts';
 import { runSummarize, unsummed } from './lib/summary.ts';
 import { seoFollowUp, asksBack } from './lib/followup.ts';
 import { startFollowUp } from '../../src/followup.ts';
 import { q } from '../../src/db.ts';
-import { firstRun } from '../../src/first-run.ts';
-import { firstPass, REPORT_PASS, passRows } from './lib/first-pass.ts';
+import { firstRun, RETRY_HOUR, FAIL_DAYS } from '../../src/first-run.ts';
+import { businessLoop, inQuiet } from '../../src/loop-settings.ts';
+import { brokenId, connectId } from '../../src/chrome-tasks.ts';
+import { firstPass, REPORT_PASS, passRows, passNext, FIX_SIGNALS, stuckText, type PassStep } from './lib/first-pass.ts';
 import { runFirstReport } from './lib/first-report.ts';
 import { secretOf, disconnect } from '../../src/connectors.ts';
 import { today, isoWeek } from '../../src/files.ts';
 import type { Tool, StepContext } from '../../src/tools/types.ts';
+import type { FollowUpDrafts, ReadyHookMap } from '../../src/ready-hooks.ts';
 import * as S from './lib/store.ts';
-import { syncSetup, claudeExtension } from './lib/setup.ts';
+import * as acct from './lib/gsc-account.ts';
+import { syncSetup, claudeExtension, passGate } from './lib/setup.ts';
+import * as gp from './lib/google-pause.ts';
+import { checkProof } from './lib/check.ts';
 import { siteUrl, readHome, sitemapUrls, fileFor, readFolder, readGithub, platformFromFiles } from './lib/site.ts';
 import * as gsc from './lib/gsc.ts';
 import * as dbg from './lib/debug-chrome.ts';
@@ -67,6 +74,7 @@ import * as dl from './lib/downloads.ts';
 import { combineGscExports, GSC_ZIP_LIMIT, gscExportName, readGscExport } from './lib/gsc-export.ts';
 import { accountChoices, accountFromUrl, checkDedicatedPlanner, plannerUrl, PLANNER_URL, readyPlanner, sameName, showPlannerTab,
   plannerProfile, rememberedPlanner, type PlannerAccount, type PlannerProfile, type PlannerState } from './lib/planner.ts';
+import { ADS_SETUP_PHASES, adsSetupNote, adsSetupPhase, plannerFileProblem, type AdsSetupPhase } from './lib/ads-setup.ts';
 import { publishFixes, verifyLive, undoFix, toPublish, BLOCK_TASK, unblockChat, deployChat } from './lib/publish.ts';
 import { runRankWatch, rankHistory, weekOf } from './lib/ranks.ts';
 import * as idx from './lib/indexing.ts';
@@ -76,6 +84,7 @@ import { runStudy } from './lib/study.ts';
 import { runReview } from './lib/review.ts';
 import * as trust from './lib/trust.ts';
 import * as bl from './lib/backlinks.ts';
+import * as robot from './lib/robot.ts';
 
 const READ_ONLY_CHROME = ['tabs_context_mcp', 'tabs_create_mcp', 'navigate', 'get_page_text', 'find', 'read_page', 'tabs_close_mcp'];
 const ADS_CHROME = { origins: ['https://ads.google.com'] };
@@ -122,7 +131,10 @@ async function work(ctx: StepContext, o: Pick<ThinkOptions, 'prompt' | 'chrome' 
   ctx.progress(out);
   return r;
 }
-const chromeDown = (err: string) => `Flash couldn’t use the connected browser. Check Settings → Agent and Chrome. ${err}`.trim();
+/** Why a Chrome run failed, in plain words with what to do (app 1.8.0, src/chrome-doctor.ts): never "check the setup". */
+const chromeDown = async (r: Pick<ThinkResult, 'error' | 'text' | 'chrome'>) => chromeFailed(r, (await savedAgent())?.id ?? defaultAgent(), 'SEO & AEO · Chrome');
+/** A Chrome run that ended without its answer line: a Chrome tool failing is the reason, else `fallback`. */
+const noAnswer = async (r: ThinkResult, fallback: string) => r.ok && !r.chrome?.errors?.length ? fallback : chromeDown(r);
 const openTab = 'Open a tab of your own (tabs_context_mcp with createIfEmpty true, then tabs_create_mcp).';
 
 async function checkGoogleDownloads(ctx: StepContext, force = false) {
@@ -133,6 +145,10 @@ async function checkGoogleDownloads(ctx: StepContext, force = false) {
   const check = (await S.getSite(bid)).checks.google_download;
   if (!force && check?.ok && check.revision === revision) return;
   try {
+    // The owner's Chrome asks where to save each file (1.14.0): every export would wait for a window nobody answers.
+    // Said before an agent run is spent on it.
+    const asking = agent === 'claude' ? dl.askingProfiles() : [];
+    if (asking.length) throw new Error(saveAsMessage(asking));
     ctx.progress({ items: [{ k: 'note', text: 'Checking the connected Chrome with a small local download.' }] });
     await withDownloadChallenge(async (probe) => {
       const since = Date.now();
@@ -146,7 +162,7 @@ async function checkGoogleDownloads(ctx: StepContext, force = false) {
       if (!result.ok) throw new Error(`${AGENTS[agent].name} couldn’t run the Chrome check. Open Settings → Agent and Chrome to check its sign-in or connection. ${result.error}`.trim());
       const file = await dl.newDownload(since, new RegExp('^' + probe.filename.replace('.', '\\.') + '$'), new Set(), 8_000, result.downloadDir);
       if (!file || dl.readText(file).trim() !== probe.id) {
-        throw new Error('FlashForward couldn’t read the test download. Check for a Save dialog in the connected Chrome or choose Upload ZIP to import the report.');
+        throw new Error(`FlashForward couldn’t read the test download. ${dl.noDownloadHelp(result.downloadDir)} Or choose Upload ZIP to import the report.`);
       }
       dl.cleanExports([file], result.downloadDir);
     });
@@ -182,10 +198,11 @@ ${saved ? `The remembered account route has ocid=${saved.ocid} and customer ID $
 ${requested ? `The owner chose advertiser customer ID ${requested.id}. Select only that row if it is an exact match.` : 'In the picker, select a row automatically only if it matches the remembered customer ID or, with no remembered account, is the only non-manager row whose name exactly matches the business.'}
 Otherwise leave the picker open and return the account rows. When signed out, leave sign-in open and report signed_out. If you are on an Ads overview and can see a clearly labeled Keyword Planner link for the same account, open it. Only navigate, read, select an authorized account or open Keyword Planner. Never enter credentials or click anything that changes campaigns, billing or account settings.
 Report ready only after seeing Discover new keywords or Get search volume and forecasts. Use the actual account-scoped URL and current tab ID from tabs_context_mcp. Do not close the tab.
-Return one line: PLANNER {"status":"ready|choose_account|signed_out|needs_browser","tab":"<numeric tab id>","url":"<current Planner URL if ready>","name":"<account name as shown>","picked":"<customer ID if you clicked its row>","choices":[{"id":"000-000-0000","name":"<visible account name>","manager":false}]}.
+When Google Ads shows no account to open instead (it offers "New Google Ads account", "Welcome to Google Ads", a first campaign or "Switch to Expert Mode"), report no_ads_account; when it asks for payment or billing details, report billing; when it says the account is suspended, report suspended. Don't click anything on those pages: the owner does them. Put up to 300 characters of the page's visible heading and message in "page".
+Return one line: PLANNER {"status":"ready|choose_account|signed_out|needs_browser|no_ads_account|billing|suspended","page":"<visible heading and message, when not ready>","tab":"<numeric tab id>","url":"<current Planner URL if ready>","name":"<account name as shown>","picked":"<customer ID if you clicked its row>","choices":[{"id":"000-000-0000","name":"<visible account name>","manager":false}]}.
 ${DATA}`,
   }, (key, value) => { if (key === 'PLANNER') result = value; }, { items: [] });
-  if (!result && !r.ok) throw new Error(chromeDown(r.error));
+  if (!result && !r.ok) throw new Error(await chromeDown(r));
   const tab = /^\d+$/.test(String(result?.tab ?? '')) ? String(result.tab) : retained || undefined;
   if (result?.status === 'ready' && typeof result.name === 'string') {
     const candidate = accountFromUrl(result.url, result.name);
@@ -203,12 +220,16 @@ ${DATA}`,
   }
   if (result?.status === 'choose_account') return { ok: false, phase: 'choose_account', tab, choices: accountChoices(result.choices), note: 'Which Google Ads account should Flash remember for this business?' };
   if (result?.status === 'signed_out') return { ok: false, phase: 'signed_out', tab, note: 'Sign in to Google in the Chrome tab I left open, then select Continue.' };
+  // No Ads account, its payment page or a suspended account (1.14.0): the agent's status, else the page's own words.
+  const setup: AdsSetupPhase | undefined = ADS_SETUP_PHASES.includes(result?.status) ? result.status : adsSetupPhase(String(result?.page ?? '').slice(0, 300));
+  if (setup) return { ok: false, phase: setup, tab, note: adsSetupNote(setup) };
   return { ok: false, phase: 'needs_browser', tab, note: 'Open Tools → Planning → Keyword Planner in the business’s Ads account, then select Continue.' };
 }
 
-async function saveGscExport(bid: number, site: S.Site, property: string, source: 'chrome' | 'upload', reports: ReturnType<typeof readGscExport>[]) {
+async function saveGscExport(bid: number, site: S.Site, property: string, source: 'chrome', reports: ReturnType<typeof readGscExport>[]) {
   const data = combineGscExports(reports);
-  const totals = { ...data.totals, via: source, at: new Date().toISOString() };
+  // A bigger property (1.12.0): the totals and searches cover the whole domain; the card says so.
+  const totals = { ...data.totals, via: source, at: new Date().toISOString(), ...(acct.propertyFit(property, site.url) === 'bigger' ? { wider: property } : {}) };
   await S.saveGsc(bid, 'chrome', data, { siteUrl: site.url, property, source, totals });
   if (source === 'chrome' && site.gsc_via !== 'key') {
     await store.setConnector(bid, 'gsc', { status: 'on', account: `${property.replace(/^sc-domain:/, '')} · read in Chrome`, secret: null, data: { property, via: 'chrome' } });
@@ -267,9 +288,10 @@ Write one line: KP {"downloaded": true or false, "note": "<anything wrong, under
 Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write nothing else.`,
   }, (k, o) => { if (k === 'KP') out.kp = o; }, out);
   const file = r.ok ? await dl.newDownload(since, /\.csv$/i, new Set(), 20_000, r.downloadDir) : null;
-  if (!file) throw new Error(r.ok ? `Flash couldn't find the Keyword Planner export${out.kp?.note ? ` (${out.kp.note})` : ''}. ${r.downloadDir ? 'Try again in FlashForward Chrome.' : 'Check your Chrome Downloads settings and allow FlashForward to read the download folder.'}` : chromeDown(r.error));
+  if (!file) throw new Error(r.ok ? `Flash couldn't find the Keyword Planner export${out.kp?.note ? ` (${out.kp.note})` : ''}. ${dl.noDownloadHelp(r.downloadDir)}` : await chromeDown(r));
   const text = dl.readText(file);
-  const tbl = dl.table(dl.parseCsv(text, text.includes('\t') ? '\t' : ','), [/^Keyword$/i, /^Avg\. monthly searches$/i]);
+  const csv = dl.parseCsv(text, text.includes('\t') ? '\t' : ',');
+  const tbl = dl.table(csv, [/^Keyword$/i, /^Avg\. monthly searches$/i]);
   for (const x of tbl) {
     if (!x.Keyword) continue;
     const range = x['Avg. monthly searches'] ?? '';
@@ -278,7 +300,7 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
   }
   if (!opts.out) out.rows = rows;
   ctx.progress(out);
-  if (!rows.length) throw new Error('Flash downloaded the Keyword Planner file but found no keywords in it.');
+  if (!rows.length) throw new Error(plannerFileProblem(csv)); // another language, or empty (1.14.0)
   if (ideas) rows.sort((a, b) => (b.volume ?? -1) - (a.volume ?? -1));
   // From the Keywords tab: keep the numbers on the keywords (only ones we have; Planner may spell them its own way).
   if (opts.save) {
@@ -301,8 +323,15 @@ async function pullGscByKey(bid: number) {
   if (!sec?.key || !s.gsc_property) throw new Error('Search Console isn’t connected by key.');
   const tok = await gsc.accessToken(gsc.parseKey(sec.key));
   const d = await gsc.pull(tok, s.gsc_property);
+  // A bigger property (1.12.0): only the site's own pages; the totals cover the whole domain (the card says so).
+  const wider = acct.propertyFit(s.gsc_property, s.url) === 'bigger';
+  if (wider) {
+    const host = new URL(s.url).hostname.replace(/^www\./, '');
+    const mine = (r: any) => { try { const n = new URL(String(r.keys?.[0] ?? '')).hostname; return n === host || n.endsWith(`.${host}`); } catch { return false; } };
+    d.pages = d.pages.filter(mine);
+  }
   await S.saveGsc(bid, 'key', d);
-  await S.patchSite(bid, { gsc_totals: { ...d.totals, via: 'key', at: new Date().toISOString() } });
+  await S.patchSite(bid, { gsc_totals: { ...d.totals, via: 'key', at: new Date().toISOString(), ...(wider ? { wider: s.gsc_property } : {}) } });
   return d.totals;
 }
 
@@ -343,18 +372,23 @@ const selfPlanner = (ctx: StepContext): PlannerRead => async (words, out, mode) 
 /** When a step last finished for the business (null: never). */
 /** Chrome steps that need the owner signed in to Google (Search Console, Keyword Planner). */
 const GOOGLE_STEPS = ['gsc_chrome', 'gsc_read', 'index_watch', 'kw_planner', 'planner_check', 'planner_volumes', 'research'];
-const SIGNED_OUT = /sign(ed)? in|log(ged)? ?in|logged out|signed out|choose an account|session expired/i;
 async function googleSignIn(bid: number) {
   const id = `t-seo-google-signin-${bid}`;
   const last = await q(`SELECT DISTINCT ON (step) step, status, error, input FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = ANY($2) AND status IN ('done', 'failed')
                         ORDER BY step, id DESC`, [bid, GOOGLE_STEPS]);
-  const out = last.filter((r: any) => r.status === 'failed' && SIGNED_OUT.test(String(r.error ?? '')));
+  // Only a signed-out Google (1.11.0): not an account that can't see the site, nor Claude in Chrome signed out.
+  const out = last.filter((r: any) => r.status === 'failed' && acct.googleSignedOut(r.error));
   const [have] = await q(`SELECT status FROM tasks WHERE business_id = $1 AND id = $2`, [bid, id]);
   if (out.length) {
     const r = out[0];
     if (!have || have.status === 'done') {
-      await store.putTask(bid, { id, kind: 'fix', title: 'Sign in to Google in FlashForward’s Chrome', flow: 'retry_step', tool: 'seo', step: r.step, input: r.input ?? {}, mins: 2,
-        sub: `Google signed FlashForward’s Chrome out, so ${out.map((x: any) => STEP_NAMES[x.step] ?? x.step).filter((v: string, i: number, a: string[]) => a.indexOf(v) === i).join(' and ')} can’t be read. Open FlashForward’s Chrome, sign in with the Google account that has Search Console and Google Ads, then press Try again. Last error: ${String(r.error).slice(0, 200)}`,
+      // With Claude Code, Flash works in the owner's own Chrome profile (Claude in Chrome), not FlashForward's.
+      const own = ((await savedAgent())?.id ?? defaultAgent()) === 'claude';
+      const where = own ? 'Chrome (the profile with Claude in Chrome)' : 'FlashForward’s Chrome';
+      const account = (await S.getSite(bid)).gsc_account;
+      const what = out.map((x: any) => STEP_NAMES[x.step] ?? x.step).filter((v: string, i: number, a: string[]) => a.indexOf(v) === i).join(' and ');
+      await store.putTask(bid, { id, kind: 'fix', title: own ? 'Sign in to Google in Chrome' : 'Sign in to Google in FlashForward’s Chrome', flow: 'retry_step', tool: 'seo', step: r.step, input: r.input ?? {}, mins: 2,
+        sub: `Google isn’t signed in, in ${where}, so Flash can’t read ${what}. Sign in to Google there${account ? ` as ${account}` : ' with the account that has Search Console and Google Ads'} (gmail.com or SEO & AEO → Setup → Connect Google → Sign in to Google), then press Try again. Flash never signs in for you. Last error: ${String(r.error).slice(0, 200)}`,
         unblocks: 'Search Console numbers, Keyword Planner and the indexing check' });
       if (have) await store.setTask(bid, id, 'open');
     }
@@ -363,7 +397,7 @@ async function googleSignIn(bid: number) {
 const STEP_NAMES: Record<string, string> = { gsc_chrome: 'Search Console', gsc_read: 'Search Console', index_watch: 'the indexing report', kw_planner: 'Keyword Planner', planner_check: 'Keyword Planner', planner_volumes: 'Keyword Planner', research: 'Keyword Planner' };
 
 const lastDone = async (bid: number, step: string) =>
-  ((await q(`SELECT max(ended_at) AS at FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = $2 AND status = 'done'`, [bid, step]))[0]?.at ?? null) as Date | null;
+  ((await q(`SELECT max(ended_at) AS at FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = $2 AND status = 'done' AND ${COMPLETE}`, [bid, step]))[0]?.at ?? null) as Date | null;
 /** A new site's monthly research (1.5.0): the same required steps in order, Search Console → seeds → Keyword Planner →
  *  Google → choosing. A round starts from the first Tuesday of the month, 10:00, at least 3 weeks after the last research;
  *  each step starts once the one before it has finished in this round; one that fails is tried again the next day. */
@@ -391,13 +425,145 @@ async function passState(bid: number, site: S.Site) {
   if (site.first_pass !== 'report') return null;
   const last: Record<string, any> = {};
   for (const p of REPORT_PASS) {
-    const [done] = await q(`SELECT status, summary, error, coalesce(ended_at, started_at, created_at) AS at FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = $2 AND status = 'done' ORDER BY id DESC LIMIT 1`, [bid, p.step]);
-    last[p.step] = done ?? (await S.lastRun(bid, p.step).then((r: any) => r && { status: r.status, summary: r.summary, error: r.error, at: r.ended_at ?? r.started_at ?? r.created_at }));
+    const [done] = await q(`SELECT status, summary, error, coalesce(ended_at, started_at, created_at) AS at FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = ANY($2) AND status = 'done' AND ${COMPLETE} ORDER BY id DESC LIMIT 1`, [bid, passSteps(p.step)]);
+    // A run that stopped for Google's pace (1.17.0) isn't done: it shows as carrying on, with when.
+    last[p.step] = done ?? (await S.lastRun(bid, p.step).then((r: any) => r && { status: r.status === 'done' && r.output?.carried ? 'queued' : r.status, summary: r.summary, error: r.error, carried: !!r.output?.carried, at: r.ended_at ?? r.started_at ?? r.created_at }));
   }
   const failing = new Set((await q(`SELECT payload->>'step' AS step FROM tasks WHERE business_id = $1 AND id LIKE 't-failing-seo-%' AND status <> 'done'`, [bid])).map((r: any) => r.step));
   const [n] = await q(`SELECT count(*)::int AS n FROM seo_tasks WHERE business_id = $1 AND status = 'noted'`, [bid]);
-  return { reportAt: site.first_report_at, steps: passRows(REPORT_PASS, last, failing), noted: n?.n ?? 0 };
+  if (site.first_report_at) return { reportAt: site.first_report_at, steps: passRows(REPORT_PASS, last, failing), noted: n?.n ?? 0 };
+  // What the rows add before the first report (1.16.0): the setup it waits for, why a queued step hasn't started, the
+  // steps "Your first plan is stuck" asks about, and quiet hours.
+  const [b] = await q(`SELECT settings FROM businesses WHERE id = $1`, [bid]);
+  const l = businessLoop(b?.settings ?? {});
+  const [stuck] = await q(`SELECT payload FROM tasks WHERE business_id = $1 AND id = $2 AND status <> 'done'`, [bid, stuckId(bid)]);
+  const reasons: Record<string, string> = Object.fromEntries(Object.entries(last).filter(([, r]) => r?.carried).map(([st, r]) => [st, String(r.summary ?? '')]));
+  if (Object.values(last).some((r) => r?.status === 'queued'))
+    for (const w of (await loopState(bid))?.waiting ?? []) if (w.tool === 'seo') reasons[w.step] ??= w.reason;
+  const more0: { pauses?: Record<string, string> } = {};
+  const google = await gp.googleWait();
+  const at = google ? google.until.toLocaleTimeString('en-GB', { timeZone: l.tz, hour: '2-digit', minute: '2-digit' }) : '';
+  const pauses = google ? Object.fromEntries([...gp.GOOGLE_READERS].map((st) => [st, `Starts at ${at}: ${google.why}`])) : undefined;
+  // A robot check waiting for the owner (1.17.0) holds the steps that read that site.
+  for (const site of ['google', 'chatgpt'] as const) if (await robot.waitingOn(site))
+    for (const st of robotSteps(site)) Object.assign((more0.pauses ??= {}), { [st]: `Waiting for you: ${robot.waitMessage(site)}` });
+  const more = { gate: await passGate(bid, site), reasons, stuck: new Set<string>(stuck?.payload?.steps ?? []), quietUntil: inQuiet(l) ? l.quiet.to : undefined, pauses: { ...(pauses ?? {}), ...(more0.pauses ?? {}) } };
+  return { reportAt: site.first_report_at, steps: passRows(REPORT_PASS, last, failing, more), noted: n?.n ?? 0 };
 }
+
+// ---------------------------------------------------------------- a new site's first pass (1.16.0, owner's call 2026-12-11)
+/** Other steps whose success counts for a step of the pass: any Search Console read that worked is step 2's. */
+const PASS_ALSO: Record<string, string[]> = { gsc_read: ['gsc_chrome', 'gsc_sync'] };
+const passSteps = (step: string) => [step, ...(PASS_ALSO[step] ?? [])];
+/** The tasks that already ask the owner about one cause; while one is open, "Your first plan is stuck" isn't added. */
+const specificTasks = (bid: number) => [connectId(bid), brokenId(bid), `t-seo-google-signin-${bid}`, `t-agent-signin-${bid}`, robot.robotTaskId(bid, 'google'), robot.robotTaskId(bid, 'chatgpt')];
+const stuckId = (bid: number) => `t-seo-firstpass-${bid}`;
+
+/** When the cause of a failed step was last fixed (lib/first-pass.ts → FIX_SIGNALS): a check passed, a task closed. */
+async function fixedAt(bid: number, step: string, s: S.Site): Promise<Date | null> {
+  const sig = FIX_SIGNALS[step] ?? [];
+  const ok = (id: string) => (s.checks?.[id]?.ok ? s.checks[id].at : null);
+  const times: unknown[] = [], tasks: string[] = [];
+  if (sig.includes('agent')) tasks.push(`t-agent-signin-${bid}`);
+  if (sig.includes('chrome')) { times.push(ok('claude_chrome')); tasks.push(connectId(bid), brokenId(bid)); }
+  if (sig.includes('google')) tasks.push(`t-seo-google-signin-${bid}`);
+  if (sig.includes('gsc')) times.push(ok('gsc_sites'), s.gsc_totals?.at);
+  if (sig.includes('planner')) times.push(ok('planner'));
+  if (sig.includes('debug_chrome')) times.push(ok('debug_chrome'), await gp.pauseEnded()); // Google's break is over
+  if (sig.includes('robot')) tasks.push(robot.robotTaskId(bid, 'google'), robot.robotTaskId(bid, 'chatgpt'));
+  if (tasks.length) times.push((await q(`SELECT max(done_at) AS at FROM tasks WHERE business_id = $1 AND id = ANY($2) AND status = 'done'`, [bid, tasks]))[0]?.at);
+  const ms = times.map((t) => (t ? new Date(t as string).getTime() : 0)).filter((x) => x > 0);
+  return ms.length ? new Date(Math.max(...ms)) : null;
+}
+
+/**
+ * One step of a new site's pass: 'done', null (waiting, running, not its time) or the job to queue. Instead of
+ * firstRun(): a failed step whose cause was fixed runs again at once, and the owner is asked by one task for the whole
+ * pass. The pass is work the owner set up, so its jobs don't wait for the daily limit (`now`, as a job they start;
+ * they still count toward it), and a failed one is tried once more 5 minutes later before the owner is asked.
+ */
+async function passRun(b: { id: number; settings: Record<string, any> }, p: { step: string; why: string; input?: Record<string, unknown> }, s: S.Site): Promise<'done' | ReturnType<typeof passJob> | null> {
+  const runs = await q(`SELECT id, step, status, error, input, coalesce(output ? 'carried', false) AS carried, coalesce(ended_at, created_at) AS at FROM runs
+                        WHERE business_id = $1 AND tool = 'seo' AND step = ANY($2) ORDER BY id DESC LIMIT 100`, [b.id, passSteps(p.step)]);
+  if (runs.some((r: any) => r.status === 'done' && !r.carried)) return 'done';
+  if (runs.some((r: any) => r.status === 'queued' || r.status === 'running')) return null;
+  const mine = runs.filter((r: any) => r.step === p.step);
+  // Carrying on (1.17.0, owner's call 2026-12-12): a step that stopped for Google's pace, or at a robot check the owner
+  // has since solved, carries on where it stopped (input.carry, lib/carry.ts), at once (plan() holds it while Google's
+  // pace or the robot check still holds). These waits are never a failed day and never "Your first plan is stuck".
+  const last = mine[0];
+  const carry = (r: any) => ({ ...p, input: { ...(p.input ?? {}), carry: Number(r.input?.carry) || Number(r.id) } });
+  if (last && (last.carried || (last.status === 'failed' && gp.isPace(last.error))))
+    return passJob(b.id, carry(last), `${p.why} (carrying on where it stopped)`, `carry:${last.id}`);
+  if (last && last.status === 'failed' && robot.WAIT_RE.test(String(last.error ?? ''))) {
+    if (await robot.waitingOn(/on ChatGPT/.test(last.error) ? 'chatgpt' : 'google')) return null;
+    return passJob(b.id, carry(last), `${p.why} (you solved the robot check: carrying on)`, `robot:${last.id}`);
+  }
+  const next = passNext(mine.filter((r: any) => !waitRun(r)), { fixedAt: await fixedAt(b.id, p.step, s), now: new Date(), tz: businessLoop(b.settings).tz, retryHour: RETRY_HOUR, failDays: FAIL_DAYS });
+  if (next === 'done' || next === null) return next;
+  if (next.kind === 'first') return passJob(b.id, p, p.why, 'first');
+  if (next.kind === 'fixed') return passJob(b.id, p, `${p.why} (the cause was fixed: trying again)`, `fixed:${next.at}`);
+  return passJob(b.id, p, `${p.why} (trying again)`, `retry:${next.day}`);
+}
+/** A run that stopped to wait (Google's pace, a robot check for the owner), not one that failed (1.17.0). */
+const waitRun = (r: { status: string; error?: string | null }) => r.status === 'failed' && (gp.isPace(r.error) || robot.WAIT_RE.test(String(r.error ?? '')));
+/** A run that finished its work: not one that stopped for Google's pace and carries on in another (1.17.0). */
+const COMPLETE = `NOT coalesce(output ? 'carried', false)`;
+/** The pass's steps that read a site in Debug Chrome: held while its robot check waits for the owner (1.17.0). */
+const robotSteps = (site: 'google' | 'chatgpt') => (site === 'google' ? [...gp.GOOGLE_READERS] : ['ai_check']);
+const passJob = (bid: number, p: { step: string; input?: Record<string, unknown> }, why: string, key: string) =>
+  ({ step: p.step, why, key: `seo.${p.step}:${bid}:${key}`, business: bid, input: { ...(p.input ?? {}), now: true }, maxAttempts: 2 });
+
+/** The pass's steps that failed and wait for the owner: not done, last run failed, not held by setup. */
+async function stuckSteps(bid: number, gate: string): Promise<(PassStep & { error: string; at: Date })[]> {
+  const all = REPORT_PASS.flatMap((p) => passSteps(p.step));
+  const rows = await q(`SELECT DISTINCT ON (step) step, status, error, coalesce(ended_at, created_at) AS at FROM runs
+                         WHERE business_id = $1 AND tool = 'seo' AND step = ANY($2) ORDER BY step, id DESC`, [bid, all]);
+  const done = new Set((await q(`SELECT DISTINCT step FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = ANY($2) AND status = 'done' AND ${COMPLETE}`, [bid, all])).map((r: any) => r.step));
+  const by = new Map(rows.map((r: any) => [r.step, r]));
+  // Google refusing Debug Chrome for now (1.16.1) isn't the owner's to fix: Flash waits and carries on by itself. Only
+  // when it happened 3 times in a day for a step does the owner hear about it.
+  const refused = new Map((await q(`SELECT step, count(*)::int AS n FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = ANY($2) AND status = 'failed'
+                                     AND error ~* $3 AND ended_at > now() - interval '24 hours' GROUP BY step`, [bid, all, gp.PAUSED_RE.source])).map((r: any) => [r.step, r.n]));
+  const waitsForGoogle = (step: string) => gp.PAUSED_RE.test(String(by.get(step)?.error ?? '')) && (refused.get(step) ?? 0) < 3;
+  return REPORT_PASS.filter((p) => !passSteps(p.step).some((x) => done.has(x)) && by.get(p.step)?.status === 'failed' && !(gate && p.step !== 'audit') && !waitsForGoogle(p.step) && !waitRun(by.get(p.step)))
+    .map((p) => ({ ...p, error: String(by.get(p.step).error ?? ''), at: new Date(by.get(p.step).at) }));
+}
+
+/**
+ * "Your first plan is stuck" (1.16.0): one task for the whole pass, at once when a step fails (after its own retry),
+ * saying what failed and why, with Try again. Not added while a task about the cause is open (Chrome, Google sign-in,
+ * a robot check, the agent signed out). It closes by itself once every step it asked about has worked.
+ */
+async function syncStuck(bid: number, gate: string) {
+  const id = stuckId(bid);
+  const failed = await stuckSteps(bid, gate);
+  const [t] = await q(`SELECT status, done_at, payload FROM tasks WHERE business_id = $1 AND id = $2`, [bid, id]);
+  if (!failed.length) {
+    if (t && t.status !== 'done') {
+      const asked: string[] = t.payload?.steps ?? [];
+      const left = (await Promise.all(asked.map((st) => everDoneAny(bid, passSteps(st))))).some((d) => !d);
+      const waiting = left && (await q(`SELECT 1 FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = ANY($2) AND status IN ('queued', 'running') LIMIT 1`, [bid, asked])).length;
+      if (!left || !waiting) await store.setTask(bid, id, 'done', left ? 'Nothing is failing now' : 'It works again: the first plan carries on');
+    }
+    return;
+  }
+  const sub = stuckText(failed);
+  const steps = failed.map((f) => f.step);
+  const newest = Math.max(...failed.map((f) => f.at.getTime()));
+  if (t?.status === 'open') {
+    if (t.payload?.sub !== sub || String(t.payload?.steps) !== String(steps)) await store.patchTask(bid, id, { sub, steps });
+    return;
+  }
+  if (t && t.done_at && new Date(t.done_at).getTime() >= newest) return; // closed after these failures: wait for a new one
+  const [other] = await q(`SELECT 1 FROM tasks WHERE business_id = $1 AND id = ANY($2) AND status <> 'done' LIMIT 1`, [bid, specificTasks(bid)]);
+  if (other) return;
+  await store.putTask(bid, { id, kind: 'fix', title: 'Your first plan is stuck', flow: 'retry_step', tool: 'seo', step: 'pass_retry', input: {}, mins: 2, sub, steps,
+    unblocks: 'Your first SEO report and the Game plan' });
+  if (t) await store.setTask(bid, id, 'open');
+}
+const everDoneAny = async (bid: number, steps: string[]) =>
+  !!(await q(`SELECT 1 FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = ANY($2) AND status = 'done' AND ${COMPLETE} LIMIT 1`, [bid, steps]))[0];
 /** Has this step ever finished for the business? The weekly and monthly runs start after the first pass (src/first-run.ts). */
 const everDone = async (bid: number, step: string) =>
   !!(await q(`SELECT 1 FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = $2 AND status = 'done' LIMIT 1`, [bid, step]))[0];
@@ -405,7 +571,7 @@ const everDone = async (bid: number, step: string) =>
 export const seo: Tool = {
   id: 'seo', name: 'SEO & AEO',
   // This module's version: bump it with every change here (AGENTS.md → Versions). Changes: CHANGELOG.md in this folder.
-  version: '1.3.0', requires: '1.3.0',
+  version: '1.18.1', requires: '1.16.0',
   steps: {
     google_download: {
       label: 'Checking Chrome downloads', manual: true, thinks: true, timeoutMs: 3 * 60_000,
@@ -414,18 +580,24 @@ export const seo: Tool = {
         return { summary: 'Chrome downloaded a test file and FlashForward read it.' };
       },
     },
+    // "It's done" on one of the owner's Game plan tasks (1.5.0): its proof, checked on the live site before it closes.
+    check_proof: {
+      label: 'Checking what you did', thinks: true, manual: true, lane: 'long', timeoutMs: 8 * 60_000,
+      run: (ctx) => checkProof(ctx),
+    },
     check_chrome: {
       label: 'Checking the connected Chrome', thinks: true, manual: true, timeoutMs: 4 * 60_000,
       async run(ctx) {
         const bid = ctx.business!;
         const agent = (await savedAgent())?.id ?? defaultAgent();
         const profiles = agent === 'claude' ? claudeExtension() : [];
-        if (agent === 'claude' && !profiles.length) {
-          const note = 'The Claude extension isn’t installed in Chrome on this computer.';
-          await S.setCheck(bid, 'claude_chrome', { ok: false, note, installed: false, agent });
-          throw new Error(`${note} Install it from claude.com/chrome, sign in, then check again.`);
-        }
         const out: any = { items: [] };
+        // Chrome put off at the start ("Set up later") is only "not yet" (app 1.8.0): this runs the one Chrome check,
+        // which marks it connected when it passes. Before, every Chrome job (this one too) was refused while skipped.
+        try { await checkChromeNow(ctx.signal); } catch (e: any) {
+          await S.setCheck(bid, 'claude_chrome', { ok: false, note: e.message, installed: agent !== 'claude' || !!profiles.length, agent });
+          throw e;
+        }
         let page: any = null;
         const r = await work(ctx, {
           chrome: READ_ONLY_CHROME,
@@ -435,9 +607,9 @@ CHROME {"ok": true, "title": "<the page's title>"}
 Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write nothing else.`,
         }, (k, o) => { if (k === 'CHROME') page = o; }, out);
         if (!page?.ok) {
-          const note = chromeDown(r.error);
+          const note = await chromeDown(r);
           await S.setCheck(bid, 'claude_chrome', { ok: false, note, installed: agent !== 'claude' || !!profiles.length, agent });
-          throw new Error(r.ok ? note : chromeDown(r.error));
+          throw new Error(note);
         }
         await S.setCheck(bid, 'claude_chrome', { ok: true, note: `Works in Chrome with ${AGENTS[agent].name}`, installed: true, agent });
         await syncSetup(bid);
@@ -465,7 +637,9 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
           ctx.progress(out);
         }
         const ok = res.google.ok;
-        const note = `Google ${res.google.note}; ChatGPT ${res.chatgpt.note}${res.chatgpt.ok ? '' : ' (AI answers from ChatGPT will need DataForSEO or treg)'}`;
+        // A robot check (1.7.0): the setup card asks the owner to solve it, right in this chat (an "Open Google so I can
+        // solve it" button). Only jobs that run with nobody watching raise a task for it (lib/robot.ts).
+        const note = `Google ${res.google.note}; ChatGPT ${res.chatgpt.note}${res.chatgpt.ok ? '' : robot.isRobot(res.chatgpt.note) ? ' (solve it once and ChatGPT works too; until then it’s skipped)' : ' (ChatGPT is skipped in the AI answers check until it opens)'}`;
         await S.setCheck(bid, 'debug_chrome', { ok, note, version, google: res.google, chatgpt: res.chatgpt });
         await syncSetup(bid);
         if (!ok) throw new Error(`Debug Chrome started, but ${note}.`);
@@ -479,7 +653,7 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
         const bid = ctx.business!;
         const [business, site, agent] = await Promise.all([store.getBusinessRow(bid), S.getSite(bid), savedAgent()]);
         if (!business) throw new Error('Choose a business first.');
-        if (agent && agent.browser !== 'connected') throw new Error('Connect Chrome in Settings → Agent and Chrome, then try again.');
+        if (agent && agent.browser !== 'connected') await checkChromeNow(ctx.signal); // put off at the start: check it now (app 1.8.0)
         const profile = (agent?.id ?? defaultAgent()) === 'claude' ? 'claude' : 'dedicated';
         const previous = site.checks.planner;
         const pending = previous?.profile === profile && !previous.ok ? previous : undefined;
@@ -571,7 +745,7 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
         const bid = ctx.business!;
         const s = await S.getSite(bid);
         if (!s.url) throw new Error('Add your website first (Connect your website and set your goals).');
-        if (!s.gsc_property || s.gsc_via === 'upload') throw new Error('Connect Search Console in Chrome or by key to check indexing.');
+        if (!s.gsc_property) throw new Error('Connect Search Console in Chrome or by key to check indexing.');
         const out: any = { items: [] };
         if (s.gsc_via === 'key') {
           const sec = await secretOf(bid, 'gsc');
@@ -582,27 +756,45 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
           ctx.progress(out);
           const r = await idx.inspect(tok, s.gsc_property, urls, ctx.signal);
           ctx.signal.throwIfAborted();
+          // The Sitemaps report too (1.18.0): the audit's "Google has read your sitemap" check reads it.
+          await gsc.sitemaps(tok, s.gsc_property).then((list) => S.patchSite(bid, { gsc_sitemaps: { at: new Date().toISOString(), list } })).catch(() => { /* kept from last week */ });
           const t = await idx.saveWeek(bid, 'key', r, s.gsc_property);
           return { summary: `Google indexing: ${r.indexed} of ${r.checked} pages indexed${r.issues.length ? `; ${r.issues.map((i) => `${i.reason} (${i.pages})`).join(', ')}` : ''}${t.added ? ` · ${t.added} new task${t.added > 1 ? 's' : ''}` : ''}`, output: out };
         }
         // Chrome: Export → Download CSV on the Page indexing report; plain code reads the zip.
         const rid = String(s.gsc_property);
         const since = Date.now();
-        let g: any = null;
+        let g: any = null, sitemapsRead: any[] | null = null;
         const r = await work(ctx, {
           chrome: [...READ_ONLY_CHROME, 'computer'],
           chromeInteraction: GSC_CHROME,
           prompt: `Export Google Search Console's Page indexing report. ${openTab}
-Navigate to https://search.google.com/search-console/index?resource_id=${encodeURIComponent(rid)} and wait for it to load.
+Navigate to ${acct.asAccount(`https://search.google.com/search-console/index?resource_id=${encodeURIComponent(rid)}`, s.gsc_account)} and wait for it to load.
 Click "Export" at the top right, then "Download CSV". Wait 5 seconds for the download.
 Allowed clicks: Export and its "Download CSV" choice only. Never type, never change a filter or any setting, never click "Validate fix" or "Request indexing", never accept anything, never open Google Sheets or Excel.
 If Chrome opens a "Save as" window instead of downloading, stop and say so in the note.
 Write one line:
 INDEX {"found": true or false, "logged_in": true or false, "exported": true or false, "note": "<anything wrong, under 15 words>"}
+Then navigate to ${acct.asAccount(`https://search.google.com/search-console/sitemaps?resource_id=${encodeURIComponent(rid)}`, s.gsc_account)}, wait for it to load and read the "Submitted sitemaps" table (read only: no clicks, never submit or remove one). Write one line:
+SITEMAPS {"list": [{"path": "<the sitemap's address as shown>", "status": "<its Status, like Success or Couldn't fetch>", "last_read": "<its Last read date as YYYY-MM-DD, or empty>", "discovered": <its Discovered pages, a number>}]}
+(an empty list when the table says there are none).
 Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write nothing else.`,
-        }, (k, o) => { if (k === 'INDEX') g = o; }, out);
-        if (!g) throw new Error(r.ok ? 'Flash couldn’t open Search Console.' : chromeDown(r.error));
-        if (!g.logged_in) throw new Error('Chrome isn’t signed in to Google. Sign in with the account that owns the site in Search Console.');
+        }, (k, o) => {
+          if (k === 'INDEX') g = o;
+          if (k === 'SITEMAPS' && Array.isArray(o?.list)) sitemapsRead = o.list;
+        }, out);
+        const sr = sitemapsRead as any[] | null; // set in the callback above
+        if (sr) {
+          const base = s.url.replace(/\/$/, '');
+          const list = sr.filter((x: any) => x?.path).map((x: any) => ({
+            path: /^https?:/i.test(String(x.path)) ? String(x.path) : `${base}/${String(x.path).replace(/^\/+/, '')}`, status: String(x.status ?? '').slice(0, 60),
+            lastDownloaded: /^\d{4}-\d\d-\d\d/.test(String(x.last_read ?? '')) ? String(x.last_read) : undefined,
+            errors: /success/i.test(String(x.status ?? '')) || !x.status ? 0 : 1, pending: !x.last_read && !/couldn|error/i.test(String(x.status ?? '')),
+          }));
+          await S.patchSite(bid, { gsc_sitemaps: { at: new Date().toISOString(), list } });
+        }
+        if (!g) throw new Error(await noAnswer(r, 'Flash couldn’t open Search Console.'));
+        if (!g.logged_in) throw new Error(`Chrome isn’t signed in to Google${s.gsc_account ? ` as ${s.gsc_account}` : ''}. Sign in to Google in Chrome with ${s.gsc_account ? 'that account' : 'the account that has your site in Search Console'}, then try again.`);
         if (!g.found) throw new Error(`Search Console didn’t show the Page indexing report${g.note ? ` (${g.note})` : ''}.`);
         await new Promise((res) => setTimeout(res, 3000));
         let rep: Awaited<ReturnType<typeof idx.readExport>> = null, repZip = '';
@@ -610,11 +802,11 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
           rep = await idx.readExport(z).catch(() => null);
           if (rep) { repZip = z; break; }
         }
-        if (!rep) throw new Error(`Flash couldn't read an indexing export${g.note ? ` (${g.note})` : ''}. ${r.downloadDir ? 'Try again in FlashForward Chrome.' : 'Check your Chrome Downloads settings and allow FlashForward to read the download folder.'}`);
+        if (!rep) throw new Error(`Flash couldn't read an indexing export${g.note ? ` (${g.note})` : ''}. ${dl.noDownloadHelp(r.downloadDir)}`);
         ctx.signal.throwIfAborted();
         const [pages, priority] = await Promise.all([S.listPages(bid, 300), idx.pagesToInspect(bid, s.url, 12)]);
         const home = pages.find((p) => p.path === '/')?.url;
-        const details = chromeIndexing(rid, pages.map((p) => ({ url: p.url, path: p.path })), [home, ...priority].filter(Boolean), rep.issues, rep.indexed);
+        const details = chromeIndexing(rid, pages.map((p) => ({ url: p.url, path: p.path })), [home, ...priority].filter(Boolean), rep.issues, rep.indexed, s.gsc_account);
         if (details.canRead) {
           out.items.push({ k: 'note', text: 'Matching Google’s indexed and excluded URLs to pages on your site.' });
           ctx.progress(out);
@@ -664,6 +856,14 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
         if (ctx.input?.now || s.gsc_via !== 'chrome') await checkGoogleDownloads(ctx);
         const host = new URL(s.url).hostname.replace(/^www\./, '');
         const perf = (rid: string, n = 28) => `https://search.google.com/search-console/performance/search-analytics?resource_id=${encodeURIComponent(rid)}&num_of_days=${n}`;
+        // Several sites (1.12.0): the site the owner picked from the list (a bigger property allowed), else the one that
+        // worked last time, then the site's own addresses.
+        const listed = acct.cleanSites((s.checks as any)?.gsc_sites?.sites);
+        const asked = acct.cleanProperty(ctx.input?.property);
+        const pick = asked && listed.some((x) => x.property === asked) && acct.propertyFit(asked, s.url) !== 'other' ? asked
+          : s.gsc_property && acct.propertyFit(s.gsc_property, s.url) !== 'other' ? s.gsc_property : '';
+        const tries = [...new Set([pick, `sc-domain:${host}`, `https://${host}/`, `https://www.${host}/`, `http://${host}/`, `http://www.${host}/`].filter(Boolean))];
+        const startAs = (asked && listed.find((x) => x.property === asked)?.account) || s.gsc_account;
         const out: any = { items: [] };
         let g: any = null;
         const since = Date.now();
@@ -673,42 +873,85 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
           chrome: [...READ_ONLY_CHROME, 'computer'],
           chromeInteraction: GSC_EXPORT_CHROME,
           prompt: `Export Google Search Console's Performance report for ${host}. The 28-day export is required, then collect the 7-day and 90-day exports if available. ${openTab}
-Navigate to ${perf(`sc-domain:${host}`)} and wait for it to load. If it says the property isn't available or you don't have access, try ${perf(`https://${host}/`)}, then ${perf(`https://www.${host}/`)}.
+${acct.findAccountSteps(startAs)}
+Navigate to ${perf(tries[0])} and wait for it to load. If it says the property isn't available or you don't have access, try ${tries.slice(1).map((t) => perf(t)).join(', then ')}. Only when none of them works, try the next account as above.
+If no account has any of these, list the Search Console sites of each account you tried: open https://search.google.com/search-console with that account's authuser, click the property picker at the top left (the box showing a site's name), read every site in its list, then press Escape. A domain property shows as a bare domain (acme.com): write it as sc-domain:acme.com. A URL-prefix property shows as a full address (https://www.acme.com/): write it exactly.
 1. On the report that works (last 28 days), wait until the page shows the Performance report and Export control. Click "Export" once to open its menu. Use the latest snapshot, or inspect again if the menu is still opening. Click the menu item labelled "CSV" or "Download CSV", then wait 5 seconds for the file. If the control still hasn't appeared, inspect again. Do not move to the next range until you have clicked CSV for 28 days.
 2. Navigate to the same address with num_of_days=7. Wait until the new address and report have loaded, then do the same.
 3. Navigate to the same address with num_of_days=90. Wait until the new address and report have loaded, then do the same.
-Allowed clicks: Export and its "Download CSV" choice only. You may type only in Search Console's own search boxes (the property picker, the search at the top) when you need them to reach this property's report. Never type a password or sign in, never change a filter, the date range or any setting, never accept anything, never open Google Sheets or Excel.
+A new site: if the report for the property that works has no data yet (it says "Processing data", "Waiting for data" or "No data", or there is no Export because there is nothing to export), don't wait for Export: set no_data to true and stop there.
+Allowed clicks: Export and its "Download CSV" choice, and the property picker only to read its list. You may type only in Search Console's own search boxes (the property picker, the search at the top) when you need them to reach this property's report. Never type a password or sign in, never change a filter, the date range or any setting, never accept anything, never open Google Sheets or Excel.
 If Chrome opens a "Save as" window instead of downloading, stop and say so in the note.
 Write one line:
-GSC {"found": true or false, "logged_in": true or false, "property": "<the resource_id that worked>", "exported": <how many downloads you started, 0-3>, "note": "<anything wrong, under 15 words>"}
+GSC {"found": true or false, "logged_in": <false only when no Google account is signed in at all: the address without authuser showed Google's sign-in page>, ${s.gsc_account ? '"remembered_signed_in": true or false, ' : ''}"property": "<the resource_id that worked>", "account": "<the email of the account that has it, or empty>", "tried": ["<the email of every account you tried>"], "sites": [{"property": "<sc-domain:… or https://…/>", "account": "<its email>"}] (only when found is false: every site in the lists you read), "no_data": true or false, "exported": <how many downloads you started, 0-3>, "note": "<anything wrong, under 15 words>"}
 Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write nothing else.`,
         }, (k, o) => { if (k === 'GSC') g = o; }, out);
-        if (!g) throw new Error(r.ok ? 'Flash couldn’t verify the Search Console property. Open Search Console in the connected browser and try again.' : chromeDown(r.error));
-        if (g.logged_in === false) throw new Error('Google is asking you to sign in. Select Open Search Console, sign in there, then try again.');
-        if (g.found !== true) throw new Error('This Google account can’t access the Search Console property for ' + host + '. Switch accounts in Search Console or ask the property owner for access, then try again.');
+        if (!g) throw new Error(await noAnswer(r, 'Flash couldn’t verify the Search Console property. Open Search Console in the connected browser and try again.'));
+        // Signed out (phase 5): no Google account at all, or the remembered one gone while others can't see the site.
+        const tried = acct.cleanEmails(g.tried);
+        if (g.logged_in === false) throw new Error(acct.signedOutMessage(host, s.gsc_account, false));
+        if (g.found !== true && s.gsc_account && g.remembered_signed_in === false && !tried.includes(s.gsc_account))
+          throw new Error(acct.signedOutMessage(host, s.gsc_account, true));
+        if (g.found !== true) {
+          // Several sites (1.12.0): the accounts have sites, none exactly this one: the owner picks theirs on the card.
+          const sites = acct.cleanSites(g.sites);
+          if (sites.length) {
+            await S.setCheck(bid, 'gsc_sites', { ok: false, note: 'Pick your site', sites, source: 'chrome' });
+            throw new Error(acct.pickMessage(host, sites));
+          }
+          throw new Error(acct.noAccessMessage(host, tried));
+        }
+        // The account that sees it (1.10.0): every Search Console link opens as it from now on.
+        const account = acct.cleanEmail(g.account);
+        if (account && account !== s.gsc_account) await S.patchSite(bid, { gsc_account: account });
+        // The site the owner picked (a bigger property: only the site's pages are kept), else the site's own.
+        const got = acct.cleanProperty(g.property);
+        const property = got && got === pick ? got : gsc.pickProperty([{ siteUrl: got }], s.url) || 'sc-domain:' + host;
+        const wider = acct.propertyFit(property, s.url) === 'bigger';
         const reportName = gscExportName(host);
         await dl.newDownload(since, reportName, new Set(), 8_000, r.downloadDir);
         ctx.signal.throwIfAborted();
         const zips = dl.downloadsSince(since, reportName, r.downloadDir);
-        if (!zips.length) throw new Error('Google access worked, but FlashForward couldn’t find the export. Try again or choose Upload ZIP on this card.');
+        const empty = g.no_data === true;
+        if (!zips.length && !empty) throw new Error(`Google access worked, but FlashForward couldn’t find the export. ${dl.noDownloadHelp(r.downloadDir)} Or choose Upload ZIP on this card.`);
         const parsed = await Promise.allSettled(zips.map(async (file) => {
           if ((await stat(file)).size > GSC_ZIP_LIMIT) throw new Error('A Search Console report exceeds the ZIP size limit.');
-          return { report: readGscExport(await readFile(file), host), file };
+          return { report: readGscExport(await readFile(file), host, { wider }), file };
         }));
         const imported = parsed.flatMap((r) => r.status === 'fulfilled' ? [r.value] : []);
+        // A new site (1.13.0): Google has no searches for it yet. Connected with zero numbers, not an error; the nightly
+        // read brings them. A site that had numbers before keeps them (Google catching up for a day).
+        if (empty && !imported.some((x) => x.report.days === 28)) {
+          if (Number(s.gsc_totals?.impressions) > 0) throw new Error(acct.noDataAgainMessage(host));
+          await saveGscExport(bid, s, property, 'chrome', [{ days: 28, queries: [], pages: [], dates: [] }]);
+          dl.cleanExports(zips, r.downloadDir);
+          if (listed.length) await S.setCheck(bid, 'gsc_sites', { ok: true, note: `Reading ${acct.propertyName(property)}`, sites: [] });
+          return { summary: `Search Console is connected (${acct.propertyName(property)}). Google has no searches for ${host} yet; Flash reads it again every night.`,
+            output: { ...out, reports: 0, noData: true } };
+        }
         if (!imported.some((x) => x.report.days === 28)) {
           const detail = parsed.find((r) => r.status === 'rejected')?.reason?.message;
           throw new Error('FlashForward couldn’t import the required 28-day report. ' + (detail ?? 'Try again or choose Upload ZIP on this card.'));
         }
-        const property = gsc.pickProperty([{ siteUrl: String(g.property ?? '') }], s.url) || 'sc-domain:' + host;
         const { totals, pages, daily } = await saveGscExport(bid, s, property, 'chrome', imported.map((x) => x.report));
         dl.cleanExports(imported.map((x) => x.file), r.downloadDir);
+        if (listed.length) await S.setCheck(bid, 'gsc_sites', { ok: true, note: `Reading ${acct.propertyName(property)}`, sites: [] });
         const missing = totals.missingRanges.length ? ' · optional reports missing: ' + totals.missingRanges.join(', ') : '';
         return { summary: 'Imported Search Console in Chrome: ' + totals.clicks + ' clicks, ' + totals.impressions + ' impressions in 28 days' + missing,
           output: { ...out, reports: imported.length, daily: daily.length, pages: pages.length, missingRanges: totals.missingRanges } };
       },
     },
 
+    // "Your first plan is stuck" → Try again (1.16.0): every failed step of the pass starts again now.
+    pass_retry: {
+      label: 'Trying the first plan’s failed steps again', manual: true, anytime: true, lane: 'quick', timeoutMs: 60_000,
+      async run(ctx) {
+        const bid = ctx.business!;
+        const failed = await stuckSteps(bid, await passGate(bid));
+        for (const p of failed) await startNow(bid, 'seo', p.step, p.input ?? {}, 'You pressed Try again on “Your first plan is stuck”');
+        return { summary: failed.length ? `Started again: ${failed.map((p) => p.label).join(', ')}` : 'Nothing has failed: nothing to try again' };
+      },
+    },
     audit: {
       label: 'Auditing your site', thinks: true, manual: true, timeoutMs: 25 * 60_000,
       run: (ctx) => runAudit(ctx),
@@ -725,8 +968,6 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
       async run(ctx) {
         const s = await S.getSite(ctx.business!);
         if (s.gsc_via === 'key') return seo.steps.gsc_sync.run(ctx);
-        if (s.gsc_via === 'upload' && Date.now() - Date.parse(s.gsc_totals?.at ?? '1970-01-01') < 7 * 864e5)
-          return { summary: `Search Console from your upload: ${s.gsc_totals?.clicks ?? 0} clicks, ${s.gsc_totals?.impressions ?? 0} impressions in 28 days` };
         // In Chrome, also when it isn't connected yet: Flash looks for the property itself (sc-domain:, https://, www).
         return seo.steps.gsc_chrome.run(ctx);
       },
@@ -855,8 +1096,19 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
         // the weekly audit and the monthly research round, each step of it required.
         if (s.url && s.source) {
           const thin = (await store.factsText(b.id)).length <= 300;
-          if (!s.first_report_at)
-            due.push(...await firstPass((step, label, why, input) => firstRun(b, 'seo', step, label, why, input), (step) => everDone(b.id, step), REPORT_PASS, (step) => thin && step === 'research_seeds'));
+          if (!s.first_report_at) {
+            // Everything it reads is connected first (1.16.0, owner's call 2026-12-11): only the audit starts before
+            // Chrome, Debug Chrome, Search Console, Keyword Planner and the goals; nothing starts in quiet hours.
+            const gate = await passGate(b.id, s);
+            const quiet = inQuiet(businessLoop(b.settings));
+            const google = await gp.googleWait(); // Google's break after a 403, or a gap between Google reads (1.16.1)
+            // A robot check waiting for the owner holds the steps that read that site (1.17.0): they carry on once it's solved.
+            const robotHeld = new Set([...(await robot.waitingOn('google') ? robotSteps('google') : []), ...(await robot.waitingOn('chatgpt') ? robotSteps('chatgpt') : [])]);
+            const held = (step: string) => quiet || (thin && step === 'research_seeds') || (!!gate && step !== 'audit') || (!!google && gp.GOOGLE_READERS.has(step)) || robotHeld.has(step);
+            const jobs = await firstPass((step, _label, why, input) => passRun(b, { step, why, input }, s), (step) => everDoneAny(b.id, passSteps(step)), REPORT_PASS, held);
+            due.push(...jobs.map((j) => ({ ...j, maxAttempts: 2 }))); // firstPass sets 1; the pass gets its retry
+            await syncStuck(b.id, gate);
+          }
           const sunday = new Date().getDay() === 0 && new Date().getHours() >= 20;
           if (sunday && (await everDone(b.id, 'audit')) && !(await S.stepRunning(b.id, 'audit')))
             due.push({ step: 'audit', why: 'Weekly site audit', key: `seo.audit:${b.id}:${isoWeek()}`, business: b.id, maxAttempts: 1 });
@@ -1048,6 +1300,8 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
       firstPass: await passState(bid, site),
       stage: await S.stageOf(bid, site),
       computer: { extension: claudeExtension(), chrome: !!dbg.chromePath(), agent: agentId,
+        // The app's Chrome chain (app 1.10.0): what's missing for Flash to work in Chrome, and the next thing to fix.
+        chain: chromeChain(agentId, await chainState(agent?.browser === 'connected')),
         chromeProfile: agentId === 'claude' ? null : agentChrome.profileLabel(),
         download: site.checks.google_download?.revision === (agent?.revision ?? agentId) ? site.checks.google_download : null },
       pages: { count: pages.length, mapped: pages.filter((p: any) => p.file).length, list: pages.slice(0, 300).map((p: any) => ({ ...p, indexing: pageStatuses[idx.indexUrl(p.url) ?? ''] ?? null, change: changed[p.path.replace(/\/+$/, '') || '/'] ?? null, health: perPage[p.path] ?? (last ? { fail: 0, warn: 0 } : null), issues: results.filter((r: any) => r.page === p.path && r.status !== 'pass').map((r: any) => ({ check: r.check, label: CHECKS[r.check]?.label ?? r.check, status: r.status, detail: r.detail })) })) },
@@ -1120,13 +1374,23 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
     async openGoogleSignIn(bid, body) {
       if (body.service === 'planner') return { run: await startSeo(bid, 'planner_check', {}, 'Connect Keyword Planner') };
       if (body.service !== 'gsc') throw new Error('Choose Search Console or Keyword Planner.');
-      if (((await savedAgent())?.id ?? defaultAgent()) === 'claude') {
-        throw new Error('Open this site in the Chrome profile where Claude in Chrome is installed.');
-      }
+      const url = acct.signInUrl((await S.getSite(bid)).gsc_account);
+      // Claude Code works in the owner's own Chrome profile: the dashboard opens Google's page there itself (a link).
+      if (((await savedAgent())?.id ?? defaultAgent()) === 'claude') return { ok: true, url };
       await agentChrome.launch();
-      const tab = await agentChrome.openTab('https://search.google.com/search-console', { front: true }); // the owner signs in there now
+      const tab = await agentChrome.openTab(url, { front: true }); // Google's account chooser: the owner signs in there now
       tab.client.close();
       return { ok: true, chromeProfile: agentChrome.profileLabel() };
+    },
+    // Google refused to sign in to FlashForward's Chrome (1.14.0): reopen it as a normal window on Google's sign-in.
+    // Not while a job runs (closing Chrome would cut it off); not for Claude Code (the owner's own Chrome).
+    async googleSignInPlain(bid, body) {
+      if (((await savedAgent())?.id ?? defaultAgent()) === 'claude') throw new Error('Sign in to Google in your own Chrome, in the profile with Claude in Chrome.');
+      const [busy] = await q(`SELECT 1 FROM runs WHERE status = 'running' LIMIT 1`);
+      if (busy) throw new Error('Flash is in the middle of a job. Press this again when it’s done (Settings → The loop shows what’s running).');
+      const url = body.service === 'planner' ? PLANNER_URL : acct.signInUrl((await S.getSite(bid)).gsc_account);
+      await agentChrome.plainSignIn(url);
+      return { ok: true };
     },
     async showPlannerTab(bid) {
       const check = (await S.getSite(bid)).checks.planner;
@@ -1147,30 +1411,6 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
       if (!result || latest?.at !== check.at || await S.stepRunning(bid, 'planner_check')) return { changed: false };
       await savePlanner(bid, check, profile, result);
       return { changed: true };
-    },
-    async importGsc(bid, body) {
-      const site = await S.getSite(bid);
-      if (!site.url) throw new Error('Add your website in Connect your website first.');
-      const host = new URL(site.url).hostname.replace(/^www\./, '');
-      const files = body.files;
-      if (!Array.isArray(files) || !files.length || files.length > 3) throw new Error('Choose one to three Search Console ZIP files.');
-      const namePattern = gscExportName(host);
-      let totalBytes = 0;
-      const reports = files.map((file: { name?: unknown; data?: unknown } | null) => {
-        const name = file?.name;
-        const data = file?.data;
-        if (typeof name !== 'string' || name !== basename(name) || name.length > 220 || !namePattern.test(name)) {
-          throw new Error('Choose an original Performance on Search ZIP for ' + host + '.');
-        }
-        if (typeof data !== 'string' || data.length > Math.ceil(GSC_ZIP_LIMIT / 3) * 4) throw new Error('Choose ZIPs under 8 MB each.');
-        const zip = Buffer.from(data, 'base64');
-        if (zip.toString('base64') !== data) throw new Error('That upload couldn’t be read. Choose the original ZIP again.');
-        totalBytes += zip.length;
-        if (totalBytes > 12 * 1024 * 1024) throw new Error('Choose reports totaling under 12 MB.');
-        return readGscExport(zip, host);
-      });
-      const { totals } = await saveGscExport(bid, site, 'sc-domain:' + host, 'upload', reports);
-      return { totals };
     },
     /** Phase 6: Resume after a pause (Setup), publishing what's approved now. */
     async publishNow(bid) {
@@ -1355,6 +1595,12 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
       return home;
     },
     /** Step 2: where its code is. Reads the folder (git ls-files) or the GitHub repo, then maps each page to its file. */
+    /** "Choose folder…" (1.9.0): the Mac's folder window, in front; the folder picked is then read like a typed one. */
+    async chooseFolder(bid) {
+      const site = await S.getSite(bid);
+      const folder = await chooseFolder('Choose the folder with your website’s code (the one you cloned from GitHub or your host)', site.folder || undefined);
+      return { folder };
+    },
     async saveCode(bid, body) {
       const site = await S.getSite(bid);
       if (!site.url) throw new Error('Add your website’s address first.');
@@ -1413,13 +1659,22 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
       const k = gsc.parseKey(body.key);
       const tok = await gsc.accessToken(k).catch((e) => { throw new Error(`Google didn’t accept the key: ${e.message}`); });
       const sites = await gsc.listSites(tok);
-      const property = gsc.pickProperty(sites, site.url);
+      // Several sites (1.12.0): the site's own property, or the bigger one the owner picked from the list.
+      const asked = acct.cleanProperty(body.property);
+      const property = gsc.pickProperty(sites, site.url)
+        || (asked && sites.some((x) => x.siteUrl === asked) && acct.propertyFit(asked, site.url) === 'bigger' ? asked : '');
       const host = new URL(site.url).hostname.replace(/^www\./, '');
+      const listed = acct.cleanSites(sites.map((x) => ({ property: x.siteUrl, account: k.client_email })));
+      if (!property && listed.some((x) => acct.propertyFit(x.property, site.url) === 'bigger')) {
+        await S.setCheck(bid, 'gsc_sites', { ok: false, note: 'Pick your site', sites: listed, source: 'key' });
+        throw new Error(acct.pickMessage(host, listed, true));
+      }
       if (!property) {
         throw new Error(`The key works, but ${k.client_email} can’t see ${host} yet${sites.length ? ` (it sees ${sites.map((s) => s.siteUrl).join(', ')})` : ''}. In Search Console, open ${host} → Settings → Users and permissions → Add user, paste that email, choose Restricted, and try again.`);
       }
       await store.setConnector(bid, 'gsc', { status: 'on', account: `${property.replace(/^sc-domain:/, '')} · ${k.client_email}`, secret: { key: JSON.stringify(JSON.parse(body.key)) }, data: { property, email: k.client_email } });
       await S.patchSite(bid, { gsc_via: 'key', gsc_property: property });
+      if (listed.length) await S.setCheck(bid, 'gsc_sites', { ok: true, note: `Reading ${acct.propertyName(property)}`, sites: [] });
       const totals = await pullGscByKey(bid);
       await syncSetup(bid);
       return { property, totals };
@@ -1574,6 +1829,12 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
     async answerBacklinkInfo(bid, body) {
       return bl.answerInfo(bid, String(body.directoryId ?? ''), String(body.label ?? ''), String(body.value ?? ''));
     },
+    /** "Open the window" on a robot check task (1.7.0): the page in debug Chrome, in front, for the owner to solve. */
+    async openRobot(bid, body) {
+      const site = String(body.site ?? '');
+      if (site !== 'google' && site !== 'chatgpt') throw new Error('Unknown site.');
+      return robot.openRobot(bid, site);
+    },
     async forgetBacklinkAnswer(bid, body) {
       const label = String(body.label ?? '');
       const s = await bl.getSettings(bid);
@@ -1586,3 +1847,193 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
     },
   },
 };
+
+// Ready for you, from a chat (app 1.4.0): the owner's answer or "it's done", after they said yes to Flash's proposal.
+// The core closes the task (src/ready.ts); these do SEO's part, through the same routes the pages use.
+export const seoReady: ReadyHookMap = {
+  seo_ask: {
+    async save(bid, t, answer) {
+      const r: any = await seo.routes!.answerTask(bid, { id: t.seoTask, answer });
+      return r?.followup
+        ? { note: 'You asked Flash back; it looks into it and updates you', text: 'That’s a question back, so I haven’t saved it as your answer. I’m looking into it now and I’ll come back with what I found and what I recommend, in Updates from Flash.' }
+        : { note: `Answered: ${answer.slice(0, 200)}`, text: 'Saved in Your business. I’m picking the task up again now; any change to your site comes back to Ready for you for your OK.' };
+    },
+  },
+  seo_trust: {
+    async save(bid, t, answer) {
+      await seo.routes!.answerTrust(bid, { key: t.trustKey, answer });
+      return { note: `Answered: ${answer.slice(0, 200)}`, text: 'Saved in Your business. Flash uses it in every draft from now on; any change to your site still comes to Ready for you for your OK.' };
+    },
+  },
+  seo_task: {
+    // "Close it anyway": the owner knows it's done, whatever the check saw.
+    async done(bid, t) {
+      await seo.routes!.taskDone(bid, { id: t.seoTask });
+      return { note: 'Done by you', text: 'Marked done on the Game plan. The next audit checks it.' };
+    },
+    // "It's done" (1.5.0): Flash checks the task's proof on the live site first.
+    async check(bid, t) {
+      if (!t.seoTask) throw new Error('This task isn’t on the Game plan any more.');
+      return { run: await startSeo(bid, 'check_proof', { task: Number(t.seoTask) }, 'You said it’s done: checking'),
+        saw: 'I’m checking it on your live site now. It waits under With Flash meanwhile, and I’ll write here what I find. If it’s done, the task closes by itself.' };
+    },
+    async settle(bid, t, run) {
+      if (run.status !== 'done') return { ok: false, saw: `I couldn’t check it: ${run.error || 'the check stopped before it finished'}.`, next: 'Tell me to check again, or to close it anyway if you know it’s done.' };
+      const o = run.output ?? {};
+      if (o.verdict === 'done' || o.verdict === 'later') {
+        await seo.routes!.taskDone(bid, { id: t.seoTask });
+        return o.verdict === 'done' ? { ok: true, saw: String(o.saw) } : { later: true, saw: String(o.saw) };
+      }
+      return { ok: false, saw: String(o.saw || 'it isn’t done yet.'), next: o.next ? String(o.next) : undefined };
+    },
+  },
+  // Setup ("Connect Google: Search Console and Keyword Planner"…), 1.5.0: "it's done" runs the same check as the card's
+  // button for the first step that isn't working yet; the task closes by itself once every step works. Strict: it's
+  // needed, so never closed by hand.
+  seo_setup: {
+    strict: true,
+    async check(bid, t) {
+      const g = (await syncSetup(bid)).find((x: any) => x.id === t.group);
+      if (!g) throw new Error('This setup isn’t on the list any more.');
+      if (g.done) return { ok: true, saw: g.steps.map((s: any) => s.note).filter(Boolean).join(' · ') || 'every step works.' };
+      const s = g.steps.find((x: any) => !x.done)!;
+      const step = SETUP_CHECKS[s.id];
+      if (!step) return { ok: false, saw: `“${s.label}” isn’t done yet.`, next: `It’s filled in on the card in this chat, so there’s nothing for me to check until it is. Do it there and the task closes by itself once every step works.` };
+      return { run: await startSeo(bid, step, {}, 'You said it’s done: checking'),
+        saw: `I’m checking “${s.label}” the same way its button does. It waits under With Flash meanwhile, and I’ll write here what I find.` };
+    },
+    async settle(bid, t, run) {
+      const g = (await syncSetup(bid)).find((x: any) => x.id === t.group);
+      if (!g || g.done) return { ok: true, saw: g?.steps.map((s: any) => s.note).filter(Boolean).join(' · ') || 'every step works.' };
+      const s = g.steps.find((x: any) => !x.done)!;
+      if (run.status === 'done') return { ok: false, saw: `${run.summary || 'That step works'}. One more step isn’t done yet: “${s.label}”.`, next: `“${s.label}”: follow the card in this chat, then tell me again or press its button.` };
+      return { ok: false, saw: String(run.error || 'the check failed without saying why.').slice(0, 500), next: `“${s.label}”: follow the card in this chat, then tell me again or press its button.` };
+    },
+  },
+  // "Sign in to <directory> for Flash" (1.5.0): the check is the submission tried again in Chrome. The task stays open
+  // until that try shows the sign-in worked. Strict: closing it by hand wouldn't sign Flash in.
+  seo_backlink_auth: {
+    strict: true,
+    async check(bid, t) {
+      const r: any = await seo.routes!.retryBacklinkAuth(bid, { directoryId: t.directoryId, note: '' });
+      await store.setTask(bid, String(t.id), 'open', '', { again: false }); // retrying closes it; it waits for the result instead, in the same chat
+      return { run: Number(r.run), saw: `I’m trying ${t.directoryName ?? 'the directory'} again in Chrome now. It waits under With Flash meanwhile, and I’ll write here whether the sign-in worked.` };
+    },
+    async settle(bid, t, run) {
+      const [d] = await q(`SELECT status, notes FROM seo_backlinks WHERE business_id = $1 AND directory_id = $2`, [bid, String(t.directoryId)]);
+      if (d?.status === 'needs_login') return { ok: false, saw: String(d.notes || 'it still asks to sign in.'), next: `Finish signing in to ${t.directoryName ?? 'it'} in FlashForward’s Chrome, then tell me again or press the button.` };
+      if (run.status !== 'done') return { ok: false, saw: String(run.error || 'the try didn’t finish.').slice(0, 500), next: 'Tell me to try again.' };
+      return { ok: true, saw: d?.status === 'submitted' ? 'you’re signed in, and the listing was sent.' : `you’re signed in.${d?.notes ? ` ${d.notes}` : ''}` };
+    },
+    discard: skipDir,
+  },
+  // The backlink tasks (1.6.0): typed words go to Flash, which proposes; the chips still act at once (pressing one is
+  // the owner's yes). Discarding any of them skips the directory, so it isn't asked again.
+  // "<directory>: free queue or paid fast-track?": the owner's choice, saved once they say yes.
+  seo_backlink_choice: {
+    hint: () => ({ saveLabel: 'Your choice', save: 'their choice, as exactly one word in "answer": "free" (Flash submits to the free queue, even with a wait), "paid" (a pre-filled form waits in Ready for you for them to pay and submit) or "skip" (Flash stops on this directory)' }),
+    async save(bid, t, answer) {
+      const a = String(answer).toLowerCase();
+      const choice = /\bskip/.test(a) ? 'skip' : /\bpaid|\bpay\b|fast/.test(a) ? 'paid' : /\bfree|queue/.test(a) ? 'free' : '';
+      if (!choice) throw new Error('Say free queue, paid, or skip.');
+      await seo.routes!.resolveBacklinkChoice(bid, { directoryId: t.directoryId, choice });
+      return choice === 'free' ? { note: 'Chose free queue — Flash submits now', receipt: 'Free queue chosen', text: 'Submitting to the free queue now.' }
+        : choice === 'paid' ? { note: 'Fillable form sent to Ready for you', receipt: 'Fillable form sent', text: 'The pre-filled form is in Ready for you → Approvals, so you can pay and submit.' }
+          : { note: 'Skipped', receipt: 'Skipped', text: 'Skipped this directory.' };
+    },
+    discard: skipDir,
+  },
+  // "Add <directory> badge to your site": the check is the badge looked for on the live site (the same as the button).
+  seo_backlink_badge: {
+    strict: true,
+    hint: () => ({ check: 'look for the badge on their live site; if it’s there, Flash finishes the listing' }),
+    async check(bid, t) {
+      try { await seo.routes!.confirmBacklinkBadge(bid, { directoryId: t.directoryId }); }
+      catch (e: any) { return { ok: false, saw: String(e.message), next: 'Put the badge on your site and deploy it, then tell me again or press the button.' }; }
+      return { ok: true, saw: `the badge is on your site. I’m finishing the ${t.directoryName ?? 'directory'} listing now.` };
+    },
+    discard: skipDir,
+  },
+  // "<directory> asks for …": each detail saved once the owner says yes (for every later directory too). The task stays
+  // open until the last one, then Flash submits again.
+  seo_backlink_info: {
+    hint: (t) => ({ saveLabel: `Save it for ${t.directoryName ?? 'this directory'} and every later directory`, save: 'the detail Flash asked for last in this chat, in their words ("answer"). Saved for every later directory too; the task stays open until every detail is given' }),
+    async save(bid, t, answer) {
+      const m = await bl.nextInfo(bid, String(t.directoryId));
+      if (!m) throw new Error('It has every detail it asked for: tell me to submit it again.');
+      const r: any = await seo.routes!.answerBacklinkInfo(bid, { directoryId: t.directoryId, label: m.label, value: answer });
+      if (r?.next) return { open: true, receipt: `Saved · ${m.label}`, text: `Saved. Next: **${r.next.label}**${r.next.why ? ` (${r.next.why})` : ''}: what should Flash put here?` };
+      return { note: 'Details saved — Flash submits again', receipt: `Saved · ${m.label}`, text: `Saved. Flash is submitting ${t.directoryName ?? 'the directory'} again now.` };
+    },
+    discard: skipDir,
+  },
+  // "Help Flash finish <directory>": the check is the directory tried again, with what the owner said to do differently;
+  // it closes once that try works. "I listed it myself" is done by the owner.
+  seo_backlink_help: {
+    hint: () => ({
+      check: 'submit the directory again, with what they said to do differently as "note"; the task closes once that try works',
+      done: 'they listed it themselves: it’s marked submitted (nothing is sent again) and Flash looks for the live listing later. When they say they listed it themselves, propose this, never check, since check submits it again.',
+    }),
+    async done(bid, t) {
+      await seo.routes!.setBacklinkStatus(bid, { directoryId: t.directoryId, status: 'submitted' });
+      return { note: 'Listed by you', text: 'Marked it submitted; Flash checks for the live listing.' };
+    },
+    async check(bid, t, note) {
+      const r: any = await seo.routes!.retryBacklink(bid, { directoryId: t.directoryId, note: note ? `The owner said: ${note}` : '' });
+      await store.setTask(bid, String(t.id), 'open', '', { again: false }); // retrying closes it; it waits for the result instead, in the same chat
+      return { run: Number(r.run), saw: `I’m trying ${t.directoryName ?? 'the directory'} again now${note ? ', with what you said' : ''}. It waits under With Flash meanwhile, and I’ll write here how it went.` };
+    },
+    async settle(bid, t, run) {
+      const [d] = await q(`SELECT status, notes FROM seo_backlinks WHERE business_id = $1 AND directory_id = $2`, [bid, String(t.directoryId)]);
+      if (['submitted', 'live'].includes(String(d?.status))) return { ok: true, saw: `the listing was sent.${d?.notes ? ` ${d.notes}` : ''}` };
+      if (run.status !== 'done') return { ok: false, saw: String(run.error || 'the try didn’t finish.').slice(0, 500), next: 'Tell me what to do differently and I’ll try again, or skip it.' };
+      return { ok: false, saw: String(d?.notes || 'it still didn’t go through.').slice(0, 500), next: 'Tell me what to do differently and I’ll try again, or skip it.' };
+    },
+    discard: skipDir,
+  },
+  // "Publishing <page> didn't work" (1.6.0): Try again (or "it's sorted") publishes that fix again; the task closes once
+  // it's published, then the live page is checked and it comes back if the change isn't there.
+  seo_publish: {
+    strict: true,
+    hint: () => ({ check: 'publish that change again; the task closes once it goes through' }),
+    async check(bid, t) {
+      const r: any = await seo.routes!.retryFix(bid, { id: t.item });
+      const run = await S.stepRunning(bid, 'publish');
+      if (run) return { run: Number(run), saw: 'I’m publishing it again now. It waits under With Flash meanwhile, and I’ll write here how it went.' };
+      return { ok: false, saw: r?.note || 'publishing didn’t start: it may be paused in Settings, or not set up.', next: 'Check SEO & AEO → Settings → Publishing, then tell me again.' };
+    },
+    async settle(bid, t) {
+      const it: any = await store.getItem(bid, String(t.item));
+      if (!it) return { ok: true, saw: 'that change isn’t waiting any more.' };
+      if (it.status === 'failed' && it.publish?.status !== 'retry') return { ok: false, saw: String(it.publish?.why || it.error || 'it still didn’t publish.').slice(0, 500), next: 'Fix what it points at, then press Try again or tell me.' };
+      if (it.status === 'posted') return { later: true, saw: 'it’s published. I check the live page in a few minutes, and this comes back if the change isn’t there' };
+      return { ok: false, saw: 'it’s still waiting to publish.', next: 'Tell me to try again in a minute.' };
+    },
+  },
+};
+// "Help Flash past a robot check on Google" (1.7.0): the button opens the page in debug Chrome for the owner to solve;
+// "I've solved it" (or saying so) looks again, free and at once, and Flash carries on with the stopped job.
+seoReady.seo_robot = {
+  strict: true,
+  hint: () => ({ check: 'look at the site again in debug Chrome; if the robot check is gone, the task closes and Flash carries on with what it was doing' }),
+  async check(bid, t) {
+    const site = String(t.site) as robot.RobotSite;
+    const name = robot.ROBOT_SITES[site]?.name ?? 'the site';
+    const r = await robot.lookAgain(site, t.url ? String(t.url) : null);
+    if (!r.ok) return { ok: false, saw: `${name}: ${r.why}.`, next: `Press **Open the window**, solve the check there (tick the box, or pick the pictures it asks for), then press **I’ve solved it**.` };
+    const next = await robot.carryOn(bid, t);
+    return { ok: true, saw: `${name} opens normally in debug Chrome now.${next ? ` ${next}` : ''}` };
+  },
+};
+
+/** Discarding a backlink task skips its directory (so it isn't asked again), the same as Skip. */
+async function skipDir(bid: number, t: any, reason: string) {
+  if (t.directoryId) await seo.routes!.setBacklinkStatus(bid, { directoryId: t.directoryId, status: 'skipped' });
+  void reason;
+}
+/** Follow-up actions that make a new draft (app 1.7.0): done at once, since the draft comes back for the owner's OK. The
+ *  rest (LATER, DROP, SKIP_DIRECTORY, UNDO_LIVE…) are offered first. */
+export const seoDrafts: FollowUpDrafts = ['REDO', 'SWAP_BATCH', 'BADGE_REDO'];
+/** The setup steps that have a check button, and the job it starts (the same as page-setup.ts STEP_RUN). The others
+ *  are forms on the card. */
+const SETUP_CHECKS: Record<string, string> = { claude_chrome: 'check_chrome', debug_chrome: 'debug_chrome', gsc: 'gsc_chrome', planner: 'planner_check' };

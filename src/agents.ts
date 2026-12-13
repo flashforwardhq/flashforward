@@ -58,10 +58,11 @@ export function cleanModel(raw: unknown): string | undefined {
 
 /** The agent's own plan ran out (app 1.3.0): Codex "You've hit your usage limit… try again at 10:08 PM", Claude Code
  *  "You've hit your limit · resets 10pm", Antigravity "quota exceeded". Not the job's fault, so a job that sees it waits
- *  until `until` (the time the message gives; an hour when it gives none) instead of counting it as a failed try. */
+ *  until `until` (the time the message gives; an hour when it gives none) instead of counting it as a failed try.
+ *  1.15.2: also Claude Code's "You've hit your 5-hour limit · resets 3:20pm" (and weekly limits). */
 export function agentLimit(error: string, now = new Date()): { until: Date } | null {
   const s = String(error ?? '');
-  if (!/usage limit|hit your (usage )?limit|limit reached|out of (usage|credits)|quota (exceeded|exhausted)|resource_exhausted|insufficient_quota/i.test(s)) return null;
+  if (!/usage limit|hit your ([\w-]+ )?limit|limit reached|out of (usage|credits)|quota (exceeded|exhausted)|resource_exhausted|insufficient_quota/i.test(s)) return null;
   const epoch = s.match(/\|(\d{10})\b/);
   if (epoch) return { until: new Date(Number(epoch[1]) * 1000) };
   const inN = s.match(/\bin\s+(\d+)\s*(minute|min|hour|hr|day)s?\b/i);

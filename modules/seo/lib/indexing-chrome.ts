@@ -1,5 +1,6 @@
 import type { ChromeInteraction } from '../../../src/chrome-session.ts';
 import { indexUrl, inProperty, type IndexedPage, type Issue } from './indexing.ts';
+import { asAccount } from './gsc-account.ts';
 
 const INDEXED = 'View data about indexed pages';
 const norm = (s: string) => s.trim().replace(/[–—]/g, '-').replace(/\s+/g, ' ').toLowerCase();
@@ -12,7 +13,7 @@ const crawlDate = (value: unknown) => {
 type AuditPage = { url: string; path: string };
 
 /** Collect exact matches from the browser's report and optional URL inspections. */
-export function chromeIndexing(property: string, pages: AuditPage[], priority: string[], issues: Issue[], indexed: number) {
+export function chromeIndexing(property: string, pages: AuditPage[], priority: string[], issues: Issue[], indexed: number, account = '') {
   const known = new Map<string, string>();
   for (const page of pages) {
     const url = indexUrl(page.url);
@@ -74,7 +75,8 @@ export function chromeIndexing(property: string, pages: AuditPage[], priority: s
   }
 
   const canRead = known.size > 0 && (sections.length > 0 || priorityUrls.length > 0);
-  const url = `https://search.google.com/search-console/index?resource_id=${encodeURIComponent(property)}`;
+  // As the Google account that sees the property (SEO 1.10.0, lib/gsc-account.ts).
+  const url = asAccount(`https://search.google.com/search-console/index?resource_id=${encodeURIComponent(property)}`, account);
   const chromeInteraction: ChromeInteraction = {
     origins: ['https://search.google.com'], full: true, type: priorityUrls.length > 0, typeLabelPrefix: 'Inspect any URL',
     clickLabels: [...sections, 'Number of rows per page', 'Rows per page', 'Next page', 'Next', '10', '25', '50', '100', '250', '500', '1000'],

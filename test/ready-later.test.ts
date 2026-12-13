@@ -63,12 +63,21 @@ test('an approval moved later leaves Ready for you until its day; deciding on it
   assert.equal(await store.setItemLater(bid, 'r-a', day(3)), false, 'only a waiting approval can be moved');
 });
 
-test('the chat prompt offers the DO lines only for something in Ready for you, with today for the dates', () => {
-  assert.equal(flash.readyLines(null), '');
-  const t = flash.readyLines({ kind: 'task', title: 'Decide on /tools' }, new Date('2026-12-05T12:00:00'));
+test('the chat prompt offers PROPOSE only for something in Ready for you, with today for the dates and only its steps', () => {
+  assert.equal(flash.proposeLines(null), '');
+  const t = flash.proposeLines({ kind: 'task', ask: 'do', title: 'Decide on /tools', allowed: ['done', 'research', 'later', 'discard'] }, new Date('2026-12-05T12:00:00'));
   assert.match(t, /Today is Saturday 2026-12-05/);
-  for (const k of ['LATER', 'DISCARD', 'CHANGE', 'RESEARCH']) assert.match(t, new RegExp(`DO: ${k}`));
-  assert.match(flash.readyLines({ kind: 'approval', title: 'Post', dated: 'Goes up Mon 7 Dec, 19:30' }), /moving it later moves it to the new day/);
+  assert.match(t, /PROPOSE \{"say"/);
+  for (const k of ['done', 'research', 'later', 'discard']) assert.match(t, new RegExp(`\\{"do":"${k}"`));
+  assert.doesNotMatch(t, /"do":"save"|"do":"change"|"do":"approve"/);
+  assert.match(t, /nothing happens before they say yes/);
+  assert.match(flash.proposeLines({ kind: 'approval', title: 'Post', dated: 'Goes up Mon 7 Dec, 19:30' }), /moving it later moves it to the new day/);
+  // A question: save, never change; an essential: never discard.
+  const q = flash.proposeLines({ kind: 'task', ask: 'tell', title: 'Who signs the guides?', allowed: ['save', 'research', 'later'], discardable: false });
+  assert.match(q, /"do":"save"/);
+  assert.doesNotMatch(q, /"do":"change"|"do":"discard"/);
+  assert.match(q, /can.t be discarded/);
+  assert.match(q, /nothing to change/);
 });
 
 test('tasks carry their module tool, and turning a module off hides its waiting items/tasks without deleting them', async () => {

@@ -48,7 +48,9 @@ function csvEntries(zip: Buffer) {
 }
 
 type Range = 7 | 28 | 90;
-export function readGscExport(zip: Buffer, host: string) {
+/** `wider` (SEO 1.12.0): the export is of a bigger property (the whole domain the site is part of, picked by the owner):
+ *  pages outside the site are left out instead of refusing the file. */
+export function readGscExport(zip: Buffer, host: string, opts: { wider?: boolean } = {}) {
   const files = csvEntries(zip);
   const filters = table(files.get('filters.csv') ?? [], [/^Filter$/i, /^Value$/i]);
   const date = filters.find((row) => row.Filter.toLowerCase() === 'date')?.Value ?? '';
@@ -69,11 +71,13 @@ export function readGscExport(zip: Buffer, host: string) {
   }
   const metrics = (x: Record<string, string>) => ({ clicks: num(x.Clicks), impressions: num(x.Impressions), position: num(x.Position) });
   const queries = read('queries.csv', 'Top queries').filter((x) => x['Top queries']).map((x) => ({ key: x['Top queries'], ...metrics(x) }));
-  const pages = read('pages.csv', 'Top pages').filter((x) => x['Top pages']).map((x) => ({ key: x['Top pages'], ...metrics(x) }));
-  if (pages.some((page) => {
+  const outside = (page: { key: string }) => {
     try { const name = new URL(page.key).hostname; return name !== host && !name.endsWith('.' + host); }
     catch { return true; }
-  })) throw new Error('This export includes pages outside the business website. Select the correct Search Console property and export again.');
+  };
+  const pages = read('pages.csv', 'Top pages').filter((x) => x['Top pages']).map((x) => ({ key: x['Top pages'], ...metrics(x) }))
+    .filter((page) => !opts.wider || !outside(page));
+  if (pages.some(outside)) throw new Error('This export includes pages outside the business website. Select the correct Search Console property and export again.');
   const seen = new Set<string>();
   const dates = read(files.has('chart.csv') ? 'chart.csv' : 'dates.csv', 'Date').map((x) => {
     const day = x.Date;

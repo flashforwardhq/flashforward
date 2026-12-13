@@ -16,6 +16,9 @@ import * as S from './store.ts';
 import { fetchPage, parse, siteProfiles } from './crawl.ts';
 import { CHECKS } from './checks.ts';
 import * as data from './data.ts';
+import * as robot from './robot.ts';
+import { isPace, paceUntil } from './google-pause.ts';
+import { carryLater, carriedText } from './carry.ts';
 
 const skill = (name: string) => readFileSync(join(ROOT, 'modules', 'seo', 'skills', name), 'utf8');
 const SECTIONS = new Set(['about', 'sell', 'buyers', 'voice', 'proof', 'never', 'channels']);
@@ -169,6 +172,20 @@ export async function runTrustReview(ctx: StepContext) {
   const apps = prof.all.filter((u) => /play\.google\.com|apps\.apple\.com/.test(u));
   note(`Looking up what independent sources say about ${names[0] ?? host}`);
   const rep = await reputation(bid, names, host, data.marketOf(site.goals?.market ?? ''), apps);
+  // Google's pace or a robot check (1.17.0, owner's call 2026-12-12): the review doesn't go on without what outside
+  // sources say. It stops before the agent's part (nothing spent) and carries on when the next Google page is free,
+  // or once the owner has solved the robot check (lib/robot.ts → RESUME).
+  if (rep.error && isPace(rep.error)) {
+    const until = (await paceUntil()) ?? new Date(Date.now() + 10 * 60_000);
+    const carried = await carryLater(ctx, 'trust_review', until);
+    const summary = carriedText('Trust review: the site is read, Google is next', until);
+    note(summary);
+    return { summary, output: { ...out, carried } };
+  }
+  if (rep.error && robot.isRobot(rep.error)) {
+    await robot.raiseRobot(bid, 'google', ctx.run).catch(() => {});
+    throw new Error(robot.waitMessage('google'));
+  }
   if (rep.error) note(`Couldn't search Google this time (${rep.error}); judging from the site alone`);
 
   // 3. The latest trust checks, what the owner already answered, the open trust tasks.

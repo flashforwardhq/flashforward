@@ -62,3 +62,15 @@ have"). Never copy a competitor's sentence; write ours.
   Organization structured data's `sameAs`. Drop a profile link that no longer works.
 - *Numbers.* When pages disagree about a figure (users, languages, years), use the one the owner gave everywhere; if
   they haven't, ASK rather than pick one.
+
+**The sitemap and robots.txt.** The sitemap lists every page that loads and may be indexed, and nothing else: no page
+that redirects, fails, is marked noindex or names another page as the original. Use the list you're given (it comes
+from the audit, including pages found only by following links). Make it the site's own way: when the site makes its
+sitemap in code (Next's `app/sitemap.ts`, an Astro endpoint, a generator's config), change that; when it has none, add
+the framework's own route if that needs no new package, else write a `sitemap.xml` (NEWFILE) in the folder the site
+serves as-is (`public/`, `static/`, or the root of a plain HTML site). Never add a package to the site. Each page's
+`<lastmod>` is the date its source file last changed (given to you from git); a page with no date gets no lastmod:
+never put today's date on every page. A sitemap made in code should read each page's date the same way the site
+already knows it (a post's updated date, a content file's date), not the build time. Then make sure robots.txt has a
+`Sitemap: <full address of the sitemap>` line (add it, or a robots.txt with `User-agent: *`, `Allow: /` and that line
+when there is none). Submitting it in Search Console is the owner's: say so in the summary's "check".

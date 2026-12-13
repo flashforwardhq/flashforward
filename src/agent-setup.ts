@@ -4,6 +4,13 @@ import { think } from './brain.ts';
 import { agentChrome } from './chrome.ts';
 import { config } from './config.ts';
 import { q } from './db.ts';
+import { chainState, chromeChain, chromeMessage, claudeExtension, claudeExtensionOff, CLAUDE_EXTENSION_ID, explainChrome, type ChromeOutcome } from './chrome-doctor.ts';
+import { chromePath } from './chrome.ts';
+import { browserApp, otherBrowser, installedBrowsers, chosenBrowser, setBrowserApp, BROWSERS, type BrowserId } from './browser-app.ts';
+import { extensionInOther } from './chrome-doctor.ts';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { noteProblem } from './doctor.ts';
 
 const browserChecks = new Map<string, string>();
 export const browserChallenge = (id: string) => browserChecks.get(id);
@@ -21,7 +28,63 @@ export async function withDownloadChallenge<T>(check: (probe: { url: string; id:
 }
 
 export async function agentSetupState() {
-  return { agent: await savedAgent(), choices: agentChoices(), chromeProfile: agentChrome.profileLabel() };
+  const agent = await savedAgent();
+  // The Chrome chain (app 1.10.0): what Flash needs to work in Chrome, link by link, and the first one to fix.
+  const chain = agent ? chromeChain(agent.id, await chainState(agent.browser === 'connected')) : null;
+  const b = browserApp();
+  // The owner's browser (app 1.16.0): which one, whether they chose it, and which are on this Mac.
+  const browser = { id: b.id, name: b.name, short: b.short, chosen: chosenBrowser(), installed: installedBrowsers(), download: b.download };
+  return { agent, choices: agentChoices(), chromeProfile: agentChrome.profileLabel(), chrome: !!chromePath(), chain, browser };
+}
+
+/**
+ * The owner picks Chrome or Edge (app 1.16.0). Everything moves to it at once; Claude in Chrome's check is done again
+ * there (another browser, another extension), and FlashForward's own browser windows open in it from the next job.
+ */
+export async function chooseBrowser(id: unknown) {
+  if (id !== 'chrome' && id !== 'edge') throw new Error('Choose Google Chrome or Microsoft Edge.');
+  const before = browserApp().id;
+  await setBrowserApp(id as BrowserId);
+  const agent = await savedAgent();
+  // Checked in the other browser: check again in this one (the Chrome tasks follow: "Connect …" until it's checked).
+  if (agent && before !== id && agent.browser === 'connected') {
+    await q(`UPDATE settings SET value = jsonb_set(value, '{browser}', '"pending"'), updated_at = now() WHERE key = 'agent_setup'`);
+    await import('./chrome-tasks.ts').then((m) => m.syncChromeTasks()).catch(() => {});
+  }
+  return agentSetupState();
+}
+
+/**
+ * What the chain's buttons do for the owner (app 1.10.0, Mac): open Google Chrome, open Claude in Chrome's page in
+ * Chrome, or open FlashForward itself in Chrome (from Edge). Only these fixed pages: never an address the page sent.
+ */
+export async function chromeAction(action: string) {
+  const b = browserApp();
+  // The other browser's extensions page (1.16.0), to switch Claude in Chrome off there.
+  if (action === 'open_other_extensions') {
+    const o = otherBrowser();
+    await promisify(execFile)('open', ['-na', o.name, '--args', ...(extensionInOther()[0] ? [`--profile-directory=${extensionInOther()[0]}`] : []), `${o.scheme}://extensions/?id=${CLAUDE_EXTENSION_ID}`], { timeout: 10_000 });
+    return { ok: true };
+  }
+  if (!chromePath()) throw new Error(`${b.name} isn’t on this Mac. Download it from ${b.download}, open it once, then try again.`);
+  // Edge (1.16.0): the Chrome Web Store page itself (claude.com/chrome sends Chrome users there; Edge needs "Allow
+  // extensions from other stores" first, which the chain says).
+  const url = action === 'open_extension' ? (b.id === 'edge' ? `https://chromewebstore.google.com/detail/${CLAUDE_EXTENSION_ID}` : 'https://claude.com/chrome')
+    : action === 'open_in_chrome' ? `http://localhost:${config.port}/`
+    : action === 'open_chrome' ? '' : null;
+  if (url === null) throw new Error('Unknown action.');
+  // Open Chrome in the profile with Claude in Chrome (1.14.0): Chrome alone opens the last one used, which may not
+  // have it. Switched off there: its extensions page, to switch it on. The profile comes from this Mac, never the page.
+  if (action === 'open_chrome') {
+    const on = claudeExtension(), off = claudeExtensionOff();
+    const dir = on[0] ?? off[0];
+    if (dir) {
+      await promisify(execFile)('open', ['-na', b.name, '--args', `--profile-directory=${dir}`, ...(on.length ? [] : [`${b.scheme}://extensions/?id=${CLAUDE_EXTENSION_ID}`])], { timeout: 10_000 });
+      return { ok: true };
+    }
+  }
+  await promisify(execFile)('open', ['-a', b.name, ...(url ? [url] : [])], { timeout: 10_000 });
+  return { ok: true };
 }
 
 export async function connectAgent(id: unknown, signal: AbortSignal, rawModel?: unknown) {
@@ -48,6 +111,8 @@ export async function connectAgent(id: unknown, signal: AbortSignal, rawModel?: 
       AND NOT (EXCLUDED.value->>'id' = 'codex' AND settings.value ? 'codexChromeThread')
       THEN jsonb_set(EXCLUDED.value, '{browser}', settings.value->'browser') ELSE EXCLUDED.value END, updated_at = now()`,
   [JSON.stringify(next)]);
+  // Another agent: Chrome isn't checked for it yet, so "Connect Chrome…" shows (app 1.12.0). The same one: no change.
+  await import('./chrome-tasks.ts').then((m) => m.syncChromeTasks()).catch((e: any) => console.error(`[chrome] tasks: ${e.message}`));
 }
 
 export async function setAgentModel(rawModel: unknown, revision?: unknown) {
@@ -76,37 +141,78 @@ export async function configureBrowser(action: string, revision: unknown, signal
     return agent;
   }
   if (action === 'check') {
-    if (agent.id !== 'claude') await agentChrome.launch();
-    const key = randomUUID();
-    const code = `FLASH-${randomBytes(8).toString('hex')}`;
-    const url = `http://127.0.0.1:${config.port}/chrome-check/${key}`;
-    browserChecks.set(key, code);
-    try {
-      const prompt = agent.id === 'claude'
-        ? `Open a new Chrome tab and navigate to ${url}. Type FlashForward into the field labeled Test input, then click Check input. Read the code that appears, close your tab, and reply with that code only.`
-        : `Call the flash_chrome navigate tool with ${url}. Call type_text on the Test input element with the text FlashForward. Use the element IDs returned by type_text to click Check input. Reply with the code shown in the resulting page text.`;
-      const result = await think({
-        prompt,
-        model: resolvedModel(agent.id, agent),
-        chrome: ['tabs_context_mcp', 'tabs_create_mcp', 'navigate', 'get_page_text', 'read_page', 'find', 'computer', 'form_input', 'tabs_close_mcp'],
-        chromeInteraction: { origins: [new URL(url).origin], type: true, clickLabels: ['Check input'] }, chromeProbe: url,
-        signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
-      }, agent.id);
-      if (signal.aborted) throw new Error('The check was cancelled.');
-      if (!result.ok || !result.text.includes(code)) throw new Error(`Flash couldn’t type and click on the Chrome test page. Check the Chrome setup steps and try again. ${result.error}`.trim());
-    } finally { browserChecks.delete(key); }
+    await liveChromeCheck(agent, signal);
   } else if (action !== 'skip') {
     throw new Error('Choose Check Chrome or Set up later.');
   } else if (agent.browser === 'connected') {
     return agent;
   }
-  const browser = action === 'check' ? 'connected' : 'skipped';
+  return saveBrowser(agent, revision, action === 'check' ? 'connected' : 'skipped');
+}
+
+/**
+ * The Chrome check, from anywhere (app 1.8.0): Settings, SEO's "Get your computer ready", the Keyword Planner check.
+ * Chrome put off ("Set up later") is only "not yet": a check that passes marks it connected for every job, so nobody
+ * gets stuck behind "skipped" again. Throws a plain reason with what to do (src/chrome-doctor.ts) when it fails.
+ */
+export async function checkChromeNow(signal: AbortSignal, again = false) {
+  const agent = await savedAgent();
+  if (!agent) throw new Error('Choose your agent first: Settings → Agent and Chrome.');
+  if (agent.browser === 'connected' && !again) return agent;
+  await liveChromeCheck(agent, signal);
+  const saved = await saveBrowser(agent, agent.revision, 'connected');
+  // "again" (app 1.12.0): connected, but a job's Chrome run broke since. The check passing is the proof it works.
+  if (again) await import('./chrome-tasks.ts').then((m) => m.chromeWorks()).catch(() => {});
+  return saved;
+}
+
+/** Open a local test page in Chrome, type and click: the proof Flash can use it. Throws why, never an empty error. */
+async function liveChromeCheck(agent: AgentSetup, signal: AbortSignal) {
+  if (agent.id !== 'claude') {
+    try { await agentChrome.launch(); } catch (e: any) { throw new Error(await chromeFailed({ error: e.message }, agent.id)); }
+  }
+  const key = randomUUID();
+  const code = `FLASH-${randomBytes(8).toString('hex')}`;
+  const url = `http://127.0.0.1:${config.port}/chrome-check/${key}`;
+  browserChecks.set(key, code);
+  try {
+    const prompt = agent.id === 'claude'
+      ? `Open a new Chrome tab and navigate to ${url}. Type FlashForward into the field labeled Test input, then click Check input. Read the code that appears, close your tab, and reply with that code only.`
+      : `Call the flash_chrome navigate tool with ${url}. Call type_text on the Test input element with the text FlashForward. Use the element IDs returned by type_text to click Check input. Reply with the code shown in the resulting page text.`;
+    const result = await think({
+      prompt,
+      model: resolvedModel(agent.id, agent),
+      chrome: ['tabs_context_mcp', 'tabs_create_mcp', 'navigate', 'get_page_text', 'read_page', 'find', 'computer', 'form_input', 'tabs_close_mcp'],
+      chromeInteraction: { origins: [new URL(url).origin], type: true, clickLabels: ['Check input'] }, chromeProbe: url,
+      signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
+    }, agent.id);
+    if (signal.aborted) throw new Error('The check was cancelled.');
+    if (!result.ok || !result.text.includes(code)) {
+      const timedOut = result.error === 'Stopped.' && !signal.aborted;
+      throw new Error(await chromeFailed(timedOut ? { ...result, error: 'No answer from Chrome in 2 minutes' } : result, agent.id));
+    }
+  } finally { browserChecks.delete(key); }
+}
+
+/** The plain reason for a failed Chrome check, kept for the support report (app 1.9.0, src/doctor.ts). */
+export async function chromeFailed(r: ChromeOutcome, agent: AgentSetup['id'], place = 'Chrome check', bid?: number | null) {
+  const why = explainChrome(r, agent);
+  const message = chromeMessage(why);
+  await noteProblem({ bid, place, message, code: why.code }).catch(() => {});
+  return message;
+}
+
+async function saveBrowser(agent: AgentSetup, revision: unknown, browser: 'connected' | 'skipped') {
   const [row] = await q(`UPDATE settings SET value = jsonb_set(value - 'codexChromeThread', '{browser}', to_jsonb($2::text)), updated_at = now()
     WHERE key = 'agent_setup' AND value->>'revision' = $1
       AND ($2::text <> 'skipped' OR value->>'browser' <> 'connected' OR
         (value->>'id' = 'codex' AND value ? 'codexChromeThread')) RETURNING value`, [agent.revision, browser]);
-  if (row) return row.value as AgentSetup;
+  if (row) {
+    // The Chrome tasks follow at once (app 1.12.0): "Set up later" raises "Connect Chrome…", a check that passes closes it.
+    await import('./chrome-tasks.ts').then((m) => m.syncChromeTasks()).catch((e: any) => console.error(`[chrome] tasks: ${e.message}`));
+    return row.value as AgentSetup;
+  }
   const latest = await savedAgent();
-  if (latest?.revision === revision && latest.browser === 'connected') return latest;
+  if (latest && latest.revision === revision && latest.browser === 'connected') return latest;
   throw new Error('The selected agent changed. Reload this page and try again.');
 }

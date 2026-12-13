@@ -18,6 +18,7 @@ const ALLOWED: Record<string, number> = {
   'src/chrome.ts': 2,               // openTab's `front` (only when asked) and show() (the owner's Show button)
   'modules/seo/lib/planner.ts': 1,  // showPlannerTab: Setup's Show for the Keyword Planner tab
   'modules/seo/module.ts': 1,       // openGoogleSignIn: the owner pressed Connect Search Console
+  'modules/seo/lib/robot.ts': 1,    // openRobot: the owner pressed Open the window / Open Google so I can solve it
 };
 const FOCUS = /Page\.bringToFront|Target\.activateTarget|\{ front: true \}|front: !!|\.show\(\)/g;
 

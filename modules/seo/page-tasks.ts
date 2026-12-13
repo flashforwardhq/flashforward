@@ -13,78 +13,52 @@
 import type { Flow } from '../../frontend/lib/modules/index.ts';
 
 // Every message in the chat goes to Flash (Claude), which reads the whole conversation: an answer, a question back, or
-// something else entirely. When it reads an answer, it proposes it (Flow.heard) and the owner confirms it with a button;
-// nothing is saved before that. No word rules guess what a message is: a message can answer and ask at once.
-const SAVE = 'Save this answer', CHANGE = 'Change it', USE = 'Use your suggestion';
+// something else entirely. When it reads an answer, it proposes saving it ("Here's what I'll do… OK?") and nothing is
+// saved before the owner says yes; the core runs it (frontend/lib/dashboard/ready-chat.ts, src/ready.ts, and this
+// module's `ready` hooks in module.ts). No word rules guess what a message is: a message can answer and ask at once.
+// The buttons here are shortcuts to the same proposal.
+const USE = 'Use your suggestion';
 const suggestion = (t: any) => (t.recommend ? `\n\n**My suggestion:** ${t.recommend}` : '');
+const HINT = 'Answer in your own words, take a choice, ask me anything about it first, or tell me to do it another day.';
+const saveIt = (t: any, answer: string, h: any) => h.propose(t, [{ do: 'save', answer }], 'Save this as your answer and close this task');
 
 const ask: Flow = {
   open(t, { h }) {
-    h.tell(t, `**${t.title}**\n\n${t.sub ?? ''}${suggestion(t)}\n\nAnswer in your own words, pick a choice, or ask me anything about it first. I’ll show you what I’m noting before I save it.`, undefined, [...(t.recommend ? [USE] : []), ...(t.choices ?? []), ...(t.recommend ? [] : ['What do you suggest?'])]);
+    h.tell(t, `**${t.title}**\n\n${t.sub ?? ''}${suggestion(t)}\n\n${HINT} I’ll show you what I’m saving before I save it.`, undefined, [...(t.recommend ? [USE] : []), ...(t.choices ?? []), ...(t.recommend ? [] : ['What do you suggest?'])]);
   },
-  heard(t, answer, { h }) {
-    h.saveTask(t, { pending: answer });
-    h.tell(t, `Here’s what I’ll note as your answer:\n\n> ${answer}\n\nSave it, or tell me what to change.`, undefined, [SAVE, CHANGE]);
-  },
-  say(t, text, c) {
-    const { h } = c;
+  say(t, text, { h }) {
     if (t.status === 'done') return false; // after it's answered, the chat is a normal Flash chat
-    if (text.trim() === SAVE && t.pending) {
-      const answer = String(t.pending);
-      h.call('seo', 'answerTask', { id: t.seoTask, answer })
-        .then(async (r: any) => {
-          h.saveTask(t, { pending: null });
-          if (r?.followup) h.finish(t, 'You asked Flash back', 'That’s a question back, so I haven’t saved it as your answer. I’m looking into it now and I’ll come back with what I found and what I recommend, in Updates from Flash.');
-          else h.finish(t, `Answered: ${answer.slice(0, 200)}`, 'Saved in Your business. I’m picking the task up again now; any change to your site comes back to Ready for you for your OK. You can keep chatting here.');
-          await h.refresh(); h.render();
-        })
-        .catch((e: any) => h.tell(t, `I couldn’t save that: ${e.message}`));
-      return true;
-    }
-    if (text.trim() === USE && t.recommend) { ask.heard!(t, String(t.recommend), c); return true; }
-    if (text.trim() === CHANGE) { h.tell(t, 'Sure. Tell me what to change, or give the whole answer again.'); return true; }
-    return false; // everything else: Flash replies with Claude, and proposes the answer when it reads one
+    const said = text.trim();
+    if (said === USE && t.recommend) { saveIt(t, String(t.recommend), h); return true; }
+    if ((t.choices ?? []).includes(said)) { saveIt(t, said, h); return true; }
+    return false; // everything else: Flash replies with Claude, and proposes saving the answer when it reads one
   },
 };
 
 const trustAsk: Flow = {
   open(t, { h }) {
-    h.tell(t, `**${t.title}**\n\n${t.sub ?? ''}${t.now ? `\n\nWhat I have now: “${t.now}”` : ''}${suggestion(t)}\n\nTake my suggestion, pick a choice, answer in your own words, or ask me about it first. I never make these up: whatever you say is what the site will show.`, undefined, [...(t.recommend ? [USE] : []), ...(t.choices ?? [])]);
+    h.tell(t, `**${t.title}**\n\n${t.sub ?? ''}${t.now ? `\n\nWhat I have now: “${t.now}”` : ''}${suggestion(t)}\n\n${HINT} I never make these up: whatever you say is what the site will show.`, undefined, [...(t.recommend ? [USE] : []), ...(t.choices ?? [])]);
   },
-  heard(t, answer, { h }) {
-    h.saveTask(t, { pending: answer });
-    h.tell(t, `Here’s what I’ll save:\n\n> ${answer}\n\nSave it, or tell me what to change.`, undefined, [SAVE, CHANGE]);
-  },
-  say(t, text, c) {
-    const { h } = c;
+  say(t, text, { h }) {
     if (t.status === 'done') return false;
     const said = text.trim();
-    if (said === USE && t.recommend) { trustAsk.heard!(t, String(t.recommend), c); return true; }
-    if (said === SAVE && t.pending) {
-      const answer = String(t.pending);
-      h.call('seo', 'answerTrust', { key: t.trustKey, answer })
-        .then(async () => { h.saveTask(t, { pending: null }); h.finish(t, `Answered: ${answer.slice(0, 200)}`, 'Saved in Your business. Flash uses it in every draft from now on; any change to your site still comes to Ready for you for your OK.'); await h.refresh(); h.render(); })
-        .catch((e: any) => h.tell(t, `I couldn’t save that: ${e.message}`));
-      return true;
-    }
-    if (said === CHANGE) { h.tell(t, 'Sure. Tell me what to change, or give the whole answer again.'); return true; }
-    if ((t.choices ?? []).includes(said)) { trustAsk.heard!(t, said, c); return true; }
-    return false; // anything else: Flash replies with Claude, and proposes the answer when it reads one
+    if (said === USE && t.recommend) { saveIt(t, String(t.recommend), h); return true; }
+    if ((t.choices ?? []).includes(said)) { saveIt(t, said, h); return true; }
+    return false; // anything else: Flash replies with Claude, and proposes saving the answer when it reads one
   },
 };
 
 const yours: Flow = {
   open(t, { h }) {
     const steps = (t.todo ?? (Array.isArray(t.steps) ? t.steps : [])).map((s: string, i: number) => `${i + 1}. ${s}`).join('\n');
-    h.tell(t, `**${t.title}**\n\n${t.sub ?? ''}${steps ? `\n\nWhat to do:\n${steps}` : ''}\n\nTell me when it’s done, or ask me anything about it.`, undefined, ['It’s done', 'Not now']);
+    h.tell(t, `**${t.title}**\n\n${t.sub ?? ''}${steps ? `\n\nWhat to do:\n${steps}` : ''}\n\nTell me when it’s done and I’ll check it on your live site before I close it. Or ask me anything about it, or tell me to do it another day.`, undefined, ['It’s done', 'Not now']);
   },
   say(t, text, { h }) {
     if (t.status === 'done') return false;
-    if (/^not now/i.test(text)) { h.tell(t, 'No problem. It stays in Ready for you. To come back to it on another day, press **Later** above the message box, or tell me when.'); return true; }
+    if (/^not now/i.test(text)) { h.tell(t, 'No problem. It stays in Ready for you. To come back to it another day, tell me when (“next Monday”, “in a week”).'); return true; }
     if (!/^(it[’']?s )?done\b|^i did it/i.test(text.trim())) return false; // anything else: Flash answers with Claude
-    h.call('seo', 'taskDone', { id: t.seoTask })
-      .then(async () => { h.finish(t, 'Done by you', 'Marked done on the Game plan. The next audit checks it.'); await h.refresh(); h.render(); })
-      .catch((e: any) => h.tell(t, `I couldn’t mark it: ${e.message}`));
+    // 1.5.0: checked on the live site first; it closes if the check passes ("close it anyway" is still there after).
+    h.propose(t, [{ do: 'check' }], 'Check it on your live site, then mark it done on the Game plan and close this task if it is');
     return true;
   },
 };
@@ -96,11 +70,11 @@ const publishing: Flow = {
   },
   say(t, text, { h }) {
     if (t.status === 'done') return false;
-    if (text.trim() === LATER) { h.tell(t, 'Okay. It stays in Ready for you. To come back to it on another day, press **Later** above the message box, or tell me when.'); return true; }
+    if (text.trim() === LATER) { h.tell(t, 'Okay. It stays in Ready for you. To come back to it another day, tell me when (“next Monday”, “in a week”).'); return true; }
+    // Try again (1.6.0): the task's check, publishing that change again. It closes once it goes through (it used to close
+    // as soon as it started). Typed words ("I fixed it") go to Flash, which proposes the same check.
     if (text.trim() !== TRY) return false;
-    h.call('seo', 'retryFix', { id: t.item })
-      .then(async () => { h.finish(t, 'Trying again', 'Publishing it again; Flash checks the live page after. This closes by itself once it’s live, or comes back if it still isn’t.'); await h.refresh(); h.render(); })
-      .catch((e: any) => h.tell(t, `I couldn’t try again: ${e.message}`));
+    h.check(t);
     return true;
   },
 };
@@ -123,4 +97,27 @@ const deploy: Flow = {
   say() { return false; },
 };
 
-export const taskFlows: Record<string, Flow> = { seo_ask: ask, seo_trust: trustAsk, seo_task: yours, seo_publish: publishing, seo_unblock: unblock, seo_deploy: deploy };
+// "Help Flash past a robot check on Google" (1.7.0): Google or ChatGPT asked debug Chrome "are you a robot?". Flash never
+// gets around it: Open the window shows the page in front for the owner to solve; I've solved it (or saying so) looks
+// again, and Flash carries on with what it was doing. The buttons act at once; typed words go to Flash.
+const OPEN = 'Open the window', SOLVED = 'I’ve solved it';
+const robotCheck: Flow = {
+  open(t, { h }) {
+    h.tell(t, `**${t.title}**\n\n${t.sub ?? ''}\n\n1. Press **${OPEN}**: the page opens in debug Chrome, in front of everything.\n2. Solve the check there yourself (tick the box, or pick the pictures it asks for).\n3. Press **${SOLVED}**. I look again, and carry on once it opens normally.`, undefined, [OPEN, SOLVED]);
+  },
+  say(t, text, { h }) {
+    if (t.status === 'done') return false;
+    const s = text.trim();
+    if (s === OPEN) {
+      h.call('seo', 'openRobot', { site: t.site })
+        .then(() => h.tell(t, `It’s open in debug Chrome, in front. Solve the check there, then press **${SOLVED}**.`, undefined, [SOLVED, OPEN]))
+        .catch((e: any) => h.tell(t, `I couldn’t open it: ${e.message}`, undefined, [OPEN]));
+      return true;
+    }
+    if (s !== SOLVED) return false;
+    h.check(t);
+    return true;
+  },
+};
+
+export const taskFlows: Record<string, Flow> = { seo_ask: ask, seo_trust: trustAsk, seo_task: yours, seo_publish: publishing, seo_unblock: unblock, seo_deploy: deploy, seo_robot: robotCheck };

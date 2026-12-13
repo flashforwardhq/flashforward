@@ -6,7 +6,7 @@ import { basename } from 'node:path';
 import * as store from '../../../src/store.ts';
 import * as conn from '../../../src/connectors.ts';
 import { pathIn, writeFile, writeDoc, exists, mediaUrl, slug } from '../../../src/files.ts';
-import { makeImage, imageMaker, listPhotos, canRender } from '../../../src/media.ts';
+import { makeImage, imageMaker, listPhotos, canRender, noRenderMessage } from '../../../src/media.ts';
 import { PURPOSE, planOf } from './plan.ts';
 import * as data from './data.ts';
 import { clipStill } from './reel.ts';
@@ -124,7 +124,7 @@ export const writePost: Step = {
     if (style.maker === 'ugc-clip') kit.overlay = true;
 
     // Lay it out; content that doesn't fit the style goes back to Claude once.
-    if (!canRender()) throw new Error('Google Chrome isn’t installed, so FlashForward can’t draw slides.');
+    if (!canRender()) throw new Error(noRenderMessage());
     out.stage = 'slides'; out.items.push({ k: 'row', id: 'draw', label: `Drawing it as ${style.name}`, tool: 'Draw', status: 'run' }); ctx.progress(out);
     let finalContent = content;
     try { await layout(style, finalContent, kit); } catch (e: any) {

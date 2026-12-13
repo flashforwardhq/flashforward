@@ -8,7 +8,8 @@ agent) are their guide: help them set it up, explain what it's doing, and use th
 
 Building FlashForward itself (the team, or anyone adding a module)? Also read [Working on the dashboard](#working-on-the-dashboard),
 [Building a module](#building-a-module), [PLAN.md](PLAN.md) (who owns which files, the working rules) and
-[RELEASING.md](RELEASING.md) (versions, migrations).
+[RELEASING.md](RELEASING.md) (versions, migrations) and [DECISIONS.md](DECISIONS.md) (every decision the owner made,
+and why: follow them, and add a line there whenever the owner decides something new).
 
 ## What runs
 
@@ -34,7 +35,7 @@ Everything the app lists, counts or decides on is in Postgres (with no `DATABASE
 | Ready for you → approvals | Finished work waiting for the user's OK, then its delivery | `items` |
 | Ready for you → Flash tasks | Things to do together with Flash: answer, do, fix, reply, decide | `tasks` |
 | Flash chats → Allow / Deny cards | When a Flash task's chat works in a folder (publishing blocked), Claude Code's permission prompts come to the chat; the owner's answer goes back (`src/permits.ts`, `src/permit-mcp.ts`, official `@modelcontextprotocol/sdk`). These runs drop `--safe-mode` (it disables `--mcp-config`) and use `--strict-mcp-config --setting-sources project --disable-slash-commands` instead | `permits` |
-| Ready for you → Updates from Flash | A comment the owner left (discard or edits with words, a reply, an answer) worked as a task: Flash decides what it asks for, acts, and reports back (`src/followup.ts`) | `followups` |
+| Ready for you → Updates from Flash | A comment the owner left (discard or edits with words, a reply, an answer) worked as a task: Flash decides what it asks for, makes a new draft or offers what else it would do (the owner says yes first), and reports back (`src/followup.ts`). One started from a chat puts its task or approval under **With Flash** until it's done, then brings it back with the findings on it and in the chat (`context.via`, `with_flash`, `flash_note`) | `followups` |
 | Businesses | Everything below belongs to one business; the dashboard's switcher picks which | `businesses` |
 | Your business | Facts about the business that every tool writes from | `facts` |
 | Competitors | Found by Flash on the web (`found`), then kept, added by the user, or dropped | `competitors` |
@@ -52,8 +53,9 @@ Everything the app lists, counts or decides on is in Postgres (with no `DATABASE
 3. One agent CLI works: `claude --version` (Claude Code), `codex --version` or `agy --version` (Antigravity). If none
    does, help them install the one they want and run it once to log in.
 4. Start it: `npm start`, then open http://localhost:4390. The first start creates the database (about 10 s).
-5. The first screen asks which agent CLI to use (Claude Code, Codex or Antigravity) and checks it, then connects
-   FlashForward's own Chrome, a separate profile the agent works in (`src/chrome.ts`; "Set up later" skips it). Both
+5. The first screen asks which agent CLI to use (Claude Code, Codex or Antigravity) and checks it, then asks for the
+   browser, Google Chrome or Microsoft Edge (`src/browser-app.ts`: everything runs in that one), and connects it: Claude
+   in Chrome there for Claude Code, or FlashForward's own profile for the others (`src/chrome.ts`; "Set up later" skips it). Both
    can be changed in Settings → Agent and Chrome (`#/agent`). Then it asks for the business's name.
 6. Each business starts empty, with one Flash task, "Create your business profile" (`src/profile.ts`): Flash asks for
    the website, the agent reads it (a run, so it survives reloads), Flash asks about the gaps one question at a time,
@@ -66,6 +68,8 @@ Everything the app lists, counts or decides on is in Postgres (with no `DATABASE
 Commands work on the business that's open in the dashboard; add `--business <id>` for another.
 
 ```
+npm run ff -- doctor            check everything on this Mac and what failed lately, with what to do (--report: the
+                                support report, keys and emails removed: the owner chooses whether to send it)
 npm run ff -- businesses        every business, and which one is open
 npm run ff -- add-business "<name>" [site]
 npm run ff -- use <id>          open another business
@@ -101,6 +105,9 @@ npm run ff -- loop set --app <k> <n>   every business: quick | long (jobs at onc
 - **Database changes only through migrations**: `npm run migration -- <name>` creates `migrations/<timestamp>_<name>.sql`
   with an Up and a Down part. Migrations run on every start, under a lock. Never edit a migration that has already run
   anywhere; add a new one. `npm run ff -- migrate down` undoes the last one. How: [RELEASING.md → Migrations](RELEASING.md#migrations).
+- **Every decision goes in [DECISIONS.md](DECISIONS.md)** (the owner's rule, 2026-12-11): when the owner decides how
+  something should work (design, behaviour, scope, what's later), add a dated line there, newest first, with the why,
+  in the same change as the work. A changed decision: strike the old line and add the new one on top; never delete.
 - **Keep it light.** Ask before adding a dependency. Today: `pg`, `node-pg-migrate`, `embedded-postgres`,
   `@modelcontextprotocol/sdk`, and for the dashboard `next`, `react`, `react-dom` (plus fonts). Node runs the TypeScript
   in `src/` directly, so there is no build step for the server.
@@ -193,6 +200,17 @@ src/brain.ts       runs the chosen agent isolated (Claude Code: `claude -p --saf
                    (and records what each call used); src/agents.ts and src/other-agents.ts for Codex and Antigravity
 src/agent-setup.ts the agent choice and its check; src/chrome.ts, chrome-session.ts, chrome-mcp.ts: FlashForward's Chrome
 src/browser.ts     fullBrowser(): the full browser for a step (whatever the owner is logged in to) and the rules for what needs their OK
+src/doctor.ts      the safety net: every check of this Mac (`runDoctor`), the support report (`supportReport`, secrets
+                   removed), errors kept for the next release (`noteProblem`, the `problems` table); "Ask Flash about this"
+src/chrome-doctor.ts  why a Chrome run failed, in plain words with what to do (`explainChrome`, `chromeMessage`); the
+                   Chrome chain, link by link with the next fix (`chromeChain`, `chainState`, 1.10.0); the
+                   one Chrome check every Check Chrome button runs is `checkChromeNow` in src/agent-setup.ts
+src/choose-folder.ts  the Mac's "Choose a folder" window, in front (`chooseFolder`, 1.11.0)
+src/chrome-tasks.ts   the Chrome tasks in Ready for you: "Connect Chrome…" (put off) and "Chrome stopped working for
+                   Flash" (broke for a job), opened and closed by themselves (1.12.0)
+src/startup.ts     start-up problems in plain words (1.13.0): a taken port (`portProblem`), a database that didn't start
+                   (`dbStartMessage`, `clearStaleLock`), an agent CLI that failed without a word (`agentExitMessage`);
+                   scripts/preflight.mjs runs first and catches an old Node or a missing npm install
 src/profile.ts     the business profile interview (one turn at a time, structured answers)
 src/first-run.ts   firstRun(): a step that must finish once, tried each morning, then a Flash task
 src/usage.ts       usage: the label each call is recorded under (set around every run), recording, the Usage page's numbers
@@ -318,7 +336,7 @@ export const seo: Tool = {
   `posted` (or `failed`, with "Try again" in the dashboard), and `store.patchItem()` keeps the delivery's progress on the
   item so a retry never sends twice. `social.publish` is the worked example.
 - Something the user must do → a **Flash task**: `store.putTask(bid, { kind, title, flow, … })`. Missing connectors become
-  tasks by themselves from `needs`.
+  tasks by themselves from `needs`. Every task and approval follows [How Ready for you works](#how-ready-for-you-works).
 - Its own data → **its own tables**, in a migration named `<timestamp>_<id>_<what>.sql` (`npm run migration -- seo_questions`),
   every table prefixed with the tool id and keyed by `business_id … ON DELETE CASCADE`.
 - What it costs is recorded by itself: Claude calls (brain.ts), pictures and posting (media.ts) are labelled with the
@@ -326,6 +344,32 @@ export const seo: Tool = {
   forecast, a tool can say how many runs of each step it expects over the next 7 days (`expect(b)`).
 - Anything to read later → a **file** with `writeDoc(bid, { module, kind, path: '<id>/…', title, summary, body })`
   (`src/files.ts`). It shows in Research and the next run can read it.
+
+### How Ready for you works
+
+The method every module follows for its Flash tasks and approvals (the owner's rules, 2026-12-09/10; built in app 1.4–1.7).
+Don't build your own version in a module: give the core your hooks and it does the rest.
+
+1. **Flash asks before it does anything.** What the owner types goes to Flash, which says exactly what it will do
+   ("I'll save X as your answer. OK?") and nothing runs before yes. Answering a question needs no yes; doing does.
+2. **A button is the yes.** A chip or button on the task's card (Free queue, Try again, Badge is live) acts at once.
+   Typed words never act by themselves: in a `Flow.say`, match a chip's exact text and return `false` for anything else,
+   so Flash proposes (`test/ready-phase4.test.ts` checks every SEO flow).
+3. **"It's done" is checked.** A task the owner does closes only when its check passes. With a button, typing "done" runs
+   the same check as the button and it's `strict` (no "close it anyway"). Without one, Flash checks where it can and the
+   owner may close it anyway. Checks that cost an agent run happen only when the owner says it's done.
+4. **Pushback goes to Flash.** "Look into it", "find something better", "change it": the item waits under With Flash,
+   then comes back with what Flash found (an approval with the findings on it; a task with an update).
+5. **Only what they said yes to.** A follow-up makes a new draft at once (it comes back for an OK anyway); anything else
+   it would do (skip a day, drop an idea or a task, save a fact or a rule) is offered first: "I'd also like to: … OK?".
+
+What a module gives (`src/ready-hooks.ts`, by task flow, listed in `READY` in `src/tools/index.ts`): `save(bid, task,
+answer)` for something the owner tells Flash, `done` for "close it", `check(bid, task, note?)` (+ `settle` when it starts
+a job) for "it's done", `strict` for a task FlashForward needs, `discard` for the module's part of a discard (a skipped
+directory), and `hint(task)`, a few words on what save and check mean here. A `save` may return `{ open: true }` to keep
+the task open (one detail of several). Its follow-up actions that make a new draft go in `FOLLOWUP_DRAFTS` (SEO & AEO:
+`REDO`; Social posts: `REMAKE`); the rest are offered. The worked examples: `seoReady` in `modules/seo/module.ts`, and
+the core's own (`retry_step`, `competitors`, `connect`) in `src/ready.ts`.
 
 **3. Connectors** it needs: an entry in `CONNECTORS` (`src/connectors.ts`) with `kind: 'key'` and a `test(key)` that calls
 the service and returns `{ account }`, or `kind: 'chrome'`. Read a key only in server code: `secretOf(bid, id)`.
@@ -359,8 +403,14 @@ is skipped with the reason, never loaded, and its queued runs wait for it (`src/
 **The contract** (what a module may rely on, and what 1.x keeps working):
 - `src/tools/types.ts`: `Tool`, `Step`, `StepContext`, `Planned`, `Need`, the hooks (`state`, `routes`, `feedback`,
   `followUp`, `workChats`, `approved` (with `now` / `retry`), `decided`, `plan`, `expect`);
-- `frontend/lib/modules/index.ts` (was `web/src/modules/index.ts`): `register()`, the view helpers (`c.h`), `ui` pages;
-- the core helpers modules import: `db.ts` (`q`, `tx`), `store.ts`, `files.ts`, `config.ts`, `flash.ts` (`relay` and the
+- `src/ready-hooks.ts` (1.4.0): `ReadyHookMap`, how a module's Flash tasks are finished from a chat (`save`, `done`; 1.6.0:
+  `check`, the same check as the task's button, `settle` for a check that is a job, and `strict` for a task FlashForward
+  needs; 1.7.0: `check`'s `note`, `strict` per task, `discard`, `hint`, a `save` that keeps the task open, and
+  `FollowUpDrafts`), listed in `READY` and `FOLLOWUP_DRAFTS` in `src/tools/index.ts`; the dashboard helper
+  `h.check(task)` for a task's own check button;
+- `frontend/lib/modules/index.ts` (was `web/src/modules/index.ts`): `register()`, the view helpers (`c.h`; 1.9.0:
+  `h.problem(message, place)`, the help under an error), `ui` pages;
+- the core helpers modules import: `chrome-doctor.ts` and `agent-setup.ts`'s `checkChromeNow` (1.8.0), `choose-folder.ts` (1.11.0), `browser-app.ts` (1.16.0: Chrome or Edge, `browserApp`, `forBrowser`), `db.ts` (`q`, `tx`), `store.ts`, `files.ts`, `config.ts`, `flash.ts` (`relay` and the
   prompts' helpers), `connectors.ts`, `heartbeat.ts` (`startNow`, `enqueue`), `media.ts`, `usage.ts`, `wake.ts`, `followup.ts`;
 - the core tables a module reads (`businesses`, `items`, `tasks`, `runs`, `facts`, `competitors`, `documents`).
 Adding to any of these is a core minor. Changing or removing one waits for 2.0: until then, keep the old one working
