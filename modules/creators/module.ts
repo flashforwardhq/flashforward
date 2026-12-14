@@ -16,6 +16,8 @@ import { q } from '../../src/db.ts';
 import { writeFile, pathIn, mediaUrl } from '../../src/files.ts';
 import type { Tool } from '../../src/tools/types.ts';
 import { listSessions, condense, isSessionPath } from './lib/sessions.ts';
+import * as job from './lib/job.ts';
+import { startNow, stopRun } from '../../src/heartbeat.ts';
 
 const MEDIA = /\.(mp4|mov|webm|m4v|gif|png|jpe?g|webp|mp3|wav|m4a)$/i;
 const SKILL = readFileSync(join(import.meta.dirname, 'skills', 'onboard.md'), 'utf8');
@@ -98,6 +100,11 @@ export const creators: Tool = {
         return { summary: `Wrote the style “${clean(s.title, 80)}”`, output: { style: Number(row.id) } };
       },
     },
+    // One turn of an order's job (lib/job.ts): the first, or the creator's reply. Runs in the creator's workspace.
+    job: {
+      label: 'Making an order', thinks: true, manual: true, anytime: true, lane: 'long', timeoutMs: 3 * 60 * 60_000,
+      run: (ctx) => job.turn(ctx, Number(ctx.input?.order), String(ctx.input?.message ?? '')),
+    },
   },
 
   async state(bid) {
@@ -110,6 +117,7 @@ export const creators: Tool = {
       JOIN businesses b ON b.id = s.business_id WHERE o.buyer_id = $1 ORDER BY o.created_at DESC LIMIT 50`, [bid]);
     const [onb] = await q(`SELECT id, status FROM runs WHERE tool = 'creators' AND step = 'onboard' AND business_id = $1
       AND status IN ('queued', 'running') ORDER BY id DESC LIMIT 1`, [bid]);
+    for (const o of outgoing) o.deliveredUrl = o.delivered ? mediaUrl(bid, o.delivered) : '';
     return { mine: mine.map(withUrl), market: market.map(withUrl), incoming, outgoing, onboarding: onb ? Number(onb.id) : 0 };
   },
 
@@ -160,8 +168,55 @@ export const creators: Tool = {
       if (!o) throw new Error('That request isn’t for one of your styles.');
       if (o.state !== 'requested') throw new Error('You’ve already answered this one.');
       await q(`UPDATE creator_orders SET state = $2, note = $3, updated_at = now() WHERE id = $1`, [o.id, b.accept ? 'accepted' : 'declined', clean(b.note, 600)]);
+      if (!b.accept) return { ok: true };
+      // Accepting starts the job: its folder, then its first turn in the background.
+      try { await job.prepare(bid, Number(o.id)); }
+      catch (e: any) { await job.say(Number(o.id), 'note', e.message); return { ok: true, job: Number(o.id) }; }
+      await startNow(bid, 'creators', 'job', { order: Number(o.id) }, 'You accepted an order');
+      return { ok: true, job: Number(o.id) };
+    },
+    /** One order's job: the order, its chat, the run going now, and Allow / Deny cards waiting for the creator. */
+    job: async (bid, b) => {
+      const id = Number(b.id);
+      const [o] = await q(`SELECT o.*, s.title AS style, s.business_id AS creator, s.est_cost_usd, bu.name AS buyer FROM creator_orders o
+        JOIN creator_styles s ON s.id = o.style_id JOIN businesses bu ON bu.id = o.buyer_id WHERE o.id = $1 AND s.business_id = $2`, [id, bid]);
+      if (!o) throw new Error('That order isn’t for one of your styles.');
+      const msgs = await q('SELECT id, who, text, at FROM creator_job_msgs WHERE order_id = $1 ORDER BY id', [id]);
+      const [run] = await q(`SELECT id, status FROM runs WHERE tool = 'creators' AND step = 'job' AND business_id = $1 AND input->>'order' = $2
+        AND status IN ('queued', 'running') ORDER BY id LIMIT 1`, [bid, String(id)]);
+      const permits = await q(`SELECT * FROM permits WHERE business_id = $1 AND scope = $2 ORDER BY id DESC LIMIT 20`, [bid, job.scopeOf(id)]);
+      return { order: { ...o, resultUrl: o.result ? mediaUrl(bid, o.result) : '', inbox: o.job_dir ? pathIn(bid, `${o.job_dir}/inbox`) : '' },
+        msgs, run: run ? { id: Number(run.id), status: run.status } : null, permits: permits.reverse() };
+    },
+    /** The creator's reply in the job's chat: the next turn resumes the same session. */
+    say: async (bid, b) => {
+      const id = Number(b.id);
+      const text = clean(b.text, 8000);
+      const [o] = await q(`SELECT o.state FROM creator_orders o JOIN creator_styles s ON s.id = o.style_id WHERE o.id = $1 AND s.business_id = $2`, [id, bid]);
+      if (!o) throw new Error('That order isn’t for one of your styles.');
+      if (['delivered', 'cancelled', 'declined', 'requested'].includes(o.state)) throw new Error('This order isn’t being made.');
+      if (!text) throw new Error('Write something first.');
+      await job.say(id, 'creator', text);
+      // Back to making it (from "ready to check" too: the creator asked for changes).
+      if (o.state === 'preview') await q(`UPDATE creator_orders SET state = 'waiting', result = '' WHERE id = $1`, [id]);
+      return { run: await startNow(bid, 'creators', 'job', { order: id, message: text }, 'You answered the job') };
+    },
+    /** Start (or restart) the job's first turn: for an order accepted before jobs existed, or one that couldn't start. */
+    startJob: async (bid, b) => {
+      const id = Number(b.id);
+      const [o] = await q(`SELECT o.state, o.job_dir FROM creator_orders o JOIN creator_styles s ON s.id = o.style_id WHERE o.id = $1 AND s.business_id = $2`, [id, bid]);
+      if (!o || o.state !== 'accepted') throw new Error('Only an accepted order that hasn’t started can be started.');
+      if (!o.job_dir) await job.prepare(bid, id);
+      return { run: await startNow(bid, 'creators', 'job', { order: id }, 'You started the job') };
+    },
+    stopJob: async (bid, b) => {
+      const [run] = await q(`SELECT id FROM runs WHERE tool = 'creators' AND step = 'job' AND business_id = $1 AND input->>'order' = $2
+        AND status IN ('queued', 'running') ORDER BY id LIMIT 1`, [bid, String(Number(b.id))]);
+      if (!run) throw new Error('Nothing is running for this order.');
+      await stopRun(Number(run.id), bid);
       return { ok: true };
     },
+    deliver: async (bid, b) => { await job.deliver(bid, Number(b.id)); return { ok: true }; },
     cancel: async (bid, b) => {
       const n = await q(`UPDATE creator_orders SET state = 'cancelled', updated_at = now() WHERE id = $1 AND buyer_id = $2 AND state IN ('requested', 'accepted') RETURNING id`, [Number(b.id), bid]);
       if (!n.length) throw new Error('That order can’t be cancelled now.');

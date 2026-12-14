@@ -35,3 +35,28 @@
 .cr-picked { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
 .cr-picked b { display: block; }
 .cr-picked span { font-size: 12.5px; color: var(--text-3); }
+
+/* The job. */
+.cj-head .cr-brief { margin: 6px 0 10px; color: var(--text-2); font-size: 13.5px; white-space: pre-wrap; }
+.cj-head code, .cj-permit code { font-size: 12px; word-break: break-all; }
+.cj-live { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--green-text); }
+.cj-live i { width: 8px; height: 8px; border-radius: 50%; background: var(--green); animation: cj-pulse 1.2s infinite; }
+@keyframes cj-pulse { 50% { opacity: .3; } }
+.cj-chat { padding: 0; }
+.cj-msgs { max-height: 62vh; overflow: auto; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+.cj-m { max-width: 86%; padding: 9px 12px; border-radius: 10px; font-size: 13.5px; line-height: 1.5; }
+.cj-m p { margin: 0 0 6px; } .cj-m p:last-child { margin: 0; }
+.cj-m.agent { background: var(--surface-2); border: 1px solid var(--border); align-self: flex-start; }
+.cj-m.you { background: var(--accent); color: #fff; align-self: flex-end; white-space: pre-wrap; }
+.cj-tool { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--text-3); font-family: ui-monospace, Menlo, monospace; padding-left: 4px; }
+.cj-tool span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cj-note { display: flex; gap: 6px; align-items: flex-start; font-size: 12.5px; color: var(--text-2); padding: 6px 10px; border-radius: 8px; background: var(--surface-3); }
+.cj-note p { margin: 0; }
+.cj-typing { display: flex; gap: 6px; align-items: center; font-size: 12.5px; color: var(--text-3); }
+.cj-permit { display: flex; gap: 10px; align-items: center; padding: 12px 16px; border-top: 1px solid var(--border); background: color-mix(in srgb, var(--orange) 8%, var(--surface)); }
+.cj-permit b { display: block; margin-bottom: 4px; }
+.cj-permit .grow { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.cj-result video { width: 100%; max-height: 460px; background: #000; border-radius: 8px; margin: 6px 0 10px; }
+.cj-reply { display: flex; flex-direction: column; gap: 8px; }
+.cj-reply textarea { width: 100%; font: inherit; }
+.cr-delivered { width: 220px; border-radius: 6px; background: #000; }

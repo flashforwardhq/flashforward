@@ -1,6 +1,8 @@
 // Creators: two sides of one page, picked with the Hire | Sell toggle (tabs 'overview' and 'sell').
 //   Hire  styles listed by creators, ordering one with a brief, your orders.
 //   Sell  requests for your styles, your styles (edit, price, list), and adding a style from an agent session.
+//         An accepted order opens its job: the agent's chat (polled while open), Allow / Deny cards, your replies, and
+//         the finished file to send to the buyer.
 // Data: state() in modules/creators/module.ts → c.data.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import './page.css';
@@ -15,6 +17,11 @@ const ui = {
   sessions: null as null | any[],
   loadingSessions: false,
   picked: '' as string,   // session path chosen for a new style
+  jobId: 0,               // the order whose job is open (Sell)
+  job: null as any,       // its data from the `job` route
+  jobSig: '',
+  draft: '',              // the reply being typed
+  timer: 0 as any,
 };
 let C: ViewCtx;
 const e = (s: unknown) => C.h.esc(String(s ?? ''));
@@ -49,9 +56,10 @@ function hire() {
     <div class="li-row"><div class="grow"><b>${e(o.style)} <span class="muted">· by ${e(o.creator)}</span></b>
       <span>${e(o.brief.slice(0, 160))}${o.brief.length > 160 ? '…' : ''}</span>
       ${o.note ? `<span class="cr-note">${ic('message', 12)} ${e(o.note)}</span>` : ''}</div>
-      <span class="muted sm-t">${ago(o.created_at)}</span>${chip(o.state)}
+      ${o.deliveredUrl ? `<video class="cr-delivered" src="${e(o.deliveredUrl)}" controls playsinline preload="metadata"></video><a class="btn sm" href="${e(o.deliveredUrl)}" download>${ic('download')} Download</a>` : ''}
+      <span class="muted sm-t">${ago(o.created_at)}</span>${chip(['waiting', 'preview'].includes(o.state) ? 'working' : o.state)}
       ${['requested', 'accepted'].includes(o.state) ? `<button class="btn sm ghost" data-act="crCancel" data-arg="${o.id}">Cancel</button>` : ''}</div>`).join('')}
-    ${d.outgoing.some((o: any) => o.state === 'accepted') ? `<p class="muted sm-t cr-next">${ic('clock', 12)} Accepted orders wait for the creator’s job to run. Jobs are the next part being built.</p>` : ''}</section>` : '';
+</section>` : '';
   const grid = d.market.length ? `<div class="cr-grid">${d.market.map((s: any) => `
     <article class="card cr-card">${sample(s)}
       <div class="cr-body"><div class="cr-h"><b>${e(s.title)}</b><span class="cr-price">${rupees(s.price_inr)}</span></div>
@@ -79,8 +87,7 @@ function requests() {
         <input class="in" name="note" placeholder="Why, in a line (optional): “Not a fit for food products”" autocomplete="off">
         <button class="btn sm ghost" type="button" data-act="crDeclineOpen" data-arg="0">Back</button><button class="btn sm danger" type="submit">Decline</button></form>` : ''}</div>
       <span class="muted sm-t">${ago(o.created_at)}</span>
-      ${o.state === 'requested' && ui.declining !== Number(o.id) ? `<button class="btn sm ghost" data-act="crDeclineOpen" data-arg="${o.id}">Decline</button><button class="btn sm primary" data-act="crAccept" data-arg="${o.id}">${ic('check')} Accept</button>` : chip(o.state)}</div>`).join('')}
-    ${list.some((o: any) => o.state === 'accepted') ? `<p class="muted sm-t cr-next">${ic('clock', 12)} Next to build: accepting starts a job, a background session that follows your recipe and shows its chat here, asking you only when it needs your eye.</p>` : ''}</section>`;
+      ${o.state === 'requested' && ui.declining !== Number(o.id) ? `<button class="btn sm ghost" data-act="crDeclineOpen" data-arg="${o.id}">Decline</button><button class="btn sm primary" data-act="crAccept" data-arg="${o.id}">${ic('check')} Accept</button>` : `${chip(o.state)}${['accepted', 'working', 'waiting', 'preview', 'delivered'].includes(o.state) ? `<button class="btn sm${['waiting', 'preview'].includes(o.state) ? ' primary' : ''}" data-act="crJob" data-arg="${o.id}">Open the job</button>` : ''}`}</div>`).join('')}</section>`;
 }
 
 function styleCard(s: any) {
@@ -131,7 +138,67 @@ function addStyle() {
     : '<p class="muted">No Claude Code or Codex sessions found on this computer.</p>'}</section>`;
 }
 
+
+// ---------------------------------------------------------------- the job (an accepted order being made)
+const LIVE = ['queued', 'running'];
+function jobView() {
+  const d = ui.job;
+  if (!d) return `<a class="back" data-act="crJob" data-arg="0" href="#/tool/creators/sell">${C.h.icon('chevron', 14, 'flip')} Requests</a><section class="card"><p class="muted">Loading the job…</p></section>`;
+  const o = d.order;
+  const running = d.run && LIVE.includes(d.run.status);
+  const msgs = d.msgs.map((m: any) => m.who === 'agent' ? `<div class="cj-m agent">${C.h.md(m.text)}</div>`
+    : m.who === 'creator' ? `<div class="cj-m you">${e(m.text)}</div>`
+    : m.who === 'tool' ? `<div class="cj-tool">${ic('cpu', 12)} <span>${e(m.text)}</span></div>`
+    : `<div class="cj-note">${ic('alert', 12)} ${C.h.md(m.text)}</div>`).join('');
+  const permits = d.permits.filter((p: any) => p.status === 'waiting').map((p: any) => `<div class="cj-permit"><div class="grow"><b>The job wants to run this</b>
+    <code>${e(p.input?.command ?? p.input?.file_path ?? JSON.stringify(p.input ?? {}).slice(0, 400))}</code><span class="muted sm-t">${e(p.tool)}${p.input?.description ? ` · ${e(p.input.description)}` : ''}</span></div>
+    <button class="btn sm" data-act="crPermit" data-arg="${p.id}:0">Deny</button><button class="btn sm primary" data-act="crPermit" data-arg="${p.id}:1">${ic('check', 13)} Allow</button></div>`).join('');
+  const status = running ? `<span class="cj-live"><i></i> ${d.run.status === 'queued' ? 'Starting…' : 'Working'}</span>` : chip(o.state);
+  const result = o.resultUrl ? `<section class="card cj-result"><h3>Ready for you to check</h3>
+    <video src="${e(o.resultUrl)}" controls playsinline preload="metadata"></video>
+    <div class="row"><span class="muted sm-t">Happy with it? Send it. Want changes? Say what below.</span><span class="grow"></span><button class="btn primary" data-act="crDeliver" data-arg="${o.id}">${ic('send')} Send to ${e(o.buyer)}</button></div></section>` : '';
+  const delivered = o.state === 'delivered';
+  return `<a class="back" data-act="crJob" data-arg="0" href="#/tool/creators/sell">${C.h.icon('chevron', 14, 'flip')} Requests</a>
+    <section class="card cj-head"><div class="cr-h"><b>Order #${o.id} · ${e(o.style)} for ${e(o.buyer)}</b>${status}</div>
+      <p class="cr-brief">${e(o.brief)}</p>
+      <dl class="cr-facts"><dt>Works in</dt><dd><code>${e(o.workspace || '…')}</code></dd>
+        ${o.inbox && !delivered ? `<dt>Your files</dt><dd><code>${e(o.inbox)}</code> <span class="muted">(or paste a path in the chat)</span></dd>` : ''}
+        <dt>Agent cost</dt><dd>$${Number(o.agent_usd ?? 0).toFixed(2)} <span class="muted">· paid generation tracked by your own scripts</span></dd></dl>
+      <div class="row">${o.state === 'accepted' && !running ? `<button class="btn sm primary" data-act="crJobStart" data-arg="${o.id}">${ic('play', 13)} Start the job</button>` : ''}<span class="grow"></span>
+        ${running ? `<button class="btn sm" data-act="crJobStop" data-arg="${o.id}">${ic('pause', 13)} Stop</button>` : ''}</div></section>
+    <section class="card cj-chat"><div class="cj-msgs">${msgs || '<p class="muted">Nothing yet.</p>'}${running ? `<div class="cj-typing">${ic('refresh', 12)} The job is working…</div>` : ''}</div>${permits}</section>
+    ${result}
+    ${delivered ? '' : `<form class="cj-reply" data-form="crSay"><input type="hidden" name="id" value="${o.id}">
+      <textarea class="in" name="text" rows="3" data-input="crDraft" placeholder="${o.state === 'waiting' ? 'Answer the job: paste file paths, pick a take, or say what to change' : 'Tell the job something (it reads it on its next turn)'}">${e(ui.draft)}</textarea>
+      <div class="row"><span class="muted sm-t">${running ? 'It reads your message when this turn ends.' : ''}</span><span class="grow"></span><button class="btn primary" type="submit">${ic('send')} Send</button></div></form>`}`;
+}
+
+async function loadJob() {
+  if (!ui.jobId) return;
+  try {
+    const r = await C.h.call(T, 'job', { id: ui.jobId });
+    const sig = JSON.stringify([r.msgs.length, r.msgs.at(-1)?.id, r.run, r.order.state, r.order.result, r.permits.map((p: any) => p.status)]);
+    if (sig === ui.jobSig) return;
+    const grew = (ui.job?.msgs.length ?? 0) !== r.msgs.length;
+    ui.job = r; ui.jobSig = sig;
+    const typing = document.activeElement?.closest?.('.cj-reply');
+    C.h.render();
+    setTimeout(() => {
+      const box = document.querySelector('.cj-msgs');
+      if (box && grew) box.scrollTop = box.scrollHeight;
+      if (typing) { const t = document.querySelector<HTMLTextAreaElement>('.cj-reply textarea'); if (t) { t.focus(); t.selectionStart = t.selectionEnd = t.value.length; } }
+    }, 0);
+  } catch (err: any) { C.h.toast(e(err?.message ?? 'Couldn’t load the job.'), 'alert'); openJob(0); }
+}
+function openJob(id: number) {
+  ui.jobId = id; ui.job = null; ui.jobSig = ''; ui.draft = '';
+  clearInterval(ui.timer); ui.timer = 0;
+  if (id) { void loadJob(); ui.timer = setInterval(() => { if (!location.hash.startsWith('#/tool/creators/sell')) { clearInterval(ui.timer); ui.timer = 0; return; } void loadJob(); }, 2500); }
+  C.h.render();
+}
+
 function sell() {
+  if (ui.jobId) { if (!ui.timer) openJob(ui.jobId); return jobView(); }
   const d = C.data;
   const styles = d.mine.length ? `<section class="cr-intro"><h3>Your styles</h3></section><div class="cr-grid">${d.mine.map(styleCard).join('')}</div>` : '';
   return `${requests()}${addStyle()}${styles}`;
@@ -140,7 +207,7 @@ function sell() {
 function view(c: ViewCtx) {
   C = c;
   const bid = c.S.business?.id;
-  if (bid && ui.bizId !== bid) Object.assign(ui, { bizId: bid, ordering: 0, editing: 0, declining: 0, picked: '' });
+  if (bid && ui.bizId !== bid) { if (ui.bizId) { clearInterval(ui.timer); Object.assign(ui, { jobId: 0, job: null, timer: 0 }); } Object.assign(ui, { bizId: bid, ordering: 0, editing: 0, declining: 0, picked: '' }); }
   if (!c.data) return '<section class="card"><p class="muted">Loading…</p></section>';
   return `<div class="cr">${c.tab === 'sell' ? sell() : hire()}</div>`;
 }
@@ -154,10 +221,21 @@ const val = (f: HTMLFormElement, n: string) => ((f.elements.namedItem(n) as HTML
 
 register(T, {
   view,
+  // A job that needs the creator, from Ready for you: open it on the Sell page.
+  flows: { creators_job: { open: (task, c) => { ui.jobId = Number(task.order) || 0; ui.job = null; ui.jobSig = ''; c.h.go('#/tool/creators/sell'); } } },
   actions: {
     crOrderOpen: (a) => { ui.ordering = Number(a); C.h.render(); },
     crCancel: (a) => { void call('cancel', { id: Number(a) }, 'Order cancelled.'); },
-    crAccept: (a) => { void call('answer', { id: Number(a), accept: true }, 'Accepted.'); },
+    crAccept: (a) => {
+      void C.h.call(T, 'answer', { id: Number(a), accept: true }).then(async (r) => { await C.h.refresh(); C.h.toast('Accepted. The job is starting.', 'check'); if (r?.job) openJob(r.job); else C.h.render(); })
+        .catch((err) => { C.h.toast(e(err?.message ?? 'That didn’t work.'), 'alert'); C.h.render(); });
+    },
+    crJob: (a) => { openJob(Number(a)); },
+    crJobStart: (a) => { void C.h.call(T, 'startJob', { id: Number(a) }).then(() => loadJob()).catch((err) => C.h.toast(e(err?.message), 'alert')); },
+    crJobStop: (a) => { void C.h.call(T, 'stopJob', { id: Number(a) }).then(() => { C.h.toast('Stopping the job.', 'pause'); return loadJob(); }).catch((err) => C.h.toast(e(err?.message), 'alert')); },
+    crPermit: (a) => { C.h.act('permitAnswer', a); setTimeout(() => void loadJob(), 600); },
+    crDeliver: (a) => { void C.h.call(T, 'deliver', { id: Number(a) }).then(async () => { await C.h.refresh(); C.h.toast('Sent to the buyer.', 'send'); ui.jobSig = ''; await loadJob(); }).catch((err) => C.h.toast(e(err?.message), 'alert')); },
+    crDraft: (_a, el) => { ui.draft = (el as HTMLTextAreaElement).value; },
     crDeclineOpen: (a) => { ui.declining = Number(a); C.h.render(); },
     crEdit: (a) => { ui.editing = Number(a); C.h.render(); },
     crList: (a) => { const [id, on] = a.split(':'); void call('listStyle', { id: Number(id), on: on === '1' }, on === '1' ? 'Listed. Businesses can order it now.' : 'Unlisted.'); },
@@ -171,6 +249,11 @@ register(T, {
     crPick: (a) => { ui.picked = a; C.h.render(); },
   },
   forms: {
+    crSay: (f) => {
+      const text = val(f, 'text'); if (!text) return;
+      ui.draft = '';
+      void C.h.call(T, 'say', { id: Number(val(f, 'id')), text }).then(() => loadJob()).catch((err) => C.h.toast(e(err?.message ?? 'Couldn’t send.'), 'alert'));
+    },
     crOrder: (f) => { ui.ordering = 0; void call('order', { style: Number(val(f, 'style')), brief: val(f, 'brief') }, 'Request sent to the creator.'); },
     crDecline: (f) => { ui.declining = 0; void call('answer', { id: Number(val(f, 'id')), accept: false, note: val(f, 'note') }, 'Declined.'); },
     crSave: (f) => { ui.editing = 0; void call('saveStyle', { id: Number(val(f, 'id')), title: val(f, 'title'), line: val(f, 'line'), price: val(f, 'price'), delivery: val(f, 'delivery'), sample: val(f, 'sample') }, 'Saved.'); },
