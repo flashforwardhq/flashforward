@@ -1,7 +1,7 @@
 // What FlashForward is made of: its tools, the connectors they use, the kinds of Flash tasks, and the
 // Marketplace of tools still to come. No business data lives here: that comes from the server.
 
-export type ToolId = 'social' | 'seo';
+export type ToolId = 'social' | 'seo' | 'creators';
 export type Color = 'purple' | 'blue' | 'green' | 'orange' | 'yellow' | 'red';
 
 /** Something a tool needs: a connector (by id) and why. Optional ones only add to what it can do. */
@@ -51,6 +51,17 @@ export const TOOLS: Tool[] = [
       { conn: 'website', label: 'Your website', detail: 'Its code (a folder or GitHub), so approved fixes go live' },
       { conn: 'gsc', label: 'Google Search Console', detail: 'How you rank and get clicks on Google' },
     ],
+  },
+  {
+    id: 'creators', name: 'Creators', color: 'orange', icon: 'play', makes: 'orders', built: true, on: true,
+    line: 'Hire a creator’s style, or sell your own.',
+    steps: [
+      'Hire: see a video style you like, order it with a short brief',
+      'The creator’s agent makes it on their computer, with their tools, asking your agent for what it needs from your business',
+      'Sell: made something with your agent and AI tools? Flash turns that session into a style others can order',
+      'Accept a request and the job runs in the background; it asks you only when it needs your eye',
+    ],
+    needs: [],
   },
 ];
 
@@ -143,9 +154,13 @@ export const SUGGEST: Record<string, string[]> = {
   marketplace: ['What should we add next?'],
 };
 
+/** Tools whose two tabs are two sides of one page (Hire | Sell), drawn as a toggle instead of tabs. */
+export const TOGGLE_TABS = ['creators'];
+
 // Each tool's sub-tabs. Each tab is one stage of that tool's loop.
 export const TABS: Record<string, [string, string][]> = {
   social: [['overview', 'Overview'], ['calendar', 'Calendar'], ['ideas', 'Ideas & Research'], ['plan', 'Plan'], ['styles', 'Styles'], ['results', 'Results'], ['setup', 'Setup']],
+  creators: [['overview', 'Hire'], ['sell', 'Sell']],
   seo: [['overview', 'Overview'], ['analytics', 'Analytics'], ['plan', 'Game plan'], ['pages', 'Pages'], ['keywords', 'Keywords'], ['backlinks', 'Backlinks'], ['schedules', 'Schedules'], ['history', 'History'], ['setup', 'Setup']],
 };
 /** What each tab will show, while the tool is being built. */

@@ -25,7 +25,7 @@ export function go(hash: string) { if (location.hash === hash) render(); else lo
 
 // Which page Flash is looking at, for its suggestions and the dock header.
 export function pageKey(): string {
-  if (S.route === 'tool') return ['social', 'seo'].includes(S.params[0]) ? S.params[0] : 'home';
+  if (S.route === 'tool') return ['social', 'seo', 'creators'].includes(S.params[0]) ? S.params[0] : 'home';
   return ['flash', 'home', 'ready', 'business', 'competitors', 'connectors', 'marketplace', 'settings'].includes(S.route) ? S.route : 'home';
 }
 export function pageName(): string {

@@ -4,12 +4,13 @@ import { business } from './business.ts';
 import { core } from './core.ts';
 import { seo, seoReady, seoDrafts } from '../../modules/seo/module.ts';
 import { social, socialDrafts } from '../../modules/social/module.ts';
+import { creators } from '../../modules/creators/module.ts';
 import { MODULES, misfit } from '../version.ts';
 import type { Tool } from './types.ts';
 import type { FollowUpDrafts, ReadyHookMap } from '../ready-hooks.ts';
 
 const CORE = new Set(['core', 'business']);
-const ALL: Tool[] = [core, business, social, seo];
+const ALL: Tool[] = [core, business, social, seo, creators];
 
 for (const t of ALL) {
   const why = misfit(t);

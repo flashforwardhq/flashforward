@@ -85,7 +85,9 @@ export function Tool({ shell }: { shell: Shell }) {
         <div className="tool-ctl"><ToolBadge shell={shell} t={t} />
           <button className={`switch ${t.on ? 'on' : ''}`} onClick={shell.on('toggleTool', id)} role="switch" aria-checked={t.on} aria-label={`Turn ${t.name} ${t.on ? 'off' : 'on'}`}><i /></button></div></div>
       {t.built ? null : <div className="card nudge"><Icon name="clock" size={16} /><div className="grow"><span>{BUILDING[id] ?? ''}</span></div></div>}
-      <nav className="subtabs" role="tablist">{tabs.map(([k, label]) => <a key={k} className={`subtab ${k === tab ? 'on' : ''}`} role="tab" aria-selected={k === tab} href={`#/tool/${id}/${k}`}>{label}</a>)}</nav>
+      {D.TOGGLE_TABS.includes(id)
+        ? <nav className="seg tool-toggle" role="tablist">{tabs.map(([k, label]) => <a key={k} className={k === tab ? 'on' : ''} role="tab" aria-selected={k === tab} href={`#/tool/${id}/${k}`}>{label}</a>)}</nav>
+        : <nav className="subtabs" role="tablist">{tabs.map(([k, label]) => <a key={k} className={`subtab ${k === tab ? 'on' : ''}`} role="tab" aria-selected={k === tab} href={`#/tool/${id}/${k}`}>{label}</a>)}</nav>}
       <Tab shell={shell} t={t} tab={tab} />
     </div></main>
   );
