@@ -10,7 +10,10 @@
 // only what it must, and delivers. Then the relay between two computers, then payment.
 //
 // On one install the creator is one business and the buyer another. Files: data/businesses/<creator>/creators/styles/<id>/.
-import { copyFileSync, existsSync, readFileSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { config } from '../../src/config.ts';
 import { extname, isAbsolute, join } from 'node:path';
 import { q } from '../../src/db.ts';
 import { writeFile, pathIn, mediaUrl } from '../../src/files.ts';
@@ -20,6 +23,13 @@ import * as job from './lib/job.ts';
 import { startNow, stopRun } from '../../src/heartbeat.ts';
 
 const MEDIA = /\.(mp4|mov|webm|m4v|gif|png|jpe?g|webp|mp3|wav|m4a)$/i;
+const RECIPES = join(import.meta.dirname, 'recipes');
+/** Ready-made recipes for styles FlashForward already has (Social posts → UGC hook…), by folder. */
+function recipes(): { id: string; listing: any }[] {
+  if (!existsSync(RECIPES)) return [];
+  return readdirSync(RECIPES).filter((d) => existsSync(join(RECIPES, d, 'listing.json')) && existsSync(join(RECIPES, d, 'SKILL.md')))
+    .map((id) => ({ id, listing: JSON.parse(readFileSync(join(RECIPES, id, 'listing.json'), 'utf8')) }));
+}
 const SKILL = readFileSync(join(import.meta.dirname, 'skills', 'onboard.md'), 'utf8');
 
 const STYLE_SCHEMA = {
@@ -122,6 +132,37 @@ export const creators: Tool = {
   },
 
   routes: {
+    /** Styles FlashForward already makes that have a recipe for jobs (for "Add a style"). */
+    recipes: async (bid) => {
+      const have = await q(`SELECT origin FROM creator_styles WHERE business_id = $1`, [bid]);
+      return { recipes: recipes().map((r) => ({ id: r.id, title: r.listing.title, line: r.listing.line, from: r.listing.from,
+        added: have.some((h: any) => h.origin === `social:${r.listing.from}`) })) };
+    },
+    /** Add one as a style: its recipe, its listing, and a sample made with its own maker (free, about 10 s). */
+    addRecipe: async (bid, b) => {
+      const r = recipes().find((x) => x.id === String(b.id));
+      if (!r) throw new Error('No such recipe.');
+      const L = r.listing;
+      const [biz] = await q('SELECT name FROM businesses WHERE id = $1', [bid]);
+      const [row] = await q(`INSERT INTO creator_styles (business_id, title, line, makes, inputs, tools, steps, asks, autonomous, est_cost_usd, workspace, origin)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
+      [bid, L.title, L.line, L.makes, JSON.stringify(L.inputs), JSON.stringify(L.tools), JSON.stringify(L.steps), JSON.stringify(L.asks),
+        !!L.autonomous, L.est_cost_usd ?? null, config.root, `social:${L.from}`]);
+      const dir = `creators/styles/${row.id}`;
+      writeFile(bid, `${dir}/SKILL.md`, readFileSync(join(RECIPES, r.id, 'SKILL.md'), 'utf8'));
+      let sample = '';
+      const S = L.sample;
+      if (S && existsSync(join(RECIPES, r.id, 'make.mjs'))) {
+        sample = `${dir}/sample.mp4`;
+        writeFile(bid, sample, '');
+        try {
+          await promisify(execFile)(process.execPath, [join(RECIPES, r.id, 'make.mjs'), '--clip', S.clip, '--hook', S.hook, ...(S.sub ? ['--sub', S.sub] : []),
+            '--ending', S.ending, '--cta', S.cta, '--brand', String(biz?.name ?? 'Your brand'), '--color', S.color, '--out', pathIn(bid, sample)], { timeout: 120_000 });
+        } catch (e: any) { sample = ''; console.error(`[creators] sample for ${r.id}: ${e.message}`); }
+      }
+      await q('UPDATE creator_styles SET folder = $2, sample = $3 WHERE id = $1', [row.id, dir, sample]);
+      return { id: Number(row.id) };
+    },
     /** The agent sessions on this computer, newest first (for "Add a style"). */
     sessions: async () => ({ sessions: listSessions(30) }),
     saveStyle: async (bid, b) => {

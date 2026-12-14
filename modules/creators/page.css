@@ -60,3 +60,5 @@
 .cj-reply { display: flex; flex-direction: column; gap: 8px; }
 .cj-reply textarea { width: 100%; font: inherit; }
 .cr-delivered { width: 220px; border-radius: 6px; background: #000; }
+.cr-from { margin-top: 16px; padding-top: 6px; }
+.cr-from > .muted { display: block; margin-bottom: 2px; }

@@ -22,6 +22,8 @@ const ui = {
   jobSig: '',
   draft: '',              // the reply being typed
   timer: 0 as any,
+  recipes: null as null | any[],
+  adding: '',
 };
 let C: ViewCtx;
 const e = (s: unknown) => C.h.esc(String(s ?? ''));
@@ -119,6 +121,16 @@ function styleCard(s: any) {
     </div></article>`;
 }
 
+/** Styles FlashForward already makes (Social posts) that have a recipe for jobs: add one in a click. */
+function fromSocial() {
+  if (ui.recipes === null) { ui.recipes = []; void C.h.call(T, 'recipes', {}).then((r) => { ui.recipes = r.recipes ?? []; C.h.render(); }).catch(() => {}); }
+  const list = ui.recipes ?? [];
+  if (!list.length) return '';
+  return `<div class="cr-from"><span class="muted sm-t">Or sell a style FlashForward already makes, from Social posts:</span>${list.map((r: any) => `
+    <div class="li-row"><span class="chip c-purple">Social posts</span><div class="grow"><b>${e(r.title)}</b><span>${e(r.line)}</span></div>
+      ${r.added ? '<span class="chip c-green">Added</span>' : `<button class="btn sm" data-act="crRecipe" data-arg="${e(r.id)}"${ui.adding ? ' disabled' : ''}>${ic('plus')} ${ui.adding === r.id ? 'Adding…' : 'Add'}</button>`}</div>`).join('')}</div>`;
+}
+
 function addStyle() {
   const d = C.data;
   if (d.onboarding) return `<section class="card"><h3>Adding a style</h3>${C.h.runCard({ run: d.onboarding, kind: 'creators.onboard', title: 'Turning your session into a style' })}</section>`;
@@ -131,7 +143,7 @@ function addStyle() {
         <label>The finished file (optional: Flash looks for it in the session)<input class="in" name="sample" placeholder="/Users/you/videos/final.mp4" autocomplete="off"></label>
         <div class="row"><span class="grow"></span><button class="btn primary" type="submit">${ic('sparkle')} Turn it into a style</button></div></form></section>`;
   }
-  if (!ui.sessions) return `<section class="card">${head}<div class="row"><button class="btn primary" data-act="crSessions"${ui.loadingSessions ? ' disabled' : ''}>${ic('folder')} ${ui.loadingSessions ? 'Looking…' : 'Choose a session'}</button></div></section>`;
+  if (!ui.sessions) return `<section class="card">${head}<div class="row"><button class="btn primary" data-act="crSessions"${ui.loadingSessions ? ' disabled' : ''}>${ic('folder')} ${ui.loadingSessions ? 'Looking…' : 'Choose a session'}</button></div>${fromSocial()}</section>`;
   return `<section class="card">${head}${ui.sessions.length ? `<div class="cr-sessions">${ui.sessions.map((s) => `
     <button class="li-row cr-session" data-act="crPick" data-arg="${e(s.path)}"><span class="chip ${s.agent === 'codex' ? 'c-blue' : 'c-orange'}">${s.agent === 'codex' ? 'Codex' : 'Claude Code'}</span>
       <div class="grow"><b>${e(s.title)}</b><span>${e(s.folder.replace(/^\/Users\/[^/]+/, '~'))} · ${ago(s.at)} · ${s.kb} KB</span></div>${ic('chevron')}</button>`).join('')}</div>`
@@ -207,7 +219,7 @@ function sell() {
 function view(c: ViewCtx) {
   C = c;
   const bid = c.S.business?.id;
-  if (bid && ui.bizId !== bid) { if (ui.bizId) { clearInterval(ui.timer); Object.assign(ui, { jobId: 0, job: null, timer: 0 }); } Object.assign(ui, { bizId: bid, ordering: 0, editing: 0, declining: 0, picked: '' }); }
+  if (bid && ui.bizId !== bid) { if (ui.bizId) { clearInterval(ui.timer); Object.assign(ui, { jobId: 0, job: null, timer: 0 }); } Object.assign(ui, { bizId: bid, ordering: 0, editing: 0, declining: 0, picked: '', recipes: null }); }
   if (!c.data) return '<section class="card"><p class="muted">Loading…</p></section>';
   return `<div class="cr">${c.tab === 'sell' ? sell() : hire()}</div>`;
 }
@@ -247,6 +259,11 @@ register(T, {
         .finally(() => { ui.loadingSessions = false; C.h.render(); });
     },
     crPick: (a) => { ui.picked = a; C.h.render(); },
+    crRecipe: (a) => {
+      ui.adding = a; C.h.render();
+      void C.h.call(T, 'addRecipe', { id: a }).then(async () => { ui.recipes = null; await C.h.refresh(); C.h.toast('Added. Check it, set a price and list it.', 'sparkle'); })
+        .catch((err) => C.h.toast(e(err?.message ?? 'Couldn’t add it.'), 'alert')).finally(() => { ui.adding = ''; C.h.render(); });
+    },
   },
   forms: {
     crSay: (f) => {

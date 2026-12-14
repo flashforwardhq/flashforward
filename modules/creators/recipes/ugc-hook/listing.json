@@ -1,0 +1,34 @@
+{
+  "from": "ugc-hook-reel",
+  "title": "UGC hook Reel",
+  "line": "A real creator's reaction clip with your hook in bold white text, then your brand's ending card. A 9:16 Reel for Instagram or TikTok, made in minutes.",
+  "makes": "video",
+  "inputs": [
+    { "name": "What to promote and who it's for", "why": "The hook is written from the buyer's point of view.", "required": true },
+    { "name": "Brand name", "why": "Shown on the ending card.", "required": true },
+    { "name": "Brand colour", "why": "The ending card's background. Dark grey if you don't give one.", "required": false },
+    { "name": "Call to action", "why": "2–5 words on the ending card, e.g. \"Try it free\".", "required": false }
+  ],
+  "tools": [
+    { "name": "UGC clip library (49 hosted creator clips)", "kind": "other", "note": "Pre-made silent 9:16 reaction clips: no AI video, nothing to pay per clip." },
+    { "name": "ffmpeg", "kind": "app", "note": "Draws the hook and the ending card, and joins them." },
+    { "name": "make.mjs", "kind": "script", "note": "The recipe's maker: one command per video." }
+  ],
+  "steps": [
+    "Writes a hook from the buyer's point of view, with an optional second line",
+    "Picks the creator clip whose expression fits the hook",
+    "Draws the hook in the safe zone, above Instagram's buttons, and adds your ending card",
+    "Checks frames from the video before sending it"
+  ],
+  "asks": [],
+  "autonomous": true,
+  "est_cost_usd": 0,
+  "sample": {
+    "clip": "surprised/01-surprised-hook.mp4",
+    "hook": "You're still writing every Instagram post yourself?",
+    "sub": "Flash plans, writes and posts them while you sleep.",
+    "ending": "Your marketing, on autopilot",
+    "cta": "Try FlashForward",
+    "color": "#ff5a1f"
+  }
+}
