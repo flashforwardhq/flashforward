@@ -26,7 +26,7 @@ export function apply(st: any) {
   S.conns = connsFrom(st);
   S.ideas = st.ideas ?? []; S.docs = st.docs ?? []; S.rivalPosts = st.rivalPosts ?? []; S.followups = st.followups ?? []; S.connDefs = st.connDefs ?? []; S.mods = st.mods ?? {}; S.version = st.version ?? ''; setOwnerBrowser(st.browser); S.modules = st.modules ?? [];
   S.connPick = {}; S.connErr = {}; S.connBusy = ''; S.docCache = {};
-  S.activity = st.activity;
+  S.activity = st.activity; S.agentLimit = st.agentLimit ?? null; S.dailyCap = st.dailyCap ?? null;
   S.chats = st.chats.map((c: any) => ({ id: c.id, title: c.title, msgs: c.msgs, updated_at: c.updated_at }));
   S.chatId = ''; S.fl.msgs = []; S.fl.typing = false; S.fl.draft = '';
   S.rivals = st.rivals ?? []; S.runs = {}; S.fileRuns = {};
@@ -60,11 +60,11 @@ export async function switchTo(id: number) {
     toast(`Switched to ${esc(bizName())}.`, 'refresh');
   } catch (e: any) { toast(`Couldn’t switch: ${esc(e.message)}`, 'alert'); }
 }
-export async function addBusiness(name: string) {
+export async function addBusiness(name: string, settings: Record<string, unknown> = {}) {
   if (!name) { S.addErr = 'Give the business a name.'; render(); return; }
   S.addBusy = true; S.addErr = ''; render();
   try {
-    const { business } = await api.addBusiness(name);
+    const { business } = await api.addBusiness(name, '', settings);
     await loadBusinesses();
     await open(business.id);
     S.menu = false; S.adding = false;

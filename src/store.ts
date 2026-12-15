@@ -5,6 +5,7 @@
 // (`current`), so the dashboard and the CLI work on the same one.
 import { randomBytes } from 'node:crypto';
 import { q, tx } from './db.ts';
+import { agentLimit } from './agents.ts';
 import { APP_VERSION, moduleVersion } from './version.ts';
 import { removeFolder, listDocs } from './files.ts';
 
@@ -82,13 +83,14 @@ export async function setCurrent(bid: number) {
  * (Flash asks for the website, reads it with the connected agent and asks about the gaps). Finding competitors
  * follows once the profile exists.
  */
-export async function addBusiness(name: string, site = ''): Promise<Business> {
+/** A new business with its first Flash task. `settings` (app 1.16.2): what the owner chose while adding it (modules, level). */
+export async function addBusiness(name: string, site = '', settings: Record<string, unknown> = {}): Promise<Business> {
   const n = name.trim().slice(0, 80);
   if (!n) throw new Error('Give the business a name.');
   const host = hostOf(site);
   const b = await tx(async (c) => {
     const { rows: [row] } = await c.query(
-      'INSERT INTO businesses (name, site) VALUES ($1, $2) RETURNING id, name, site, line, settings', [n, host]);
+      'INSERT INTO businesses (name, site, settings) VALUES ($1, $2, $3) RETURNING id, name, site, line, settings', [n, host, JSON.stringify(settings)]);
     await c.query(`INSERT INTO tasks (id, business_id, kind, title, payload) VALUES ($1, $2, 'answer', 'Create your business profile', $3)`, [
       newId('t'), row.id, JSON.stringify({
         flow: 'profile', tool: 'business', mins: 5,
@@ -505,6 +507,41 @@ export async function activity(bid: number | null, limit = 40) {
             ORDER BY coalesce(ended_at, started_at, run_at) DESC, id DESC LIMIT $2`, [bid, limit]);
 }
 
+/**
+ * The Activity page (app 1.16.2): every run of this business (and the app's own), newest first, 50 at a time
+ * (`before`: the last id already shown), or only the ones with a problem; and the errors the owner met elsewhere
+ * (the problems table: Chrome checks, a task's check…).
+ */
+export async function activityPage(bid: number, o: { before?: number; only?: string } = {}) {
+  const problems = o.only === 'problems';
+  const runs = await q(`SELECT id, business_id, tool, step, status, why, summary, error, attempts, max_attempts, run_at, started_at, ended_at, ms, created_at
+                        FROM runs WHERE (business_id IS NULL OR business_id = $1) AND ($2::bigint IS NULL OR id < $2)
+                          AND (NOT $3 OR status = 'failed' OR coalesce(error, '') <> '')
+                        ORDER BY id DESC LIMIT 50`, [bid, o.before || null, problems]);
+  const issues = o.before ? [] : await q(`SELECT id, place, code, message, times, first_at, last_at FROM problems
+                                          WHERE business_id IS NULL OR business_id = $1 ORDER BY last_at DESC LIMIT 30`, [bid]);
+  return { runs, problems: issues, more: runs.length === 50, limit: await agentLimitNow() };
+}
+
+/**
+ * The agent CLI's own usage limit, if a job ran into it lately and it hasn't reset yet (app 1.16.2): when it resets,
+ * what the agent said, and how many jobs stopped for it since. App-wide: every business shares the owner's agent login.
+ */
+export async function agentLimitNow(now = new Date()) {
+  const rows = await q(`SELECT id, business_id, tool, step, error, coalesce(ended_at, created_at) AS at FROM runs
+                        WHERE status = 'failed' AND coalesce(ended_at, created_at) > now() - interval '7 days'
+                          AND error ~* 'usage limit|hit your ([[:alnum:]-]+ )?limit|limit reached|out of (usage|credits)|quota (exceeded|exhausted)|resource_exhausted|insufficient_quota'
+                        ORDER BY id DESC LIMIT 50`);
+  const last = rows[0];
+  const hit = last && agentLimit(String(last.error), new Date(last.at));
+  if (!hit || hit.until.getTime() <= now.getTime()) return null;
+  // The runs that stopped for this limit: the ones since it started (no more than 6 hours before the newest).
+  const since = new Date(last.at).getTime() - 6 * 3600e3;
+  const stopped = rows.filter((r: any) => new Date(r.at).getTime() > since);
+  const agent = /\bCodex\b/i.test(last.error) ? 'Codex' : /Antigravity/i.test(last.error) ? 'Antigravity' : 'Claude Code';
+  return { until: hit.until.toISOString(), at: new Date(stopped[stopped.length - 1].at).toISOString(), agent, said: String(last.error).slice(0, 400), jobs: stopped.length };
+}
+
 /** One run, for watching it live (Flash reading your site, finding competitors). */
 export async function getRun(bid: number, id: number) {
   const [r] = await q(`SELECT id, tool, step, status, summary, error, output, attempts, run_at, started_at, ended_at, ms
@@ -539,5 +576,6 @@ export async function state(bid: number) {
     approved: history.filter((i) => DONE.includes(i.status)),
     discarded: history.filter((i) => i.status === 'discarded'),
     tasks, biz, conns, settings: business.settings, activity: runs, chats, rivals, ideas, docs, rivalPosts, followups,
+    agentLimit: await agentLimitNow(),
   };
 }

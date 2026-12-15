@@ -82,8 +82,13 @@ export function readGscExport(zip: Buffer, host: string, opts: { wider?: boolean
   const dates = read(files.has('chart.csv') ? 'chart.csv' : 'dates.csv', 'Date').map((x) => {
     const day = x.Date;
     const parsed = new Date(day);
+    const number = (key: string) => /^\d[\d,]*(?:\.\d+)?$/.test(x[key] ?? '');
+    // A day with no impressions has no position: Google leaves Position (and CTR) blank. New sites have many of these.
+    const unseen = number('Impressions') && num(x.Impressions) === 0 && !(x.Position ?? '').trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(+parsed) || parsed.toISOString().slice(0, 10) !== day || seen.has(day) ||
-        headers.some((key) => !/^\d[\d,]*(?:\.\d+)?$/.test(x[key]))) throw new Error('The daily clicks and impressions in this export couldn’t be read.');
+        !number('Clicks') || !number('Impressions') || (!unseen && !number('Position'))) {
+      throw new Error(`The daily clicks and impressions in this export couldn’t be read (row ${day || 'without a date'}).`);
+    }
     seen.add(day);
     const m = metrics(x);
     return { day, ...m, ctr: m.impressions ? m.clicks / m.impressions : 0 };

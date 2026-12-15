@@ -5,7 +5,7 @@
 // The cards with their own inputs (connect a service, the profile's questions, Allow / Deny, a file, modules' cards)
 // are still their HTML (`shell.cardHTML`).
 import { inBrowser } from '../../lib/browser.ts';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import * as api from '../../lib/api.ts';
 import { Icon, Mark } from '../../components/icons.tsx';
 import { Html, KindIcon, ToolIcon } from '../../components/ui.tsx';
@@ -119,18 +119,93 @@ function Card({ shell, c }: { shell: Shell; c: any }) {
   }
   if (c.type === 'chrome') return <ChromeCard shell={shell} id={String(c.id)} />;
   if (c.type === 'proposal') return <Proposal shell={shell} c={c} />;
+  // A question with answers to pick from (the ask_owner tool, app 1.16.2): a button each, and a box for your own.
+  if (c.type === 'ask') return (
+    <div className={`fc ask-c${c.answered ? ' done' : ''}`}><b>{c.q}</b>
+      {c.answered ? <div className="ask-a"><Icon name="check" size={12} /> {c.answered}</div> : <>
+        <div className="ask-o">{(c.options ?? []).map((o: string) => <button key={o} className="btn sm" onClick={shell.on('askPick', `${c.id}|${o}`)}>{o}</button>)}</div>
+        <form className="ask-own" onSubmit={shell.on('askOwn', c.id)}><input className="in" name="own" placeholder="Or type your own answer" autoComplete="off" aria-label="Your own answer" /><button className="btn sm" type="submit">Send</button></form></>}
+    </div>);
   if (c.type === 'link') return <div className="fc"><a className="btn sm" href={c.href}>{c.label} <Icon name="arrow" size={13} /></a></div>;
   return <Html html={shell.cardHTML(c)} />;
 }
 
 function Message({ shell, m }: { shell: Shell; m: any }) {
   if (m.from === 'you') return <div className="msg you"><div className="m-body">{m.card ? <Card shell={shell} c={m.card} /> : null}{m.text ? <div className="bubble">{m.text}</div> : null}</div></div>;
+  const steps: any[] = m.steps ?? [];
   if (m.from === 'did') return <div className="msg did"><Icon name="check" size={12} /><span>{m.text ?? ''}</span></div>;
   return (
     <div className="msg flash"><Mark size={26} className="av-flash" /><div className="m-body">
-      {m.time ? <div className="m-meta">Flash · {m.time}</div> : null}
+      {m.time ? <div className="m-meta">Flash · {m.time}{m.text ? <button className="m-copy" onClick={shell.on('copyText', m.text)} title="Copy this reply" aria-label="Copy this reply"><Icon name="copy" size={12} /></button> : null}</div> : null}
+      {steps.length ? <details className="m-steps"><summary>Ran {steps.length} {steps.length === 1 ? 'step' : 'steps'}{m.secs ? ` · ${m.secs} s` : ''}</summary>
+        <ul>{steps.map((s: any) => <li key={s.id} className={`ls-${s.status}`}><Icon name={s.status === 'err' ? 'x' : 'check'} size={12} /><div><span>{s.label}</span>{s.detail ? <pre>{s.detail}</pre> : null}</div></li>)}</ul></details> : null}
       {m.text ? <div className="bubble" dangerouslySetInnerHTML={{ __html: inBrowser(shell.rich(m.text)) }} /> : null}
       {m.card ? <Card shell={shell} c={m.card} /> : null}</div></div>
+  );
+}
+
+const grow = (el: HTMLTextAreaElement) => { el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 200)}px`; };
+
+/** While Flash works on a reply (app 1.16.2), like Workbench's chat: thinking (with its text when the agent CLI sends
+ *  it), each step it ran, and how long it's been. Ticks every second. */
+function Working({ shell }: { shell: Shell }) {
+  const L = shell.S.fl.live;
+  const [, tick] = useState(0);
+  useEffect(() => { const i = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(i); }, []);
+  const secs = L ? Math.max(0, Math.round((Date.now() - L.at) / 1000)) : 0;
+  const steps = L?.steps ?? [];
+  const running = steps.some((s: any) => s.status === 'run');
+  const what = running ? 'Working' : 'Thinking';
+  return (
+    <div className="msg flash"><Mark size={26} className="av-flash" /><div className="m-body">
+      <div className="live-c" role="status">
+        <div className="live-h"><span className="live-dot" aria-hidden="true" /><b>{what}</b><span className="muted">· {secs} s</span>
+          <button className="btn sm ghost live-stop" onClick={shell.on('stopReply')} title="Stop (Esc)"><Icon name="x" size={12} /> Stop</button></div>
+        {L?.think ? <p className="live-think">{L.think.length > 400 ? `…${L.think.slice(-400)}` : L.think}</p> : null}
+        {steps.length ? <ul className="live-steps">{steps.slice(-6).map((s: any) => (
+          <li key={s.id} className={`ls-${s.status}`}><Icon name={s.status === 'ok' ? 'check' : s.status === 'err' ? 'x' : 'clock'} size={12} /><span>{s.label}</span></li>))}</ul> : null}
+      </div></div></div>
+  );
+}
+
+/** Your messages as marks beside the scrollbar (app 1.16.2, like Workbench's chat): hover one to read it, click to jump
+ *  there. The marks of the messages on screen are darker. */
+function Marks({ box, n }: { box: RefObject<HTMLDivElement | null>; n: number }) {
+  const [marks, setMarks] = useState<{ y: number; on: boolean; text: string; el: HTMLElement }[]>([]);
+  const [tip, setTip] = useState<{ y: number; text: string } | null>(null);
+  const rail = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const sc = box.current;
+    if (!sc) return;
+    let raf = 0;
+    const layout = () => {
+      raf = 0;
+      const H = sc.scrollHeight, h = rail.current?.clientHeight ?? sc.clientHeight - 20;
+      if (H <= sc.clientHeight + 4) { setMarks([]); return; }
+      const top = sc.scrollTop, bot = top + sc.clientHeight;
+      let last = -99;
+      setMarks([...sc.querySelectorAll<HTMLElement>(':scope > .msg.you')].map((el) => {
+        let y = Math.round(((el.offsetTop + el.offsetHeight / 2) / H) * h);
+        y = Math.min(h - 3, Math.max(last + 5, y)); last = y;
+        const text = (el.querySelector<HTMLElement>('.bubble')?.innerText || '(a file)').replace(/\s+/g, ' ').trim();
+        return { y, on: el.offsetTop < bot && el.offsetTop + el.offsetHeight > top, text, el };
+      }));
+    };
+    const queue = () => { if (!raf) raf = requestAnimationFrame(layout); };
+    layout();
+    sc.addEventListener('scroll', queue, { passive: true });
+    const ro = new ResizeObserver(queue);
+    ro.observe(sc);
+    return () => { sc.removeEventListener('scroll', queue); ro.disconnect(); if (raf) cancelAnimationFrame(raf); };
+  }, [box, n]);
+  if (!marks.length) return null;
+  const go = (el: HTMLElement) => { box.current?.scrollTo({ top: Math.max(0, el.offsetTop - 12), behavior: 'smooth' }); el.classList.remove('flash-hl'); void el.offsetWidth; el.classList.add('flash-hl'); setTip(null); };
+  return (
+    <div className="umarks" ref={rail} aria-label="Your messages" onPointerLeave={() => setTip(null)}>
+      {marks.map((m, i) => <button key={i} type="button" className={`umark${m.on ? ' on' : ''}`} style={{ top: m.y }} aria-label={`Your message ${i + 1}: ${m.text.slice(0, 80)}`}
+        onPointerEnter={() => setTip({ y: m.y, text: m.text.length > 280 ? `${m.text.slice(0, 280)}…` : m.text })} onFocus={() => setTip({ y: m.y, text: m.text })} onBlur={() => setTip(null)} onClick={() => go(m.el)} />)}
+      {tip ? <div className="umark-tip" style={{ top: Math.max(0, tip.y - 14) }}>{tip.text}</div> : null}
+    </div>
   );
 }
 
@@ -140,7 +215,7 @@ function Convo({ shell, where }: { shell: Shell; where: 'page' | 'dock' }) {
   const { S } = shell;
   const fl = S.fl;
   const box = useRef<HTMLDivElement>(null);
-  const input = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
   const first = useRef(true);
   // Which agent CLI runs Flash: on Codex, working chats have no Allow / Deny cards, so only "Allow everything" works.
   const [agent, setAgent] = useState('');
@@ -151,7 +226,7 @@ function Convo({ shell, where }: { shell: Shell; where: 'page' | 'dock' }) {
     if (first.current || fl.stick) el.scrollTop = el.scrollHeight;
     first.current = false;
     // The draft is the dashboard's (it's kept as you type); after sending it's empty again.
-    if (input.current && !fl.draft && input.current.value) input.current.value = '';
+    if (input.current && !fl.draft && input.current.value) { input.current.value = ''; grow(input.current); }
   });
   const prof = shell.profChat();
   const ph = where === 'page' && prof && S.prof.phase === 'site' ? 'yourwebsite.com' : where === 'page' && prof && S.prof.phase === 'ask' ? 'Type your answer…'
@@ -160,12 +235,33 @@ function Convo({ shell, where }: { shell: Shell; where: 'page' | 'dock' }) {
   const cardsOk = !agent || agent === 'claude';
   const mode = fl.msgs[0]?.mode ?? (cardsOk ? 'auto' : 'all');
   const chips = shell.suggestions();
+  const queued = S.fl.queue.map((q: any, i: number) => ({ ...q, i })).filter((q: any) => q.chat === S.chatId);
+  const att: File[] = S.fl.att ?? [];
+  // ↑ in an empty box brings back your earlier messages in this chat, newest first; ↓ goes forward again.
+  const recall = useRef(-1);
+  const mine = fl.msgs.filter((m: any) => m.from === 'you' && m.text).map((m: any) => m.text as string);
+  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    const el = e.currentTarget;
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); recall.current = -1; el.form?.requestSubmit(); return; }
+    const atStart = el.selectionStart === 0 && el.selectionEnd === 0;
+    if (e.key === 'ArrowUp' && mine.length && (!el.value || (recall.current >= 0 && atStart))) {
+      e.preventDefault();
+      recall.current = Math.min(mine.length - 1, recall.current + 1);
+      el.value = mine[mine.length - 1 - recall.current]; grow(el); el.setSelectionRange(0, 0);
+    } else if (e.key === 'ArrowDown' && recall.current >= 0 && el.selectionStart === el.value.length) {
+      e.preventDefault();
+      recall.current -= 1;
+      el.value = recall.current >= 0 ? mine[mine.length - 1 - recall.current] : ''; grow(el);
+    }
+  };
   return (
     <>
-      <div className="msgs" aria-live="polite" ref={box}>
+      <div className="msgs-w"><div className="msgs" aria-live="polite" ref={box}>
         {fl.msgs.map((m: any, i: number) => <Message key={i} shell={shell} m={m} />)}
-        {fl.typing ? <div className="msg flash"><Mark size={26} className="av-flash" /><div className="m-body"><div className="bubble typing"><i /><i /><i /></div>{fl.doing ? <div className="m-doing">{fl.doing}</div> : null}</div></div> : null}
-      </div>
+        {fl.typing ? (fl.live ? <Working shell={shell} /> : <div className="msg flash"><Mark size={26} className="av-flash" /><div className="m-body"><div className="bubble typing"><i /><i /><i /></div>{fl.doing ? <div className="m-doing">{fl.doing}</div> : null}</div></div>) : null}
+        {queued.map((q: any, i: number) => <div key={i} className="msg you queued"><div className="m-body"><div className="bubble">{q.text}</div>
+          <div className="q-meta">Sends when Flash is done · <button className="linkish" onClick={shell.on('unqueue', String(q.i))}>Remove</button></div></div></div>)}
+      </div><Marks box={box} n={fl.msgs.length + queued.length} /></div>
       <div className="composer">
         {shell.workTask() ? (
           <div className="chat-mode"><span className="muted sm-t">Flash can</span>
@@ -176,8 +272,13 @@ function Convo({ shell, where }: { shell: Shell; where: 'page' | 'dock' }) {
             <span className="muted sm-t cm-tip">{cardsOk ? MODES.find((x) => x[0] === mode)![2] : 'On Codex, Flash works only inside your site folder with no network: nothing is pushed or published.'}</span></div>
         ) : null}
         {chips.length ? <div className="chips">{chips.map((c: string) => <button key={c} className="sugg" onClick={shell.on('say', c)}>{c}</button>)}</div> : null}
-        <form className="ask-f" onSubmit={shell.onForm('flash')}>
-          <input className="in" id={`${where}-in`} ref={input} defaultValue={fl.draft} placeholder={ph} autoComplete="off" aria-label="Message Flash" />
+        {att.length ? <div className="att-l">{att.map((f, i) => <span key={i} className="att"><Icon name="file" size={12} />{f.name}<button onClick={shell.on('removeAtt', String(i))} aria-label={`Remove ${f.name}`}><Icon name="x" size={11} /></button></span>)}</div> : null}
+        <form className="ask-f" onSubmit={shell.onForm('flash')} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); shell.attach(e.dataTransfer.files); } }}>
+          <label className="att-b" title="Attach files (or drop or paste them)"><Icon name="clip" size={16} /><input type="file" multiple hidden onChange={shell.on('attachPick')} aria-label="Attach files" /></label>
+          {/* Grows with what you write (up to about 8 lines, then it scrolls); Enter sends, Shift+Enter starts a new line. */}
+          <textarea className="in" id={`${where}-in`} ref={input} defaultValue={fl.draft} placeholder={ph} autoComplete="off" aria-label="Message Flash" rows={1}
+            onInput={(e) => { grow(e.currentTarget); recall.current = -1; }} onKeyDown={onKey}
+            onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); shell.attach(e.clipboardData.files); } }} />
           <button className="send" type="submit" aria-label="Send"><Icon name="send" size={16} /></button></form>
       </div>
     </>
@@ -218,6 +319,7 @@ export function Flash({ shell }: { shell: Shell }) {
           <div className="flash-h"><button className="icon-btn chats-btn" onClick={shell.on('chats')} aria-label="Show chats"><Icon name="menu" size={15} /></button>
             <div className="grow"><h1>{shell.chat()?.title ?? 'Flash'}</h1><p>Knows {shell.bizName()}. Runs on your own agent CLI.</p></div>
             {prof ? <a className="btn sm prof-btn" href="#/business"><Icon name="book" size={13} /> Profile · {shell.factsN()}</a> : null}
+            <button className="icon-btn" onClick={shell.on('copyChat')} aria-label="Copy chat" title="Copy this chat"><Icon name="copy" size={15} /></button>
             <button className="icon-btn chats-new" onClick={shell.on('newChat')} aria-label="New chat"><Icon name="plus" size={15} /></button></div>
           <Convo key={S.chatId} shell={shell} where="page" />
         </section>

@@ -4,6 +4,26 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a check, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.18.3 (2026-12-15)
+
+Needs app 1.16.2. **A new site's first pass no longer stops for a day at the agent's usage limit.** A step that failed
+because Claude Code (or Codex, Antigravity) had used up its plan's limit counted as a failed day, so it waited until the
+next morning, while its error said "Flash tries again after it resets". Now it's a wait, like Google's pace: the step
+runs again once the limit resets (the time the agent gave, else an hour), never counts toward "Your first plan is stuck",
+and the Game plan says "Starts at 15:30: your agent (Claude Code) hit its usage limit…". A step that's next but not
+queued yet says "Flash starts it at its next check, within 15 minutes" instead of a bare "Next", and **the first pass
+starts as soon as a setup task is finished** (`whenSetupDone` in `lib/setup.ts`), not at the loop's next plan.
+**The setup chats say which step is next** after each one is done ("Next: **What a win looks like**, the last step. It's
+open in the card above."), so the chat never reads like the end while a step is still open.
+
+## 1.18.2 (2026-12-15)
+
+Needs app 1.16.0. **A new site's Search Console report imports.** A day with no impressions has a blank Position and
+CTR in Google's `Chart.csv`; that used to reject the whole 28-day report ("The daily clicks and impressions in this
+export couldn’t be read"), so every site under a few weeks old failed. Such a day now reads as zero; a blank position on
+a day that had impressions is still refused, and the error names the row. Errors no longer point at the removed Upload
+ZIP tab (they say By key).
+
 ## 1.18.1 (2026-12-12)
 
 Needs app 1.16.0. Works in the owner's browser, Chrome or Edge: Keyword Planner's "Google refused to sign in" help says

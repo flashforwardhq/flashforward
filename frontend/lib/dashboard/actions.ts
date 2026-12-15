@@ -5,7 +5,7 @@ import * as api from '../api.ts';
 import { MODULES } from '../modules/index.ts';
 import { addBusiness, loadBusinesses, removeCurrent, switchTo } from './businesses.ts';
 import { cdef, connectTo, submitIg, submitKey } from './connect.ts';
-import { answerPermit, ask, push, say } from './flash.ts';
+import { answerPermit, ask, attach, push, saveDrafts, say, stopReply } from './flash.ts';
 import { ago, answerDeferred, profTask, readFile, runCtl } from './profile.ts';
 import { addRival, rivalTask, rivalsSearch } from './rivals.ts';
 import { go, isDark, parse, resetItem } from './routing.ts';
@@ -112,6 +112,14 @@ export function restoreItem(id: string) {
   toast(toolOn(r.tool) ? 'Back in Ready for you.' : `Restored (hidden until ${esc(m.name)} is turned on).`, 'refresh');
 }
 
+/** An answer picked (or typed) on a question card: the card shows it, and it's sent as your message. */
+function answerAsk(id: string, answer: string) {
+  const m = (S.fl.msgs ?? []).find((x: any) => x.card?.type === 'ask' && x.card.id === id);
+  if (!m || m.card.answered) return;
+  m.card.answered = answer;
+  say(answer);
+  render();
+}
 export function findFact(key: string) { const [sid, i] = key.split(':'); const sec = S.biz.find((s: any) => s.id === sid); return { sec, i: +i }; }
 export function openDockWith(text: string, card?: any) {
   S.dock = true;
@@ -291,6 +299,18 @@ export const ACT: Record<string, (arg: string, el: HTMLElement) => void> = {
     const v = (document.getElementById('fact-edit') as HTMLTextAreaElement).value.trim();
     if (!v) sec.facts.splice(i, 1); else { sec.facts[i].text = v; sec.facts[i].src = 'You edited this'; sec.facts[i].guess = false; sec.facts[i].learned = true; }
     S.editFact = ''; toast('Saved. The next draft uses it.', 'book'); render();
+  },
+  // The chat's composer and replies (app 1.16.2).
+  stopReply: () => { stopReply(); },
+  unqueue: (a) => { S.fl.queue.splice(+a, 1); render(); },
+  attachPick: (_a, el) => { const input = el as HTMLInputElement; attach(input.files); input.value = ''; },
+  removeAtt: (a) => { S.fl.att.splice(+a, 1); render(); },
+  askPick: (a) => { const i = a.indexOf('|'); answerAsk(a.slice(0, i), a.slice(i + 1)); },
+  askOwn: (a, el) => { const v = ((el as HTMLElement).querySelector('input') as HTMLInputElement | null)?.value.trim(); if (v) answerAsk(a, v); },
+  copyChat: () => {
+    const c = S.chats.find((x: any) => x.id === S.chatId);
+    const lines = (S.fl.msgs ?? []).flatMap((m: any) => m.from === 'did' ? [`  ✓ ${m.text}`] : m.text ? [`${m.from === 'you' ? 'You' : 'Flash'}: ${m.text}`] : m.card?.type === 'file' ? [`You attached ${m.card.name}`] : m.card?.type === 'ask' ? [`Flash asked: ${m.card.q}${m.card.answered ? ` → ${m.card.answered}` : ''}`] : []);
+    void navigator.clipboard?.writeText(`${c?.title ?? 'Flash chat'}\n\n${lines.join('\n\n')}`).then(() => toast('Chat copied.', 'copy')).catch(() => toast('Couldn’t copy the chat.', 'alert'));
   },
   delFact: (a) => { const { sec, i } = findFact(a); sec.facts.splice(i, 1); S.editFact = ''; toast('Removed.'); render(); },
   confirm: (a) => { const { sec, i } = findFact(a); sec.facts[i].guess = false; sec.facts[i].src = 'You confirmed this'; toast('Confirmed.'); render(); },
@@ -479,12 +499,19 @@ export function submitForm(f: HTMLFormElement, name = f.dataset.form ?? ''): boo
   const mf = Object.values(MODULES).find((m) => m.forms?.[name])?.forms?.[name];
   if (mf) { mf(f); return true; }
   const val = (name: string) => (f.elements.namedItem(name) as HTMLInputElement | null)?.value.trim() ?? '';
-  if (name === 'flash') { say((f.querySelector('input') as HTMLInputElement).value); }
+  if (name === 'flash') { say((f.querySelector('textarea, input') as HTMLTextAreaElement).value); }
   if (name.startsWith('mod:')) {
     const act = name.slice(4);
     Object.values(MODULES).find((m) => m.actions?.[act])?.actions?.[act](f.dataset.arg ?? '', f);
   }
-  if (name === 'addBiz') { void addBusiness(val('name')); }
+  if (name === 'addBiz') {
+    const mods = [...f.querySelectorAll<HTMLInputElement>('input[name="mod"]')];
+    const level = val('level') || 'normal';
+    void addBusiness(val('name'), {
+      tools: Object.fromEntries(mods.map((m) => [m.value, m.checked])), level,
+      ...(level === 'custom' ? { dailyLimit: Math.round(Number(val('limit') || 10)) } : {}),
+    });
+  }
   if (name === 'rival') {
     const v = val('name');
     if (!v) return true;
@@ -519,10 +546,12 @@ document.addEventListener('submit', (e) => {
 
 document.addEventListener('input', (e) => {
   const el = e.target as HTMLInputElement;
-  if (el.id === 'page-in' || el.id === 'dock-in') S.fl.draft = el.value;
+  if (el.id === 'page-in' || el.id === 'dock-in') { S.fl.draft = el.value; if (S.chatId) { if (el.value) S.drafts[S.chatId] = el.value; else delete S.drafts[S.chatId]; saveDrafts(); } }
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && S.stopAsk) { S.stopAsk = null; render(); return; }
+  // Esc stops the reply Flash is working on (app 1.16.2), like Workbench's chat.
+  if (e.key === 'Escape' && S.fl.typing && (S.route === 'flash' || S.dock)) { stopReply(); return; }
   if (e.key === 'Escape' && S.menu) { S.menu = false; render(); return; }
   if (e.key === 'Escape' && S.dock) { S.dock = false; render(); return; }
   if (e.key === 'Escape' && S.fuOpen) { S.fuOpen = 0; S.fuReply = 0; render(); return; }

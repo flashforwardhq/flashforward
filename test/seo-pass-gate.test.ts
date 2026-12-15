@@ -251,3 +251,49 @@ test('a robot check in the first pass: no task but the robot task, held while it
   assert.equal(j.input.carry, r);
   assert.match(j.key, /:robot:/);
 });
+
+// SEO 1.18.3 (2026-12-15): on Mehbooba.chat's first pass Claude Code hit its 5-hour limit, the seed searches failed
+// twice, and the pass waited for the next morning while the error said "Flash tries again after it resets".
+const LIMIT = (at: string) => `Claude Code has reached its usage limit for now. Flash tries again after it resets. (It said: “You've hit your 5-hour limit · resets ${at} (Asia/Calcutta)”)`;
+const ranAt = async (step: string, error: string, ended: Date) =>
+  db.q(`INSERT INTO runs (business_id, tool, step, status, why, error, dedupe_key, attempts, max_attempts, started_at, ended_at)
+        VALUES ($1, 'seo', $2, 'failed', 'x', $3, $4, 2, 2, $5, $5)`, [bid, step, error, `t:${Math.random()}`, ended]);
+const clock = (d: Date) => `${((d.getHours() + 11) % 12) + 1}:${String(d.getMinutes()).padStart(2, '0')}${d.getHours() < 12 ? 'am' : 'pm'}`;
+
+test('the agent’s usage limit: the step waits for the reset, says when, and is no failed day', async () => {
+  await ran('audit', 'done');
+  await connectAll();
+  await ran('gsc_read', 'done');
+  const reset = new Date(Date.now() + 2 * 3600e3); reset.setSeconds(0, 0);
+  await ranAt('research_seeds', LIMIT(clock(reset)), new Date());
+  assert.deepEqual(await due(), [], 'before the reset: nothing queued');
+  assert.equal((await task(`t-seo-firstpass-${bid}`))?.status ?? 'none', 'none', 'not “Your first plan is stuck”');
+  const row = ((await seo.state!(bid)) as any).firstPass.steps.find((r: any) => r.step === 'research_seeds');
+  assert.equal(row.status, 'waiting');
+  assert.match(row.detail, /^Starts at \d\d:\d\d: your agent \(Claude Code\) hit its usage limit/);
+});
+
+test('the agent’s usage limit: once it has reset, the step runs again the same day', async () => {
+  await ran('audit', 'done');
+  await connectAll();
+  await ran('gsc_read', 'done');
+  const hit = new Date(Date.now() - 3 * 3600e3);
+  const reset = new Date(Date.now() - 3600e3);
+  await ranAt('research_seeds', LIMIT(clock(reset)), hit);
+  const [j]: any[] = await due();
+  assert.equal(j?.step, 'research_seeds', 'carries on after the reset, not tomorrow morning');
+  assert.match(j.why, /usage limit has reset/);
+});
+
+test('the app sees the limit while it’s on (the top bar’s pill), and not after', async () => {
+  const reset = new Date(Date.now() + 2 * 3600e3); reset.setSeconds(0, 0);
+  await ranAt('research_seeds', LIMIT(clock(reset)), new Date());
+  const on = await store.agentLimitNow();
+  assert.equal(on?.agent, 'Claude Code');
+  assert.equal(on?.jobs, 1);
+  assert.equal(new Date(on!.until).getHours(), reset.getHours());
+  assert.equal(await store.agentLimitNow(new Date(Date.now() + 3 * 3600e3)), null, 'after the reset: gone');
+  const page = await store.activityPage(bid, { only: 'problems' });
+  assert.equal(page.runs.length, 1);
+  assert.ok(page.limit);
+});

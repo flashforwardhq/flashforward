@@ -5,7 +5,7 @@ import { MODULES } from '../modules/index.ts';
 import { current, pageOf, runAct, setLastPage, submitForm } from './actions.ts';
 import { loadBusinesses, open } from './businesses.ts';
 import { connsFrom } from './connect.ts';
-import { WORK_FLOWS, cardHTML, suggestions } from './flash.ts';
+import { WORK_FLOWS, attach, cardHTML, suggestions } from './flash.ts';
 import { facts, profChat, profTask } from './profile.ts';
 import { rivalTask } from './rivals.ts';
 import { isDark, nowText, pageName, parse } from './routing.ts';
@@ -49,6 +49,8 @@ export const shell = {
   rich: (s: string) => rich(s),
   /** A card the dashboard still draws as HTML (connect, profile questions, Allow / Deny, files, modules' cards). */
   cardHTML: (c: any) => cardHTML(c),
+  /** Files dropped or pasted on the message box (app 1.16.2). */
+  attach: (files: FileList | File[]) => attach(files),
   /** The profile beside a "Create your business profile" chat, as HTML, and how many facts it has. */
   profPanel: () => profPanel(), factsN: () => facts().length,
   /** The Flash task this chat works on in a folder (SEO's), if any: its chat has the "Flash can" bar. */
@@ -67,6 +69,8 @@ try {
   setDown(e.message || 'No answer.');
   console.error(e);
 }
+let toldLimit = '';
+let toldCap = '';
 // Keep Ready for you and Activity current while the heartbeat works (one small request every 15 s).
 setInterval(async () => {
   if (document.hidden || S.editing || !S.business || S.menu) return;
@@ -74,14 +78,27 @@ setInterval(async () => {
     const st = await api.loadState();
     if (st.business.id !== S.business.id) return;
     const sig = (x: any) => JSON.stringify([x.ready.map((r: any) => r.id), x.approved.map((r: any) => `${r.id}${r.status}`), x.tasks.map((t: any) => `${t.id}${t.status === 'done'}${t.flash_note?.at ?? ''}${t.with_flash ?? ''}`), x.activity[0]?.id, x.activity[0]?.status,
-      x.activity.filter((r: any) => r.status === 'queued').length, x.rivals.map((r: any) => `${r.id}${r.status}`), x.ideas.map((i: any) => `${i.id}${i.status}`), x.docs.length, x.live, x.mods, (x.followups ?? []).map((f: any) => `${f.id}${f.status}${f.seen}${f.title}${!!f.undone_at}`), x.busy ?? [], (x.withFlashItems ?? []).map((r: any) => r.id), (x.checking ?? []).map((c: any) => c.run)]);
+      x.activity.filter((r: any) => r.status === 'queued').length, x.rivals.map((r: any) => `${r.id}${r.status}`), x.ideas.map((i: any) => `${i.id}${i.status}`), x.docs.length, x.live, x.mods, (x.followups ?? []).map((f: any) => `${f.id}${f.status}${f.seen}${f.title}${!!f.undone_at}`), x.busy ?? [], (x.withFlashItems ?? []).map((r: any) => r.id), (x.checking ?? []).map((c: any) => c.run), x.agentLimit?.until ?? '', x.agentLimit?.jobs ?? 0, x.dailyCap?.waiting ?? 0, x.dailyCap?.limit ?? 0]);
     const live = (conns: any[]) => conns.filter((c: any) => c.status === 'on' || c.status === 'paused').map((c: any) => c.id).sort().join();
     if (sig({ ...st, live: live(st.conns) }) !== sig({ ...S, live: live(S.conns.filter((c: any) => c.on).map((c: any) => ({ id: c.id, status: 'on' }))) })) {
-      S.activity = st.activity; S.ready = st.ready; S.laterItems = st.laterItems ?? []; takeLive(st); S.approved = st.approved; S.discarded = st.discarded; S.rivals = st.rivals;
+      S.activity = st.activity; S.agentLimit = st.agentLimit ?? null; S.dailyCap = st.dailyCap ?? null; S.ready = st.ready; S.laterItems = st.laterItems ?? []; takeLive(st); S.approved = st.approved; S.discarded = st.discarded; S.rivals = st.rivals;
       S.ideas = st.ideas ?? []; S.docs = st.docs ?? []; S.rivalPosts = st.rivalPosts ?? []; S.followups = st.followups ?? []; S.conns = connsFrom(st); S.mods = st.mods ?? {};
       mergeTasks(st.tasks);
       if (!selOk(S.sel)) S.sel = firstSel();
       render();
+    }
+    // The agent ran into its usage limit (app 1.16.2): say so once; the top bar's pill keeps showing it until it resets.
+    const lim = S.agentLimit;
+    if (lim && toldLimit !== lim.until) {
+      toldLimit = lim.until;
+      toast(`${lim.agent} hit its usage limit, so Flash’s work is waiting. It resets at ${new Date(lim.until).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} and Flash carries on then.`, 'alert');
+    }
+    // Today's cap on agent runs is used and work waits for it (app 1.16.2): say so once a day, with where to raise it.
+    const cap = S.dailyCap;
+    const capKey = cap ? `${S.business.id}:${new Date().toDateString()}` : '';
+    if (cap && !lim && toldCap !== capKey) {
+      toldCap = capKey;
+      toast(`Today’s ${cap.limit} agent runs are used, so ${cap.waiting === 1 ? 'one job waits' : `${cap.waiting} jobs wait`} until tomorrow. <a href="#/activity">Raise the limit</a> to run ${cap.waiting === 1 ? 'it' : 'them'} now.`, 'alert');
     }
     // Flash reporting back into a chat (app 1.5.0): add its message where the owner left off.
     if (mergeServerMsgs(st.chats)) render(); // render() marks it read if that chat is on screen

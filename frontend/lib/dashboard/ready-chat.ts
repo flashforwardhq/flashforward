@@ -8,7 +8,7 @@ import * as api from '../api.ts';
 import { dayName, openProposalOf, type Step } from '../ready-kinds.ts';
 import { openTasks, render, S, taskTool, toast, toolOn } from './store.ts';
 import type { Msg } from './store.ts';
-import { refresh, saveTask, tpush, watchRun } from './tasks.ts';
+import { finishedMsgs, refresh, saveTask, tpush, watchRun } from './tasks.ts';
 import { clock, esc } from './util.ts';
 
 export { dayName };
@@ -88,9 +88,9 @@ export async function confirmProposal(id: number) {
     // The task's new state (done, its note, later) comes from the server: setting it here first would have the sync
     // send it back without the server's note.
     await refresh();
-    const next = outcome.closed && sub?.kind === 'task' ? openTasks()[0] : null;
-    say(c, ...(outcome.receipts ?? []).map((t: string) => ({ from: 'did' as const, text: t })),
-      { from: 'flash', time: clock(), text: `${outcome.text || 'Done.'}${next ? `\n\n${openTasks().length} more to do together. Next: **${esc(next.title)}**.` : ''}`, chips: next ? ['Next task', 'Back to Ready for you'] : [] });
+    const said = outcome.closed && sub?.kind === 'task' ? finishedMsgs(outcome.text || 'Done.', undefined, sub.t?.id)
+      : [{ from: 'flash' as const, time: clock(), text: outcome.text || 'Done.', chips: [] }];
+    say(c, ...(outcome.receipts ?? []).map((t: string) => ({ from: 'did' as const, text: t })), ...said);
     for (const f of outcome.followups ?? []) watchFollowUp(c, f);
   } catch (e: any) {
     m.card.state = 'failed'; m.card.error = e.message;

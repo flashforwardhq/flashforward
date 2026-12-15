@@ -54,3 +54,16 @@ test('prompts label Must include and Never say with what they mean', async () =>
   await store.applyProfileFacts(bid, [{ after: { section: 'never', text: 'Do not mention wholesale prices.' } }]);
   assert.match(await store.factsText(bid), /Never say \(Keep these facts and claims out of marketing\):\n- Do not mention wholesale prices\./);
 });
+
+test('when the agent asks nothing next, plain code picks the next step', async () => {
+  const { nextStep } = await import('../src/profile.ts');
+  // What it does was known, who buys wasn't (2026-12-15).
+  const next = nextStep(['about', 'sell'], []);
+  assert.equal(next.ready, false);
+  assert.equal(next.question?.section, 'buyers');
+  // A question the owner skipped isn't asked again while another section is still empty.
+  assert.equal(nextStep(['about', 'sell'], [next.question!.q]).question?.section, 'channels');
+  // What it offers and who buys: enough to review.
+  assert.deepEqual(nextStep(['sell', 'buyers'], []), { ready: true, question: null });
+  assert.equal(nextStep([], []).question?.section, 'about');
+});

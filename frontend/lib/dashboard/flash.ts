@@ -4,12 +4,12 @@ import * as D from '../data.ts';
 import * as api from '../api.ts';
 import { MODULES } from '../modules/index.ts';
 import { KEYLIKE, cdef, connectCard, submitKey } from './connect.ts';
-import { profChat } from './profile.ts';
+import { profChat, readFile as readProfileFile, stopProfileTurn } from './profile.ts';
 import { pageKey, pageName } from './routing.ts';
 import { fileCard, pqCard, profSumCard } from './runs.ts';
 import { S, chat, openTasks, render, toast } from './store.ts';
 import type { Msg } from './store.ts';
-import { helpers, refresh, startTask, taskStep, watchRun } from './tasks.ts';
+import { helpers, nextCardHTML, nextTask, refresh, startTask, taskStep, watchRun } from './tasks.ts';
 import { clock, esc } from './util.ts';
 import { confirmProposal, declineProposal, doCard, proposalCard, subjectOf, subjectRef } from './ready-chat.ts';
 import { openProposalOf, takeProposal, yesNo } from '../ready-kinds.ts';
@@ -34,6 +34,7 @@ export function cardHTML(c: any): string {
   if (c.type === 'profile') return profSumCard();
   if (c.type === 'file') return fileCard(c);
   if (c.type === 'do') return doCard(c);
+  if (c.type === 'next') return nextCardHTML(c);
   if (c.type === 'mod') return MODULES[c.mod]?.cards?.[c.card]?.(c, { S, data: S.mods[c.mod], h: helpers() }) ?? '';
   return '';
 }
@@ -57,6 +58,58 @@ export async function answerPermit(id: number, allow: boolean, note = '') {
   catch (e: any) { toast(e.message, 'alert'); }
   render();
 }
+/** The composer's draft is sent: forget it for this chat. */
+export function clearDraft() {
+  S.fl.draft = '';
+  if (S.drafts && S.chatId in S.drafts) { delete S.drafts[S.chatId]; saveDrafts(); }
+}
+export function saveDrafts() { try { localStorage.setItem('ff-drafts', JSON.stringify(S.drafts ?? {})); } catch { /* private mode */ } }
+
+/** Files attached in the composer (app 1.16.2): in the business profile they're read for facts as before; in any other
+ *  chat they're kept with the chat, and Flash can read them in this turn and every later one. */
+async function sendFiles(files: File[], text: string) {
+  if (profChat()) {
+    for (const f of files) await readProfileFile(f);
+    if (text) say(text);
+    return;
+  }
+  const c = chat();
+  if (!c) return;
+  const sent: string[] = [];
+  for (const f of files) {
+    if (f.size > 15e6) { push({ from: 'flash', time: clock(), text: `**${esc(f.name)}** is over 15 MB, so I didn’t attach it. Try a smaller file or a screenshot.` }); continue; }
+    try {
+      const b64: string = await new Promise((ok, fail) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] ?? ''); r.onerror = () => fail(r.error); r.readAsDataURL(f); });
+      const r = await api.chatFile(c.id, f.name, b64);
+      push({ from: 'you', text: '', card: { type: 'file', name: r.name, size: r.size } });
+      sent.push(r.name);
+    } catch (e: any) { push({ from: 'flash', time: clock(), text: `I couldn’t attach **${esc(f.name)}**: ${esc(e.message)}` }); }
+    render();
+  }
+  if (text || sent.length) say(text || `I attached ${sent.join(', ')}.`);
+}
+export function attach(list: FileList | File[] | null | undefined) {
+  const files = [...(list ?? [])];
+  if (!files.length) return;
+  S.fl.att = [...(S.fl.att ?? []), ...files].slice(0, 10);
+  render();
+}
+
+/** Stop the reply Flash is working on (the Stop button, or Esc). What it already saved stays. */
+export function stopReply() {
+  if (!S.fl.typing) return;
+  askCtl?.abort();
+  stopProfileTurn();
+}
+/** The next message typed while Flash worked, for the open chat. */
+export function drainQueue() {
+  if (S.fl.typing) return;
+  const i = S.fl.queue.findIndex((x: any) => x.chat === S.chatId);
+  if (i < 0) return;
+  const [next] = S.fl.queue.splice(i, 1);
+  setTimeout(() => say(next.text), 0);
+}
+
 export function say(text: string) {
   const t = text.trim();
   // A card is waiting for Allow / Deny: "yes" / "no" typed in the chat answers it (Flash is still working meanwhile).
@@ -70,8 +123,12 @@ export function say(text: string) {
   const open = t ? openProposalOf(S.fl.msgs) : null;
   const yn = open ? yesNo(t) : null;
   if (open && yn) { S.fl.draft = ''; push({ from: 'you', text: t }); render(); void (yn === 'yes' ? confirmProposal(open.id) : declineProposal(open.id)); return; }
-  if (!t || S.fl.typing) return;
-  S.fl.draft = '';
+  const files: File[] = S.fl.att ?? [];
+  if (!t && !files.length) return;
+  // Flash is still working (app 1.16.2): the message waits its turn and goes when the reply is done; files wait in the box.
+  if (S.fl.typing) { if (t) { S.fl.queue.push({ chat: S.chatId, text: t }); clearDraft(); render(); } return; }
+  clearDraft();
+  if (files.length) { S.fl.att = []; void sendFiles(files, t); return; }
   const c = chat();
   if (!c) return;
   if (c.title === 'New chat' || c.title === 'Hello') c.title = t.length > 34 ? `${t.slice(0, 32).trim()}…` : t;
@@ -90,18 +147,42 @@ export function say(text: string) {
   }
   push({ from: 'you', text: t });
   // The chips Flash offers after finishing a task work in any chat.
-  if (/^next task$/i.test(t)) { const n = openTasks()[0]; if (n) startTask(n.id); else push({ from: 'flash', time: clock(), text: 'Nothing else is waiting.' }); render(); return; }
+  if (/^next task$/i.test(t)) { const n = nextTask(S.tasks.find((x: any) => x.chat === S.chatId)?.id); if (n) startTask(n.id); else push({ from: 'flash', time: clock(), text: 'Nothing else is waiting.' }); render(); return; }
   if (/^back to ready for you$/i.test(t)) { location.hash = '#/ready'; return; }
   const task = S.tasks.find((x: any) => x.chat === c.id);
   if (task && task.status !== 'done') { taskStep(task, t); render(); return; }
   void ask(c);
 }
 
+/** The "Flash is working" block (app 1.16.2), like Workbench's chat: started when a reply is asked for, fed by the
+ *  server's live events (think, row), and gone when the reply comes. */
+export function liveStart() { S.fl.typing = true; S.fl.live = { at: Date.now(), think: '', thought: false, steps: [] }; S.fl.stick = true; render(); }
+export function liveEvent(e: any) {
+  const L = S.fl.live;
+  if (!L) return;
+  if (e.t === 'think') { L.thought = true; if (e.text?.trim()) L.think = e.text.trim(); }
+  else if (e.t === 'row') {
+    const s = L.steps.find((x: any) => x.id === e.id);
+    if (s) { if (e.status) s.status = e.status; if (e.label) s.label = e.label; if (e.detail) s.detail = String(e.detail); }
+    else if (e.label) L.steps.push({ id: String(e.id), label: String(e.label), status: e.status ?? 'run', ...(e.detail ? { detail: String(e.detail) } : {}) });
+    if (e.label) S.fl.doing = e.label;
+  } else return;
+  render();
+}
+/** What the working block showed, kept on the reply as its expandable steps. */
+export function liveSteps(): Pick<Msg, 'steps' | 'secs'> {
+  const L = S.fl.live;
+  if (!L) return {};
+  const steps = L.steps.map((x: any) => ({ ...x, status: x.status === 'run' ? 'ok' : x.status }));
+  return { ...(steps.length ? { steps } : {}), secs: Math.max(1, Math.round((Date.now() - L.at) / 1000)) };
+}
+export function liveEnd() { S.fl.typing = false; S.fl.doing = ''; S.fl.live = null; }
+
 // Flash's reply, written by Claude from Your business and this conversation (src/flash.ts → chat).
 export let askCtl: AbortController | null = null;
 export async function ask(c: any) {
   const msgs = c.msgs;
-  S.fl.typing = true; render();
+  liveStart();
   // What Flash ran in earlier replies (and what the owner allowed or denied) goes back with the conversation.
   const permitLine = (p: any) => `(${p.status === 'allowed' ? 'Owner allowed' : p.status === 'denied' ? `Owner denied${p.note ? ` (“${p.note}”)` : ''}` : 'Not answered, not run'}: ${String(p.input?.command ?? p.tool)})`;
   const turns = msgs.filter((m: Msg) => ((m.from === 'you' || m.from === 'flash') && m.text) || m.card?.type === 'permit').map((m: Msg) => m.card?.type === 'permit'
@@ -113,7 +194,9 @@ export async function ask(c: any) {
   let err = '';
   let ran: string[] = [];
   let proposal: any = null;
-  askCtl = new AbortController();
+  let changed = false;
+  const asks: any[] = [];
+  const ctl = askCtl = new AbortController();
   try {
     const res = await fetch(api.chatPath(), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ turns, page: pageName(), task: task?.id, ...(task ? {} : subjectRef(c)), chat: c.id, mode: c.msgs[0]?.mode ?? 'auto', problem: c.msgs[0]?.problem || undefined }), signal: askCtl.signal });
     if (!res.ok || !res.body) throw new Error(`The server answered ${res.status}.`);
@@ -127,7 +210,11 @@ export async function ask(c: any) {
         if (e.t === 'reply') { text = e.text; ran = e.ran ?? []; runs = e.runs ?? []; }
         if (e.t === 'error') err = e.msg;
         if (e.t === 'proposal') proposal = e.proposal; // what Flash will do once the owner says yes (src/ready.ts)
-        if (e.t === 'row' && e.label) { S.fl.doing = e.label; render(); }
+        if (e.t === 'row' || e.t === 'think') liveEvent(e);
+        // What Flash changed in Your business (app 1.16.2): the tools' receipts, shown as they are.
+        if (e.t === 'did' && e.text) { msgs.push({ from: 'did', text: e.text }); changed = true; render(); }
+        // A question with answers to pick from (the ask_owner tool): a card under the reply.
+        if (e.t === 'ask' && e.q && Array.isArray(e.options)) asks.push({ type: 'ask', id: `a${Date.now().toString(36)}${asks.length}`, q: String(e.q), options: e.options.map(String) });
         if (e.t === 'permit') {
           const have = msgs.find((m: Msg) => m.card?.type === 'permit' && m.card.permit.id === e.permit.id);
           if (have) have.card.permit = e.permit; else msgs.push({ from: 'flash', time: clock(), card: { type: 'permit', permit: e.permit } });
@@ -146,13 +233,23 @@ export async function ask(c: any) {
     }
     onLine(buf);
   } catch (e: any) {
-    err = e instanceof TypeError ? 'I can’t reach FlashForward. Is `npm start` still running?' : String(e?.message ?? e);
+    err = ctl.signal.aborted ? '' : e instanceof TypeError ? 'I can’t reach FlashForward. Is `npm start` still running?' : String(e?.message ?? e);
   } finally { askCtl = null; }
-  S.fl.typing = false; S.fl.doing = '';
+  const stopped = ctl.signal.aborted;
+  const kept = liveSteps();
+  liveEnd();
+  if (stopped) {
+    msgs.push({ from: 'did', text: 'Stopped. Anything Flash had already saved stays.' });
+    void refresh().then(render);
+    if (msgs === S.fl.msgs) S.fl.stick = true;
+    render(); drainQueue(); return;
+  }
+  if (changed) void refresh().then(render);
   // The server took Flash's PROPOSE line out and sent the proposal: a card in this message, for the owner's yes.
   text = takeProposal(text).text;
   const card = proposal && subjectOf(c) ? proposalCard(c, proposal) : null;
-  msgs.push({ from: 'flash', time: clock(), text: text || (card ? 'Here’s what I’ll do. OK?' : `I couldn’t answer: ${err || 'no reply from Claude.'}`), ...(ran.length ? { ran } : {}), ...(card ? { card } : {}) });
+  msgs.push({ from: 'flash', time: clock(), text: text || (card ? 'Here’s what I’ll do. OK?' : asks.length ? '' : `I couldn’t answer: ${err || 'no reply from Claude.'}`), ...(ran.length ? { ran } : {}), ...(card ? { card } : {}), ...kept });
+  for (const a of asks) msgs.push({ from: 'flash', card: a });
   // A run Flash started from the chat (TRY_PUBLISH): Flash reports back in the same chat when it ends.
   for (const id of runs) watchRun(id, async (r: any) => {
     await refresh();
@@ -169,4 +266,5 @@ export async function ask(c: any) {
   if (task?.flow === 'seo_unblock') void refresh().then(render);
   if (msgs === S.fl.msgs) S.fl.stick = true;
   render();
+  drainQueue();
 }

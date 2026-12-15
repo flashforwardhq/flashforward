@@ -372,10 +372,15 @@ async function after(tid: string, keepStep?: string) {
   const d = S.mods.seo;
   const g = groupOf(d, t);
   if (!t || !g) { h.render(); return; }
+  let told = false;
   for (const s of g.steps) {
     const k = `${t.id}:${s.id}`;
-    if (s.done && !W.told.has(k)) { W.told.add(k); h.did(t, s.label); h.tell(t, SAID[s.id]?.(d) ?? 'Done.'); }
+    if (s.done && !W.told.has(k)) { W.told.add(k); told = true; h.did(t, s.label); h.tell(t, SAID[s.id]?.(d) ?? 'Done.'); }
   }
+  // Something just got done and the task isn't (1.18.3): say which step is next, so the chat's last words never read
+  // like the end when a step is still open in the card above.
+  const left = g.steps.filter((s: any) => !s.done);
+  if (told && left.length) h.tell(t, `Next: **${left[0].label}**${left.length > 1 ? ` (${left.length} steps left)` : ', the last step'}. It’s open in the card above.`);
   if (keepStep && g.steps.some((s: any) => s.id === keepStep && !s.done)) W.edit[t.id] = keepStep;
   else delete W.edit[t.id];
   if (g.done && !W.told.has(`${t.id}:all`)) { W.told.add(`${t.id}:all`); h.finish(t, g.steps.map((s: any) => s.note).filter(Boolean).join(' · '), NEXT[g.id] ?? 'All done.'); }

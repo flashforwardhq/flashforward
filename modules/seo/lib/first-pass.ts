@@ -78,7 +78,7 @@ export function passRows(steps: PassStep[], last: Record<string, { status: strin
     if (r?.status === 'skipped') return row('retry', 'You stopped it. Flash tries again tomorrow morning.');
     if (r?.status === 'failed') return row('retry', r.error ?? '');
     if (wait.length) return row('waiting', `After ${wait.join(' and ')}`, null);
-    return row('waiting', more.quietUntil ? `Starts at ${more.quietUntil}, after quiet hours` : 'Next', null);
+    return row('waiting', more.quietUntil ? `Starts at ${more.quietUntil}, after quiet hours` : 'Next: Flash starts it at its next check, within 15 minutes', null);
   });
 }
 
