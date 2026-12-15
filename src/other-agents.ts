@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { AGENTS, defaultModelFor, type AgentId } from './agents.ts';
-import type { ThinkOptions, ThinkResult } from './brain.ts';
+import { appToolsServer, type ThinkOptions, type ThinkResult } from './brain.ts';
 import { agentChrome } from './chrome.ts';
 import { chromeTools } from './chrome-session.ts';
 import { config } from './config.ts';
@@ -67,24 +67,34 @@ export async function thinkWithCli(id: Exclude<AgentId, 'claude'>, o: ThinkOptio
         if (interaction) args.push('-c', 'mcp_servers.flash_chrome.default_tools_approval_mode="approve"');
         for (const [key, value] of Object.entries(chromeEnv)) args.push('-c', `mcp_servers.flash_chrome.env.${key}=${JSON.stringify(value)}`);
       }
+      // FlashForward's own tools (app 1.16.2): their own MCP server, approved up front (each tool checks itself).
+      if (o.appTools) {
+        const ff = appToolsServer(o.appTools);
+        args.push('-c', `mcp_servers.ff.command=${JSON.stringify(ff.command)}`, '-c', `mcp_servers.ff.args=${JSON.stringify(ff.args)}`,
+          '-c', 'mcp_servers.ff.required=true', '-c', `mcp_servers.ff.enabled_tools=${JSON.stringify(o.appTools.tools.map((t) => t.name))}`,
+          '-c', 'mcp_servers.ff.default_tools_approval_mode="approve"');
+        for (const [key, value] of Object.entries(ff.env)) args.push('-c', `mcp_servers.ff.env.${key}=${JSON.stringify(value)}`);
+      }
       for (const [name] of files) if (/\.(png|jpe?g|webp|gif)$/i.test(name)) args.push('--image', join(cwd, name));
       args.push('-');
     } else {
       const settings = { agentMode: '', toolPermission: 'request-review', allowNonWorkspaceAccess: false, permissions: {
         deny: ['command(*)', 'unsandboxed(*)', 'write_file(*)', 'execute_url(*)', ...(!read ? ['read_file(*)'] : []),
-          ...(!web ? ['read_url(*)'] : []), ...(!chrome ? ['mcp(*)'] : [])],
-        allow: [...(web ? ['read_url(*)'] : []), ...browserTools.map((name) => `mcp(flash_chrome/${name})`)],
+          ...(!web ? ['read_url(*)'] : []), ...(!chrome && !o.appTools ? ['mcp(*)'] : [])],
+        allow: [...(web ? ['read_url(*)'] : []), ...browserTools.map((name) => `mcp(flash_chrome/${name})`), ...(o.appTools?.tools ?? []).map((t) => `mcp(ff/${t.name})`)],
       } };
       args = ['--disable-slash-commands', '--settings', JSON.stringify(settings), '--output-format', 'json'];
       if (o.outputSchema) args.push('--json-schema', JSON.stringify(o.outputSchema));
       if (model) args.push('--model', model);
       if (read) for (const d of o.dirs ?? []) args.push('--add-dir', d);
-      if (chrome) {
+      const servers: Record<string, unknown> = {};
+      if (chrome) servers.flash_chrome = { command: process.execPath, args: serverArgs, env: chromeEnv, enabledTools: browserTools,
+        tools: Object.fromEntries(browserTools.map((name) => [name, { eager: true }])) };
+      if (o.appTools) servers.ff = { ...appToolsServer(o.appTools), enabledTools: o.appTools.tools.map((t) => t.name),
+        tools: Object.fromEntries(o.appTools.tools.map((t) => [t.name, { eager: true }])) };
+      if (Object.keys(servers).length) {
         mkdirSync(join(cwd, '.agents'));
-        writeFileSync(join(cwd, '.agents', 'mcp_config.json'), JSON.stringify({ mcpServers: { flash_chrome: {
-          command: process.execPath, args: serverArgs, env: chromeEnv, enabledTools: browserTools,
-          tools: Object.fromEntries(browserTools.map((name) => [name, { eager: true }])),
-        } } }));
+        writeFileSync(join(cwd, '.agents', 'mcp_config.json'), JSON.stringify({ mcpServers: servers }));
       }
       args.push('-p', prompt);
     }

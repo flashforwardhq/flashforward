@@ -11,7 +11,7 @@ import { rivalsOpen, rivalsStep } from './rivals.ts';
 import { go } from './routing.ts';
 import { runCard } from './runs.ts';
 import { loadDoc, md } from './social.ts';
-import { chat, conn, mergeServerMsgs, newChat, openChat, openTasks, render, S, takeLive, taskTool, toast, toolMeta, toolOn } from './store.ts';
+import { chat, conn, mergeServerMsgs, newChat, openChat, openTasks, render, S, takeLive, taskTool, toApprove, toast, tool, toolMeta, toolOn } from './store.ts';
 import type { Msg } from './store.ts';
 import { clock, esc } from './util.ts';
 import { checkNow, proposeIn } from './ready-chat.ts';
@@ -58,9 +58,48 @@ export function taskOpen(t: any) {
 }
 export function doneTask(t: any, note: string, text: string, card?: any) {
   t.status = 'done'; t.note = note; t.at = clock();
-  const next = openTasks()[0];
   push({ from: 'did', text: `Done · ${t.title}` });
-  push({ from: 'flash', time: clock(), text: `${text}${next ? `\n\n${openTasks().length} more to do together. Next: **${next.title}**.` : ''}`, card, chips: next ? ['Next task', 'Back to Ready for you'] : [] });
+  for (const m of finishedMsgs(text, card, t.id)) push(m);
+}
+/** The task to do next, after one closes (app 1.16.2): one that unblocks other work first, then the oldest. */
+export function nextTask(skip?: string) {
+  const open = openTasks().filter((x: any) => x.id !== skip);
+  return open.find((x: any) => x.unblocks) ?? open[0] ?? null;
+}
+/** A task is done: Flash says so, then where to go next (app 1.16.2): the next task as a card the owner can start right
+ *  here, with Ready for you one click away; with nothing left to do, the approvals waiting, or the module's page,
+ *  where the work it just set up has started. */
+export function finishedMsgs(text: string, card?: any, skip?: string): Msg[] {
+  const next = nextTask(skip);
+  const done = S.tasks.find((x: any) => x.id === skip);
+  const nextCard = next
+    ? { type: 'next', id: next.id, more: openTasks().filter((x: any) => x.id !== skip).length - 1 + toApprove() }
+    : { type: 'next', id: '', ready: toApprove(), tool: done ? taskTool(done) : '' };
+  const chips = next ? ['Next task', 'Back to Ready for you'] : [];
+  return card
+    ? [{ from: 'flash', time: clock(), text, card }, { from: 'flash', time: clock(), text: next ? 'Next up:' : 'What now:', card: nextCard, chips }]
+    : [{ from: 'flash', time: clock(), text, card: nextCard, chips }];
+}
+/** Where a module's work shows once its setup is done: SEO's Game plan, else the module's first page. */
+const workPage = (id: string) => (id === 'seo' ? '#/tool/seo/plan' : tool(id) ? `#/tool/${id}` : '#/home');
+/** The next-task card: its title, why it matters, Start and Ready for you. A task that got done meanwhile says so.
+ *  With no task left: the approvals waiting in Ready for you, or "the work has started" and the module's page. */
+export function nextCardHTML(c: any): string {
+  const readyBtn = (n: number, primary = false) => `<a class="btn sm${primary ? ' primary' : ''}" href="#/ready">${icon('arrow', 13)} Go to Ready for you${n > 0 ? ` (${n} waiting)` : ''}</a>`;
+  if (!c.id) {
+    if (c.ready > 0) return `<div class="fc next-c"><span class="next-k">What now</span><b>Nothing else to do with Flash right now</b>
+      <p>${c.ready === 1 ? 'One thing waits' : `${c.ready} things wait`} for your OK in Ready for you.</p><div class="next-a">${readyBtn(c.ready, true)}</div></div>`;
+    const m = c.tool && tool(c.tool) ? toolMeta(c.tool) : null;
+    return `<div class="fc next-c"><span class="next-k">All set</span><b>${m ? `${esc(m.name)} is set up. Flash has started the work.` : 'You’re all caught up. Flash carries on with the work.'}</b>
+      <p>${m ? 'You can watch each step there. Flash brings anything that needs you to Ready for you.' : 'Anything that needs you will show up in Ready for you.'}</p>
+      <div class="next-a"><a class="btn sm primary" href="${workPage(c.tool)}">${icon('arrow', 13)} ${m ? `Open ${esc(m.name)}` : 'Go to Home'}</a></div></div>`;
+  }
+  const t = S.tasks.find((x: any) => x.id === c.id);
+  if (!t) return '';
+  if (t.status === 'done') return `<div class="fc do-c done">${icon('check', 13)}<span>Done · ${esc(t.title)}</span></div>`;
+  const why = t.unblocks || t.sub || '';
+  return `<div class="fc next-c"><span class="next-k">Next task</span><b>${esc(t.title)}</b>${why ? `<p>${esc(why)}</p>` : ''}
+    <div class="next-a"><a class="btn sm primary" href="#/task/${esc(t.id)}">${icon('arrow', 13)} Start</a>${readyBtn(c.more)}</div></div>`;
 }
 export function taskStep(t: any, raw: string) {
   const x = raw.toLowerCase();
@@ -167,7 +206,7 @@ export async function refresh() {
   try {
     const st = await api.loadState();
     if (st.business.id !== S.business?.id) return;
-    S.business = st.business; S.biz = st.biz; S.rivals = st.rivals; S.activity = st.activity;
+    S.business = st.business; S.biz = st.biz; S.rivals = st.rivals; S.activity = st.activity; S.agentLimit = st.agentLimit ?? null; S.dailyCap = st.dailyCap ?? null;
     S.ready = st.ready; S.laterItems = st.laterItems ?? []; takeLive(st); S.approved = st.approved; S.discarded = st.discarded;
     S.ideas = st.ideas ?? []; S.docs = st.docs ?? []; S.rivalPosts = st.rivalPosts ?? []; S.followups = st.followups ?? []; S.connDefs = st.connDefs ?? S.connDefs; S.mods = st.mods ?? {}; S.version = st.version ?? ''; setOwnerBrowser(st.browser); S.modules = st.modules ?? [];
     S.conns = connsFrom(st);
@@ -221,7 +260,7 @@ export function helpers(): Helpers {
     problem: (message, place) => !String(message ?? '').trim() ? '' : `<div class="problem-help">${api.businessId() ? `<button class="btn sm" data-act="askError" data-arg="${esc(JSON.stringify({ place, message: String(message).slice(0, 1200) }))}">${icon('sparkle', 12)} Ask Flash about this</button>` : ''}<button class="btn sm ghost" data-act="copyReport">Copy a report for support</button></div>`,
     finish: (t, note, text) => {
       if (t.chat && t.chat === S.chatId) doneTask(t, note, text);
-      else { t.status = 'done'; t.note = note; tpush(t, { from: 'did', text: `Done · ${t.title}` }, { from: 'flash', time: clock(), text }); }
+      else { t.status = 'done'; t.note = note; tpush(t, { from: 'did', text: `Done · ${t.title}` }, ...finishedMsgs(text, undefined, t.id)); }
       render();
     },
   };

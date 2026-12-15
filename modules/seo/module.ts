@@ -35,13 +35,13 @@
 import { homedir } from 'node:os';
 import { readFile, stat } from 'node:fs/promises';
 import { relay } from '../../src/flash.ts';
-import { AGENTS, defaultAgent, savedAgent } from '../../src/agents.ts';
+import { AGENTS, agentLimit, defaultAgent, savedAgent } from '../../src/agents.ts';
 import { agentChrome } from '../../src/chrome.ts';
 import { checkChromeNow, chromeFailed, withDownloadChallenge } from '../../src/agent-setup.ts';
 import { chooseFolder } from '../../src/choose-folder.ts';
 import { chainState, chromeChain, saveAsMessage } from '../../src/chrome-doctor.ts';
 import type { ThinkOptions, ThinkResult } from '../../src/brain.ts';
-import { startNow, loopState } from '../../src/heartbeat.ts';
+import { startNow, loopState, enqueue, nudge } from '../../src/heartbeat.ts';
 import * as store from '../../src/store.ts';
 import { runSummarize, unsummed } from './lib/summary.ts';
 import { seoFollowUp, asksBack } from './lib/followup.ts';
@@ -58,7 +58,7 @@ import type { Tool, StepContext } from '../../src/tools/types.ts';
 import type { FollowUpDrafts, ReadyHookMap } from '../../src/ready-hooks.ts';
 import * as S from './lib/store.ts';
 import * as acct from './lib/gsc-account.ts';
-import { syncSetup, claudeExtension, passGate } from './lib/setup.ts';
+import { syncSetup, claudeExtension, passGate, whenSetupDone } from './lib/setup.ts';
 import * as gp from './lib/google-pause.ts';
 import { checkProof } from './lib/check.ts';
 import { siteUrl, readHome, sitemapUrls, fileFor, readFolder, readGithub, platformFromFiles } from './lib/site.ts';
@@ -162,7 +162,7 @@ async function checkGoogleDownloads(ctx: StepContext, force = false) {
       if (!result.ok) throw new Error(`${AGENTS[agent].name} couldn’t run the Chrome check. Open Settings → Agent and Chrome to check its sign-in or connection. ${result.error}`.trim());
       const file = await dl.newDownload(since, new RegExp('^' + probe.filename.replace('.', '\\.') + '$'), new Set(), 8_000, result.downloadDir);
       if (!file || dl.readText(file).trim() !== probe.id) {
-        throw new Error(`FlashForward couldn’t read the test download. ${dl.noDownloadHelp(result.downloadDir)} Or choose Upload ZIP to import the report.`);
+        throw new Error(`FlashForward couldn’t read the test download. ${dl.noDownloadHelp(result.downloadDir)} Or connect Search Console with By key on this card.`);
       }
       dl.cleanExports([file], result.downloadDir);
     });
@@ -447,6 +447,14 @@ async function passState(bid: number, site: S.Site) {
   // A robot check waiting for the owner (1.17.0) holds the steps that read that site.
   for (const site of ['google', 'chatgpt'] as const) if (await robot.waitingOn(site))
     for (const st of robotSteps(site)) Object.assign((more0.pauses ??= {}), { [st]: `Waiting for you: ${robot.waitMessage(site)}` });
+  // A step that stopped at the agent's usage limit (1.18.3): when it carries on.
+  for (const [st, r] of Object.entries(last)) {
+    const until = r && limitOf(r);
+    if (!until) continue;
+    const when = until.toLocaleTimeString('en-GB', { timeZone: l.tz, hour: '2-digit', minute: '2-digit' });
+    (more0.pauses ??= {})[st] = until.getTime() > Date.now() ? `Starts at ${when}: your agent (${agentName(r.error)}) hit its usage limit, which resets then. Flash carries on by itself.`
+      : `Starting at Flash’s next check: your agent’s usage limit reset at ${when}.`;
+  }
   const more = { gate: await passGate(bid, site), reasons, stuck: new Set<string>(stuck?.payload?.steps ?? []), quietUntil: inQuiet(l) ? l.quiet.to : undefined, pauses: { ...(pauses ?? {}), ...(more0.pauses ?? {}) } };
   return { reportAt: site.first_report_at, steps: passRows(REPORT_PASS, last, failing, more), noted: n?.n ?? 0 };
 }
@@ -499,6 +507,10 @@ async function passRun(b: { id: number; settings: Record<string, any> }, p: { st
     if (await robot.waitingOn(/on ChatGPT/.test(last.error) ? 'chatgpt' : 'google')) return null;
     return passJob(b.id, carry(last), `${p.why} (you solved the robot check: carrying on)`, `robot:${last.id}`);
   }
+  // The agent's own usage limit (1.18.3): not the step's fault and not a failed day. It runs again once the limit has
+  // reset (the time the agent gave, else an hour), not the next morning.
+  const limit = last ? limitOf(last) : null;
+  if (limit) return limit.getTime() > Date.now() ? null : passJob(b.id, p, `${p.why} (your agent’s usage limit has reset: carrying on)`, `limit:${last.id}`);
   const next = passNext(mine.filter((r: any) => !waitRun(r)), { fixedAt: await fixedAt(b.id, p.step, s), now: new Date(), tz: businessLoop(b.settings).tz, retryHour: RETRY_HOUR, failDays: FAIL_DAYS });
   if (next === 'done' || next === null) return next;
   if (next.kind === 'first') return passJob(b.id, p, p.why, 'first');
@@ -506,7 +518,20 @@ async function passRun(b: { id: number; settings: Record<string, any> }, p: { st
   return passJob(b.id, p, `${p.why} (trying again)`, `retry:${next.day}`);
 }
 /** A run that stopped to wait (Google's pace, a robot check for the owner), not one that failed (1.17.0). */
-const waitRun = (r: { status: string; error?: string | null }) => r.status === 'failed' && (gp.isPace(r.error) || robot.WAIT_RE.test(String(r.error ?? '')));
+const waitRun = (r: { status: string; error?: string | null }) => r.status === 'failed' && (gp.isPace(r.error) || robot.WAIT_RE.test(String(r.error ?? '')) || !!agentLimit(String(r.error ?? '')));
+/** When a run that stopped at the agent's usage limit can go again (1.18.3); null: it didn't stop for that. */
+const limitOf = (r: { status: string; error?: string | null; at?: Date | string | null }) =>
+  r.status === 'failed' ? agentLimit(String(r.error ?? ''), r.at ? new Date(r.at) : new Date())?.until ?? null : null;
+const agentName = (error: unknown) => /\bCodex\b/i.test(String(error)) ? 'Codex' : /Antigravity/i.test(String(error)) ? 'Antigravity' : 'Claude Code';
+/** Ask SEO's plan() for one business now and queue what it says (1.18.3): when setup finishes, the first pass starts
+ *  at once instead of at the loop's next plan (up to 15 minutes later). Keys keep it from queueing anything twice. */
+async function planNow(bid: number) {
+  const [b] = await q(`SELECT id, name, settings FROM businesses WHERE id = $1`, [bid]);
+  if (!b || businessLoop(b.settings ?? {}).paused || b.settings?.tools?.seo === false) return;
+  for (const p of await seo.plan!({ businesses: [b] } as any)) await enqueue('seo', p);
+  nudge();
+}
+whenSetupDone((bid) => { if (planning) return; planNow(bid).catch((e) => console.error(`[seo] plan after setup: ${e.message}`)); });
 /** A run that finished its work: not one that stopped for Google's pace and carries on in another (1.17.0). */
 const COMPLETE = `NOT coalesce(output ? 'carried', false)`;
 /** The pass's steps that read a site in Debug Chrome: held while its robot check waits for the owner (1.17.0). */
@@ -571,7 +596,7 @@ const everDone = async (bid: number, step: string) =>
 export const seo: Tool = {
   id: 'seo', name: 'SEO & AEO',
   // This module's version: bump it with every change here (AGENTS.md → Versions). Changes: CHANGELOG.md in this folder.
-  version: '1.18.1', requires: '1.16.0',
+  version: '1.18.3', requires: '1.16.2',
   steps: {
     google_download: {
       label: 'Checking Chrome downloads', manual: true, thinks: true, timeoutMs: 3 * 60_000,
@@ -913,7 +938,7 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
         ctx.signal.throwIfAborted();
         const zips = dl.downloadsSince(since, reportName, r.downloadDir);
         const empty = g.no_data === true;
-        if (!zips.length && !empty) throw new Error(`Google access worked, but FlashForward couldn’t find the export. ${dl.noDownloadHelp(r.downloadDir)} Or choose Upload ZIP on this card.`);
+        if (!zips.length && !empty) throw new Error(`Google access worked, but FlashForward couldn’t find the export. ${dl.noDownloadHelp(r.downloadDir)} Or connect Search Console with By key on this card.`);
         const parsed = await Promise.allSettled(zips.map(async (file) => {
           if ((await stat(file)).size > GSC_ZIP_LIMIT) throw new Error('A Search Console report exceeds the ZIP size limit.');
           return { report: readGscExport(await readFile(file), host, { wider }), file };
@@ -931,7 +956,7 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
         }
         if (!imported.some((x) => x.report.days === 28)) {
           const detail = parsed.find((r) => r.status === 'rejected')?.reason?.message;
-          throw new Error('FlashForward couldn’t import the required 28-day report. ' + (detail ?? 'Try again or choose Upload ZIP on this card.'));
+          throw new Error('FlashForward couldn’t import the required 28-day report. ' + (detail ?? 'Try again, or connect Search Console with By key on this card.'));
         }
         const { totals, pages, daily } = await saveGscExport(bid, s, property, 'chrome', imported.map((x) => x.report));
         dl.cleanExports(imported.map((x) => x.file), r.downloadDir);
@@ -1847,6 +1872,11 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
     },
   },
 };
+// plan() finishes setup tasks itself (syncSetup) and queues the pass in the same call: the setup hook (planNow) is for
+// a task finished from the dashboard, so it stays out while plan() runs (1.18.3).
+let planning = 0;
+const planOnce = seo.plan!;
+seo.plan = async (a) => { planning++; try { return await planOnce(a); } finally { planning--; } };
 
 // Ready for you, from a chat (app 1.4.0): the owner's answer or "it's done", after they said yes to Flash's proposal.
 // The core closes the task (src/ready.ts); these do SEO's part, through the same routes the pages use.

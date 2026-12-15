@@ -4,6 +4,61 @@ The app's own changes: the loop, approvals, connectors, the database and the das
 own changelog in its folder (`modules/<id>/CHANGELOG.md`). How versions work: [AGENTS.md → Versions](AGENTS.md#versions)
 and [RELEASING.md](RELEASING.md).
 
+## 1.16.2 (2026-12-15)
+
+- **Flash acts through tools, then replies (the chat engine).** A chat turn used to answer once with the changes it
+  wanted, and code then filtered or rewrote them without telling it, so Flash could say "I've moved it" when nothing
+  moved (the profile interview forced every change into the question's own list). Now FlashForward gives the agent its
+  own tools as an MCP server (`src/app-tools.ts`, `src/app-tools-mcp.ts`; Claude Code, Codex and Antigravity alike):
+  today `add_fact`, `change_fact` (correct or move between sections) and `remove_fact` on Your business. Each does it or
+  refuses out loud; the agent reads the outcome before it writes its reply, and the chat shows the tools' receipts
+  ("Moved from Never say to Must include · …"), never the agent's own account. The profile interview and every Flash
+  chat (page and dock) use them; the interview's rule questions follow what the owner means instead of caging changes,
+  and both see the whole conversation (40 turns) and the profile with each fact's id.
+- **The profile beside the interview is editable**: click a fact to correct it, × to remove it.
+- **The chat's everyday tools, from Workbench's chat**: **Stop** (or Esc) while Flash works, keeping what it already
+  saved; type while it works and your messages wait their turn (Remove takes one back); **attach files** in any chat
+  (the clip, drop or paste: kept with the chat in `data/businesses/<id>/chat-files/`, Flash reads them with Read; in the
+  profile interview they're read for facts as before); each reply keeps **"Ran N steps"**, which opens to what each step
+  did; **copy** a reply or the whole chat; **↑ / ↓** bring back your earlier messages, and each chat keeps its own draft
+  across reloads; **marks beside the scrollbar** for your messages: hover to read one, click to jump there.
+- **Questions with answers to pick from**: a chat's agent can ask with the `ask_owner` tool, shown as a card with a
+  button per answer and a box for your own; the profile interview's questions can carry options too, shown as buttons.
+- **The business profile chat no longer dead-ends on "Your agent didn’t ask a next question".** When the agent saves an
+  answer but asks nothing next, its facts are kept, it's asked once more for only the next step, and if it still gives
+  none, plain code picks it: review once what the business offers and who buys are known, otherwise a plain question
+  for the first empty section (`nextStep` in `src/profile.ts`). Before, Retry sent the same turn and failed the same way.
+- **When the agent hits its usage limit, you're told** (Claude Code's 5-hour or weekly limit, Codex's, Antigravity's
+  quota). The top bar's pill turns amber: "Usage limit · Claude Code resets at 15:30, then Flash carries on", with a
+  notice once. Before, jobs just failed and the work looked stuck (`agentLimitNow` in `src/store.ts`, in `/state`).
+- **Adding a business asks what Flash should work on and how much.** The form (the first start, and Add a business)
+  now has each module as a ticked box (Social posts, SEO & AEO: all on, untick what you don't want) and How much work
+  a day (Light, Normal, Busy or Custom with its own number), saved on the business from the start
+  (`POST /api/businesses` takes `settings: { tools, level, dailyLimit }`, checked like Settings' own). Before, every
+  business started with every module on Normal, and the owner found the cap only once work stopped.
+- **When today's agent runs are used up, you're told, with a way to raise it.** Settings → How much work caps the
+  agent runs a business does a day (Light 4, Normal 10, Busy 25, Custom); once used, background work waited for
+  tomorrow without a word, so a new module's first research just sat there. Now the pill says "Daily limit used · 10 of
+  10 runs · 3 jobs wait for tomorrow", a notice says so once a day, and Activity offers **Raise to 25 a day and run them
+  now** and **Choose the limit** (`dailyCap` in `/state`, src/server.ts). Settings → How much work says it too.
+- **Activity is a page of its own** (`#/activity`; the top bar's pill opens it): every run, newest first, 50 at a time
+  with Show older; **Problems only**; each failed run's full error; the usage limit, when it resets and how many jobs it
+  stopped; and the other problems you met (Chrome checks, a task's check), from the `problems` table. API:
+  `GET /api/b/<id>/activity?page=1[&before=<id>][&only=problems]`. Settings → Activity links to it.
+- **Flash's paperclip sits level with the Send button** in the message box.
+- **When a task closes, the next one is a card in the same chat**: its title, why it matters, **Start** and **Go to
+  Ready for you**. With no task left: the approvals waiting in Ready for you, or, when nothing waits, "<module> is set
+  up. Flash has started the work." with a button to the module (SEO & AEO opens its Game plan). A task that unblocks other work is offered first (`nextTask`, `finishedMsgs` in
+  `frontend/lib/dashboard/tasks.ts`). It replaces the line "N more to do together. Next: …", also for module tasks
+  that finish while their chat is closed, and for a task closed by a proposal.
+- **Flash's message box grows as you write** (up to about 8 lines, then it scrolls), in the Flash page and the dock:
+  Enter sends, Shift+Enter starts a new line. Before, a long message scrolled sideways in a one-line box.
+- **While Flash works on a reply, the chat shows it**, like Workbench's chat: Thinking or Working, the seconds so far,
+  and each step in plain words ("Searching the web: …", "Opening example.com in the browser"), with the agent's thinking
+  when its CLI sends it. In every Flash chat and, new, in the business profile interview, which showed nothing while it
+  waited (`live()` in `src/flash.ts`, thinking events from `src/brain.ts`; `/profile` streams when asked with
+  `Accept: application/x-ndjson`).
+
 ## 1.16.1 (2026-12-12)
 
 **Chrome and Edge each keep their own FlashForward profiles.** FlashForward's own browser (Codex, Antigravity) and SEO's

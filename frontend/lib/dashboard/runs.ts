@@ -85,10 +85,15 @@ export function profPanel() {
   const reading = P.phase === 'read';
   const current = P.qs[P.qi];
   const secHTML = secs.map((x: any) => `<section class="pf-s ${x.facts.length ? '' : 'pf-s-none'}"><div class="pf-sh"><b>${esc(x.name)}</b>${x.facts.length ? `<span>${x.facts.length}</span>` : ''}</div>
-    ${x.facts.length ? x.facts.map((ff: any) => {
+    ${x.facts.length ? x.facts.map((ff: any, i: number) => {
       if (reading && !seenAt.has(ff.text)) seenAt.set(ff.text, now);
       const age = reading ? now - (seenAt.get(ff.text) ?? 0) : 9e9;
-      return `<div class="pf-f ${ff.guess ? 'guess' : ''} ${age < 1800 ? 'new' : ''}" ${age < 1800 ? `style="animation-delay:-${age}ms"` : ''}><p>${esc(ff.text)}</p><span>${ff.guess ? '<em>Guess</em> · ' : ''}${esc(ff.src ?? '')}</span></div>`;
+      const key = `${x.id}:${i}`;
+      // Editable once the read is done (app 1.16.2): click a fact to correct it, × to remove it. Saved like Your business.
+      if (!reading && S.editFact === key) return `<div class="pf-f editing"><textarea class="ta" id="fact-edit" rows="3" aria-label="Edit this fact">${esc(ff.text)}</textarea>
+        <div class="pf-ea"><button class="btn sm primary" data-act="saveFact" data-arg="${key}">Save</button><button class="btn sm ghost" data-act="cancelFact">Cancel</button></div></div>`;
+      return `<div class="pf-f ${ff.guess ? 'guess' : ''} ${age < 1800 ? 'new' : ''}" ${age < 1800 ? `style="animation-delay:-${age}ms"` : ''}>${reading ? `<p>${esc(ff.text)}</p>`
+        : `<button class="pf-t" data-act="editFact" data-arg="${key}" title="Edit this fact"><p>${esc(ff.text)}</p></button><button class="pf-x" data-act="delFact" data-arg="${key}" aria-label="Remove this fact" title="Remove">${icon('x', 12)}</button>`}<span>${ff.guess ? '<em>Guess</em> · ' : ''}${esc(ff.src ?? '')}</span></div>`;
     }).join('')
       : `<div class="pf-empty">${reading ? 'Nothing yet' : current?.section === x.id && !current?.done ? `${mark(12)} Asking you` : 'Nothing saved yet'}</div>`}</section>`).join('');
   return `<aside class="prof-panel" aria-label="Business profile">

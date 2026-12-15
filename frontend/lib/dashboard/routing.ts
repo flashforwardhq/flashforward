@@ -5,7 +5,7 @@ import { startTask } from './tasks.ts';
 
 // ---------------------------------------------------------------- routing
 /** Every screen (frontend/app/shell.tsx → SCREENS), and the links that lead to one; any other link opens Home. */
-export const ROUTES = new Set(['home', 'ready', 'tool', 'usage', 'settings', 'connectors', 'marketplace', 'business', 'competitors', 'flash', 'task', 'knowledge', 'agent']);
+export const ROUTES = new Set(['home', 'ready', 'tool', 'usage', 'settings', 'connectors', 'marketplace', 'business', 'competitors', 'flash', 'task', 'knowledge', 'agent', 'activity']);
 export function parse() {
   const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   S.route = ROUTES.has(parts[0]) ? parts[0] : 'home';
@@ -31,7 +31,7 @@ export function pageKey(): string {
 export function pageName(): string {
   if (S.route === 'tool') return tool(S.params[0])?.name ?? 'Home';
   if (S.route === 'ready') { const r = current(); return r ? `Ready for you · ${r.title}` : 'Ready for you'; }
-  return ({ home: 'Home', business: 'Your business', competitors: 'Competitors', connectors: 'Connectors', marketplace: 'Marketplace', settings: 'Settings', flash: 'Flash', usage: 'Usage', agent: 'Agent and Chrome' } as any)[S.route] ?? 'Home';
+  return ({ home: 'Home', business: 'Your business', competitors: 'Competitors', connectors: 'Connectors', marketplace: 'Marketplace', settings: 'Settings', flash: 'Flash', usage: 'Usage', agent: 'Agent and Chrome', activity: 'Activity' } as any)[S.route] ?? 'Home';
 }
 
 // ---------------------------------------------------------------- shell

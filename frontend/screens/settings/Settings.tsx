@@ -47,7 +47,7 @@ export function Settings({ shell }: { shell: Shell }) {
           </form>
         </section>
 
-        <section className="card"><h3>How much work</h3>
+        <section className="card" id="work"><h3>How much work</h3>
           <div className="seg" role="radiogroup">
             {D.LEVELS.map((l: any) => <button key={l.id} className={l.id === S.level ? 'on' : ''} role="radio" aria-checked={l.id === S.level} onClick={shell.on('level', l.id)}>{l.name}</button>)}
           </div>
@@ -56,7 +56,7 @@ export function Settings({ shell }: { shell: Shell }) {
             <div className="row"><label htmlFor="st-limit">Claude runs a day</label>
               <input className="in" id="st-limit" type="number" min={0} max={200} defaultValue={S.dailyLimit} key={S.dailyLimit} data-change="dailyLimit" style={{ maxWidth: '7em' }} /></div>
           ) : null}
-          {loop.data ? <p className="sm-t"><b>{loop.data.used} of {limit}</b> Claude runs used today.</p> : null}
+          {loop.data ? <p className="sm-t"><b>{loop.data.used} of {limit}</b> agent runs used today.{loop.data.used >= limit ? <span className="c-red"> All used: background work waits until tomorrow{S.dailyCap ? ` (${S.dailyCap.waiting} job${S.dailyCap.waiting === 1 ? '' : 's'} now)` : ''}. Choose a bigger level to run it today.</span> : null}</p> : null}
           <p className="muted sm-t">Runs on your agent CLI’s plan (Settings → Agent and Chrome). A thinking run is one piece of work by your agent, like writing a post. Work you start yourself always runs.</p>
         </section>
 
@@ -109,6 +109,7 @@ export function Settings({ shell }: { shell: Shell }) {
             <div key={r.id} className="act-r"><span className="mono">{stamp(r.ended_at ?? r.started_at ?? r.run_at)}</span>
               <ToolIcon shell={shell} id={r.tool} size={12} fallback={r.status === 'failed' ? 'alert' : 'clock'} /><span>{runText(r)}</span></div>
           )) : <p className="muted sm-t">Nothing has run yet.</p>}
+          <a className="btn sm" href="#/activity"><Icon name="arrow" size={13} /> All activity and problems</a>
         </section>
 
         <Engine loop={loop} toast={shell.toast} />

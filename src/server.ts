@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { extname, join, normalize } from 'node:path';
 import { config, ROOT } from './config.ts';
-import { connect, close } from './db.ts';
+import { connect, close, q } from './db.ts';
 import * as store from './store.ts';
 import * as heartbeat from './heartbeat.ts';
 import { defaultAgent, resolvedModel, savedAgent, versionOf } from './agents.ts';
@@ -14,20 +14,21 @@ import { agentSetupState, browserChallenge, chooseBrowser, chromeAction, configu
 import { agentChrome } from './chrome.ts';
 import { profileTurn } from './profile.ts';
 import { APP_VERSION, MODULES } from './version.ts';
-import { readFile as readUpload, chat, workChat } from './flash.ts';
+import { readFile as readUpload, chat, workChat, live } from './flash.ts';
 import { withLabel, usageSummary } from './usage.ts';
 import { startStep, competitorTask } from './tools/business.ts';
 import { afterMove, decided, deliverNow, retryDelivery } from './approvals.ts';
 import * as conn from './connectors.ts';
-import { pathIn, getDoc } from './files.ts';
+import { pathIn, getDoc, writeFile as writeBizFile } from './files.ts';
 import { TOOLS, toolById } from './tools/index.ts';
 import { startNow } from './heartbeat.ts';
-import { checkBusinessPatch, checkEnginePatch, engineOf, SETTINGS } from './loop-settings.ts';
+import { businessLoop, checkBusinessPatch, checkEnginePatch, engineOf, SETTINGS } from './loop-settings.ts';
 import { applyOffer, continueFollowUp, declineOffer, undoFollowUp } from './followup.ts';
 import * as ready from './ready.ts';
 import { captureLog, getProblem, noteProblem, runDoctor, supportReport } from './doctor.ts';
 import { portMessage, portProblem, flashforwardAt, whoListens } from './startup.ts';
 import { askOf, cleanStep, discardable, takeProposal } from '../frontend/lib/ready-kinds.ts';
+import { APP_TOOLS_TOKEN, callTool } from './app-tools.ts';
 import { PERMIT_TOKEN, askPermit, answerPermit, watchPermits, closeScope } from './permits.ts';
 
 const WEB = join(ROOT, 'frontend', 'out'); // the dashboard, built by `npm run build` (Next.js static export)
@@ -106,6 +107,13 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
     return json(res, 200, await askPermit(Number(b.bid), String(b.scope ?? ''), String(b.tool ?? ''), b.input ?? {}));
   }
 
+  // ---- a chat's agent using FlashForward's own tools (from src/app-tools-mcp.ts, which the agent CLI started)
+  if (m === 'POST' && path === '/api/app-tool') {
+    if (req.headers['x-ff-tools'] !== APP_TOOLS_TOKEN) return json(res, 403, { error: 'Not allowed.' });
+    const b = await body(req);
+    return json(res, 200, await callTool(String(b.session ?? ''), String(b.name ?? ''), b.input ?? {}));
+  }
+
   // ---- the loop's engine: what the machine can take, shared by every business (src/loop-settings.ts)
   if (path === '/api/engine') {
     if (m === 'POST') {
@@ -159,7 +167,16 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
     if (!(await store.listBusinesses()).length && !['connected', 'skipped'].includes((await savedAgent())?.browser ?? '')) {
       return json(res, 409, { error: 'Choose your agent and finish the Chrome step before adding your first business.' });
     }
-    try { return json(res, 200, { business: await store.addBusiness(String(b.name ?? ''), String(b.site ?? '')) }); }
+    try {
+      // What the owner chose while adding it (app 1.16.2): its modules and how much work it does a day.
+      const s = b.settings && typeof b.settings === 'object' ? b.settings : {};
+      const settings: Record<string, unknown> = checkBusinessPatch(Object.fromEntries(Object.entries(s).filter(([k]) => ['level', 'dailyLimit'].includes(k))));
+      if (s.tools && typeof s.tools === 'object') {
+        const tools = Object.fromEntries(TOOLS.filter((t) => t.id in s.tools && typeof s.tools[t.id] === 'boolean').map((t) => [t.id, s.tools[t.id]]));
+        if (Object.keys(tools).length) settings.tools = tools;
+      }
+      return json(res, 200, { business: await store.addBusiness(String(b.name ?? ''), String(b.site ?? ''), settings) });
+    }
     catch (e: any) { return json(res, 400, { error: e.message }); }
   }
   if (m === 'POST' && path === '/api/current') {
@@ -179,7 +196,7 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
     for (const t of TOOLS) if (t.state) { try { mods[t.id] = await t.state(bid); } catch (e: any) { console.error(`[state] ${t.id}: ${e.message}`); } }
     // A task's check that was a job and has ended: its result goes on the task and in its chat (app 1.6.0).
     await ready.settleChecks(bid).catch((e: any) => console.error(`[state] checks: ${e.message}`));
-    return json(res, 200, { ...(await store.state(bid)), connDefs: conn.publicDefs(), mods, version: APP_VERSION, modules: MODULES, browser: browserWords() });
+    return json(res, 200, { ...(await store.state(bid)), dailyCap: await dailyCap(bid).catch(() => null), connDefs: conn.publicDefs(), mods, version: APP_VERSION, modules: MODULES, browser: browserWords() });
   }
   // Settings → Loop: this business's loop settings, what's running and why each job waits.
   if (m === 'GET' && what === 'loop') return json(res, 200, await heartbeat.loopState(bid));
@@ -187,7 +204,12 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
     const d = await getDoc(bid, Number(id));
     return d ? json(res, 200, d) : json(res, 404, { error: 'No such document.' });
   }
-  if (m === 'GET' && what === 'activity') return json(res, 200, await store.activity(bid, 100));
+  if (m === 'GET' && what === 'activity') {
+    // The Activity page (app 1.16.2): ?before=<id> for older runs, ?only=problems for the ones that went wrong.
+    const sp = new URL(req.url ?? '/', 'http://x').searchParams;
+    if (sp.has('page')) return json(res, 200, await store.activityPage(bid, { before: Number(sp.get('before')) || undefined, only: sp.get('only') ?? '' }));
+    return json(res, 200, await store.activity(bid, 100));
+  }
   if (m === 'GET' && what === 'runs' && /^\d+$/.test(id ?? '')) {
     const r = await store.getRun(bid, Number(id));
     if (!r) return json(res, 404, { error: 'No such run.' });
@@ -341,10 +363,19 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
       if (changes.length) await store.applyProfileFacts(bid, changes);
       return json(res, 200, { biz: await store.getBusiness(bid) });
     }
+    // The dashboard asks for a stream (app 1.16.2): what the agent thinks and does shows live, then the turn's result.
+    // A turn may ask the agent twice (src/profile.ts), hence the longer limit.
+    if (String(req.headers.accept ?? '').includes('application/x-ndjson')) {
+      return await stream(req, res, async (send, sig) => {
+        const signal = AbortSignal.any([sig, AbortSignal.timeout(150_000)]);
+        const result = await withLabel({ business: bid, module: 'business', step: 'profile_chat', run: null }, () => profileTurn(bid, b, signal, live(send)));
+        send({ t: 'result', result });
+      });
+    }
     const ctl = new AbortController();
     res.once('close', () => ctl.abort());
     try {
-      const signal = AbortSignal.any([ctl.signal, AbortSignal.timeout(90_000)]);
+      const signal = AbortSignal.any([ctl.signal, AbortSignal.timeout(150_000)]);
       return json(res, 200, await withLabel({ business: bid, module: 'business', step: 'profile_chat', run: null }, () => profileTurn(bid, b, signal)));
     } catch (e: any) { return json(res, 422, { error: e.message }); }
   }
@@ -425,6 +456,16 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
     await store.putChat(bid, id, String(b.title ?? 'Chat'), b.msgs);
     return json(res, 200, { ok: true });
   }
+  // A file the owner attached in a Flash chat (app 1.16.2): kept with that chat, and Flash can read it in every later turn.
+  if (what === 'chat-file') {
+    const chat = String(b.chat ?? '').replace(/[^\w-]/g, '').slice(0, 80);
+    const name = String(b.name ?? '').replace(/[/\\]/g, '_').replace(/[^\w.\- ()]+/g, '_').replace(/^\.+/, '').slice(0, 100) || 'file';
+    const data = Buffer.from(String(b.b64 ?? ''), 'base64');
+    if (!chat) return json(res, 400, { error: 'Which chat is it for?' });
+    if (!data.length || data.length > 15e6) return json(res, 400, { error: 'Attach a file under 15 MB.' });
+    writeBizFile(bid, `chat-files/${chat}/${name}`, data);
+    return json(res, 200, { ok: true, name, size: data.length });
+  }
   if (what === 'chat') {
     const ctx = await chatContext(bid, String(b.page ?? ''));
     // A Flash task whose chat can do things (its tool says how): Claude Code works with Allow / Deny cards in this chat.
@@ -488,7 +529,7 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
       const send = proposing(raw);
       // The reply is sent once, at the end: wait for its proposal to be kept before the stream closes.
       let last: Promise<void> = Promise.resolve();
-      await withLabel({ business: bid, module: 'flash', step: 'chat', run: null }, () => chat({ ctx: { ...ctx, taskHelp }, turns: b.turns }, (o) => { last = last.then(() => send(o)); }, sig));
+      await withLabel({ business: bid, module: 'flash', step: 'chat', run: null }, () => chat({ ctx: { ...ctx, taskHelp }, turns: b.turns, bid, chat: chatId }, (o) => { last = last.then(() => send(o)); }, sig));
       await last;
     });
   }
@@ -617,3 +658,21 @@ process.on('unhandledRejection', (e: any) => console.error(`[flashforward] unhan
 process.on('uncaughtException', (e: any) => console.error(`[flashforward] uncaught exception (kept running): ${e?.stack ?? e}`));
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));
+
+/**
+ * The business's own daily cap on agent runs (Settings → How much work), when it's used up and work waits for it
+ * (app 1.16.2): how many are used, the cap, how many jobs wait for tomorrow, and when they start. Null otherwise. The top
+ * bar's pill and Activity say so, with a way to raise it; before, work just sat there with no word why.
+ */
+async function dailyCap(bid: number) {
+  const [b] = await q('SELECT id, settings FROM businesses WHERE id = $1', [bid]);
+  if (!b) return null;
+  const l = businessLoop(b.settings);
+  const used = (await heartbeat.usedToday([b])).get(Number(b.id)) ?? 0;
+  if (used < l.dailyLimit) return null;
+  const queued = await q(`SELECT tool, step, input FROM runs WHERE business_id = $1 AND status = 'queued' AND run_at <= now()`, [bid]);
+  const waiting = queued.filter((r: any) => heartbeat.toolById(r.tool)?.steps[r.step]?.thinks && !r.input?.now);
+  if (!waiting.length) return null;
+  return { used, limit: l.dailyLimit, level: l.level, waiting: waiting.length, from: l.quiet.on ? l.quiet.to : '00:00',
+    steps: [...new Set(waiting.map((r: any) => heartbeat.toolById(r.tool)?.steps[r.step]?.label ?? r.step))].slice(0, 5) };
+}

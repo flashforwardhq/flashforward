@@ -419,6 +419,10 @@ h3 + .li-row, .sec-h + .li-row, p + .li-row { border-top: 0; }
 .ask-f { display: flex; gap: 6px; align-items: center; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 12px; padding: 5px 5px 5px 12px; box-shadow: var(--shadow); }
 .ask-f:focus-within { outline: 2px solid var(--accent); outline-offset: -1px; }
 .ask-f .in { border: 0; padding: 7px 0; background: none; font-size: 14.5px; }
+/* The message box grows with the text (app 1.16.2): Enter sends, Shift+Enter is a new line. */
+.ask-f { align-items: flex-end; }
+.ask-f textarea.in { resize: none; font: inherit; font-size: 14.5px; line-height: 1.45; max-height: 200px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 36px; box-sizing: border-box; }
+.msg.you .bubble { white-space: pre-wrap; overflow-wrap: anywhere; }
 .ask-f .in:focus { outline: none; }
 .send { width: 36px; height: 36px; border-radius: 9px; border: 0; background: var(--accent); color: #fff; display: grid; place-items: center; cursor: pointer; flex: none; }
 .send:hover { background: var(--accent-press); }
@@ -771,6 +775,16 @@ p + .pt { border-top: 0; }
 .pf-f.guess { border-color: color-mix(in srgb, var(--yellow, #eab308) 45%, var(--border)); background: color-mix(in srgb, var(--yellow, #eab308) 7%, var(--bg)); }
 .pf-f em { font-style: normal; font-weight: 650; color: var(--yellow-text, #854d0e); }
 .pf-f.new { animation: pf-in 1.8s ease-out both; }
+/* The panel's facts can be edited and removed (app 1.16.2). */
+.pf-f { position: relative; }
+.pf-f .pf-t { all: unset; display: block; cursor: text; padding-right: 18px; }
+.pf-f .pf-t:hover p { text-decoration: underline dotted var(--text-3); }
+.pf-f .pf-x { position: absolute; top: 5px; right: 5px; border: 0; background: none; color: var(--text-3); cursor: pointer; padding: 3px; border-radius: 6px; opacity: 0; }
+.pf-f:hover .pf-x, .pf-f .pf-x:focus-visible { opacity: 1; }
+.pf-f .pf-x:hover { color: var(--red, #c2410c); background: var(--surface-2); }
+@media (hover: none) { .pf-f .pf-x { opacity: 1; } }
+.pf-f.editing textarea { width: 100%; font: inherit; font-size: 13px; resize: vertical; }
+.pf-f .pf-ea { display: flex; gap: 6px; margin-top: 6px; }
 @keyframes pf-in { 0% { opacity: 0; transform: translateY(6px); box-shadow: 0 0 0 2px var(--accent); } 15% { opacity: 1; transform: none; } 100% { box-shadow: 0 0 0 2px transparent; } }
 .pf-empty { font-size: 12.5px; color: var(--text-3); border: 1px dashed var(--border-strong); border-radius: 8px; padding: 8px 10px; display: flex; align-items: center; gap: 6px; }
 .pp-f { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 12px; border-top: 1px solid var(--border); font-size: 13px; font-weight: 550; color: var(--accent-text, var(--accent)); }
@@ -1365,3 +1379,100 @@ a.tl-b:hover { background: var(--surface-2); }
 .r-back .r-back-h { margin: 0; display: flex; align-items: center; gap: 6px; font-weight: 600; }
 .t-card .t-back { display: flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--accent-text); }
 .r-withflash .oc-row .fu-spin { flex: none; }
+
+/* The next task, offered in the chat when one closes (app 1.16.2). */
+.fc.next-c { border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border)); border-radius: 12px; padding: 12px 14px; background: var(--surface); max-width: 560px; margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+.fc.next-c .next-k { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-3); }
+.fc.next-c p { margin: 0; color: var(--text-2); font-size: 13px; }
+.fc.next-c .next-a { display: flex; align-items: center; gap: 12px; margin-top: 6px; }
+
+/* Flash is working (app 1.16.2): thinking, its steps and the seconds, until the reply comes. */
+.live-c { border: 1px solid var(--border); border-radius: 12px; padding: 9px 12px; background: var(--surface); max-width: 560px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.live-h { display: flex; align-items: center; gap: 7px; }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: blink 1.2s infinite; }
+.live-think { margin: 0; color: var(--text-3); font-style: italic; white-space: pre-wrap; overflow-wrap: anywhere; }
+.live-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.live-steps li { display: flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 12.5px; min-width: 0; }
+.live-steps li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-steps li.ls-run .ic { animation: blink 1.2s infinite; }
+.live-steps li.ls-ok .ic { color: var(--green, #2f8f4e); }
+.live-steps li.ls-err .ic { color: var(--red, #c2410c); }
+
+/* The chat's everyday tools (app 1.16.2, from Workbench's chat). */
+.live-h .live-stop { margin-left: auto; padding: 2px 8px; font-size: 12px; }
+.m-meta { display: flex; align-items: center; gap: 6px; }
+.m-copy { border: 0; background: none; color: var(--text-3); cursor: pointer; padding: 2px; border-radius: 5px; opacity: 0; }
+.msg:hover .m-copy, .m-copy:focus-visible { opacity: 1; }
+.m-copy:hover { color: var(--text); background: var(--surface-2); }
+@media (hover: none) { .m-copy { opacity: 1; } }
+.m-steps { font-size: 12.5px; color: var(--text-3); margin: 0 0 6px; max-width: 560px; }
+.m-steps summary { cursor: pointer; width: fit-content; }
+.m-steps ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.m-steps li { display: flex; gap: 6px; align-items: flex-start; color: var(--text-2); }
+.m-steps li .ic { margin-top: 2px; flex: none; }
+.m-steps li.ls-ok .ic { color: var(--green, #2f8f4e); }
+.m-steps li.ls-err .ic { color: var(--red, #c2410c); }
+.m-steps pre { margin: 3px 0 0; font: 11.5px/1.45 var(--mono, ui-monospace, monospace); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-3); background: var(--surface-2); border-radius: 6px; padding: 5px 7px; max-height: 140px; overflow: auto; }
+.fc.ask-c { border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: 12px; padding: 10px 12px; background: var(--surface); max-width: 560px; margin-top: 6px; display: flex; flex-direction: column; gap: 8px; }
+.fc.ask-c.done { border-color: var(--border); }
+.ask-c .ask-o { display: flex; flex-wrap: wrap; gap: 6px; }
+.ask-c .ask-own { display: flex; gap: 6px; }
+.ask-c .ask-own .in { flex: 1; font-size: 13px; padding: 5px 9px; }
+.ask-c .ask-a { display: flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 13px; }
+.msgs-w { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.msg.you.queued .bubble { opacity: .6; border-style: dashed; }
+.q-meta { font-size: 11.5px; color: var(--text-3); text-align: right; margin-top: 3px; }
+.linkish { border: 0; background: none; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }
+.att-l { display: flex; flex-wrap: wrap; gap: 6px; }
+.att { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 3px 4px 3px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); max-width: 240px; }
+.att button { border: 0; background: none; color: var(--text-3); cursor: pointer; padding: 2px; display: inline-flex; }
+/* As tall as the Send button and bottom-aligned like it: centred on one line, by the last line when the text grows. */
+.ask-f .att-b { display: inline-flex; align-items: center; justify-content: center; align-self: flex-end; height: 36px; color: var(--text-3); cursor: pointer; padding: 0 4px; margin-left: -4px; flex: none; }
+.ask-f .att-b:hover { color: var(--text); }
+/* Your messages beside the scrollbar: hover to read, click to jump there. */
+.umarks { position: absolute; top: 10px; bottom: 10px; right: 2px; width: 16px; z-index: 2; }
+.umark { position: absolute; right: 0; width: 10px; height: 3px; margin-top: -1px; padding: 0; border: 0; border-radius: 2px; background: var(--text-3); opacity: .5; cursor: pointer; transition: width .12s, background .12s, opacity .12s; }
+.umark::before { content: ""; position: absolute; inset: -4px -3px; }
+.umark.on { background: var(--text-2); opacity: 1; }
+.umark:hover, .umark:focus-visible { width: 16px; background: var(--accent); opacity: 1; outline: none; }
+.umark-tip { position: absolute; right: 22px; z-index: 3; width: max-content; max-width: min(340px, 70vw); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: var(--shadow); padding: 7px 10px; font-size: 12.5px; line-height: 1.45; pointer-events: none; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+.msg.flash-hl .bubble { animation: hl 1.2s ease-out; }
+@keyframes hl { 0% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: 0 0 0 3px transparent; } }
+.msgs-w > .msgs { padding-right: 18px; }
+
+/* The agent's usage limit in the top bar's pill (app 1.16.2): amber, steady. */
+.status.limit { border-color: color-mix(in srgb, var(--yellow) 55%, var(--border)); }
+.status.limit i { background: var(--yellow); box-shadow: 0 0 0 3px var(--yellow-soft); animation: none; }
+/* Activity (#/activity, app 1.16.2): every run, what went wrong, and other problems. */
+.act-limit { border-color: color-mix(in srgb, var(--yellow) 55%, var(--border)); background: color-mix(in srgb, var(--yellow-soft) 45%, var(--surface)); }
+.act-limit h3 { display: flex; align-items: center; gap: 8px; color: var(--yellow-text); }
+.act-limit p { margin: 6px 0 0; }
+.act-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 12px; }
+.act-tabs .sugg { text-decoration: none; }
+.sugg.on { border-color: var(--accent); color: var(--text); background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+.act-list { display: flex; flex-direction: column; }
+.act-i { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--border); font-size: 13.5px; }
+.act-list > .act-i:first-child, .act-list > h3 + p + .act-i { border-top: 0; }
+.act-i .grow { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.act-i .grow b { font-weight: 600; overflow-wrap: anywhere; }
+.act-i .mi { width: 20px; height: 20px; border-radius: 5px; margin-top: 1px; }
+.act-err { margin: 4px 0 0; padding: 6px 9px; border-radius: 7px; background: var(--red-soft); color: var(--red-text); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.act-err.cut { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.act-s { flex: none; font-size: 11.5px; padding: 2px 8px; border-radius: 10px; background: var(--surface-2, var(--bg)); color: var(--text-2); }
+.act-s.done { background: var(--green-soft); color: var(--green-text, var(--green)); }
+.act-s.failed { background: var(--red-soft); color: var(--red-text); }
+.act-s.running { background: var(--yellow-soft); color: var(--yellow-text); }
+.act-list > .btn { align-self: flex-start; margin-top: 10px; }
+.act-cap { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.toast a { color: inherit; text-decoration: underline; }
+/* Adding a business (app 1.16.2): which modules, and how much work a day. */
+.ab-mods { display: flex; flex-direction: column; gap: 6px; }
+.ab-mod { display: flex; align-items: center; gap: 10px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; margin-top: 0 !important; font-weight: 400 !important; }
+.ab-mod.on { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+.ab-mod input { accent-color: var(--accent); width: 16px; height: 16px; flex: none; }
+.ab-mod .mi { width: 24px; height: 24px; border-radius: 6px; }
+.ab-mod .grow { display: flex; flex-direction: column; min-width: 0; }
+.ab-mod b { color: var(--text); font-size: 13.5px; }
+.add-biz .seg { align-self: flex-start; flex-wrap: wrap; }
+.add-biz .row label { margin-top: 0; }
+.add-biz .seg button { padding: 5px 10px; font-size: 13px; }

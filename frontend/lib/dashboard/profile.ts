@@ -2,7 +2,7 @@
 import * as D from '../data.ts';
 import * as api from '../api.ts';
 import { section } from './actions.ts';
-import { push } from './flash.ts';
+import { drainQueue, liveEnd, liveEvent, liveStart, liveSteps, push } from './flash.ts';
 import { S, bizName, render, toast } from './store.ts';
 import type { Msg } from './store.ts';
 import { doneTask, refresh, saveTask, soon, tpush, watchRun } from './tasks.ts';
@@ -23,6 +23,9 @@ export const pathOf = (u: string) => { try { return new URL(u).pathname.replace(
 export const pf = (text: string, extra: Partial<Msg> = {}) => tpush(profTask(), { from: 'flash', time: clock(), text, ...extra });
 /** Chats waiting for the agent's answer (one turn at a time per chat). */
 export const profileBusy = new Set<string>();
+/** The interview turn in flight, so Stop (or Esc) can end it (app 1.16.2). */
+let profCtl: AbortController | null = null;
+export function stopProfileTurn() { profCtl?.abort(); }
 const profileRequirements = {
   include: { section: 'must', q: 'Are there any facts FlashForward must include in your marketing?' },
   exclude: { section: 'never', q: 'Are there any facts FlashForward must keep out of your marketing?' },
@@ -118,7 +121,7 @@ function profileInput(t: any, P: any, phase: string, action: api.ProfileAction, 
   const history = S.chats.find((c: any) => c.id === t.chat)?.msgs ?? [];
   return {
     task: t.id, phase, action, message, question,
-    history: history.filter((m: Msg) => m.text && (m.from === 'you' || m.from === 'flash')).slice(-18).map((m: Msg) => ({ from: m.from, text: m.text ?? '' })),
+    history: history.filter((m: Msg) => m.text && (m.from === 'you' || m.from === 'flash')).slice(-40).map((m: Msg) => ({ from: m.from, text: m.text ?? '' })),
     deferred: P.qs.filter((q: any) => ['later', 'skipped'].includes(q.done)).map((q: any) => q.q),
   };
 }
@@ -136,11 +139,17 @@ export async function profTurn(t: any, action: api.ProfileAction, message = '') 
   const q = P.qs[P.qi];
   const phase = P.phase;
   profileBusy.add(t.chat);
-  render();
+  const here = t.chat === S.chatId;
+  if (here) liveStart(); else render();
   try {
     const input = profileInput(t, P, phase, action, message, questionContext(q));
     if (q && (action === 'later' || action === 'skip')) input.deferred.push(q.q);
-    const result = await api.profileTurn(input);
+    const ctl = profCtl = new AbortController();
+    let result: api.ProfileTurn;
+    try { result = await api.profileTurnLive(input, (e) => { if (here && S.chatId === t.chat) liveEvent(e); }, ctl.signal); }
+    finally { if (profCtl === ctl) profCtl = null; }
+    const kept = here ? liveSteps() : {};
+    if (here) liveEnd();
     if (S.prof !== P) return;
     const msgs: Msg[] = S.chats.find((c: any) => c.id === t.chat)?.msgs ?? [];
     if (action === 'start' && oldOpening(msgs)) msgs.pop();
@@ -154,7 +163,9 @@ export async function profTurn(t: any, action: api.ProfileAction, message = '') 
     }
     P.qs.splice(P.qi + 1);
     if (action === 'later') tpush(t, { from: 'did', text: 'Saved for later · Your business' });
-    if (result.applied) tpush(t, { from: 'did', text: `Updated Your business · ${result.applied} ${result.applied === 1 ? 'fact' : 'facts'}` });
+    // What really changed, from the tools' receipts (app 1.16.2): one line each, never the agent's own account.
+    for (const line of (result.receipts ?? []).slice(0, 12)) tpush(t, { from: 'did', text: line });
+    if ((result.receipts?.length ?? 0) > 12) tpush(t, { from: 'did', text: `…and ${result.receipts!.length - 12} more changes in Your business` });
     if (requirementPhase(phase)) {
       if (result.resolved) { (P.requirements ??= {})[phase] = true; review(result.reply); }
       else { if (q) q.done = 'followup'; askRequirement(phase, result.reply, result.question?.q); }
@@ -166,18 +177,22 @@ export async function profTurn(t: any, action: api.ProfileAction, message = '') 
     } else if (result.question) {
       P.qi = P.qs.push(result.question) - 1;
       P.phase = result.question.type === 'website' ? 'site' : 'ask';
-      const chips = result.question.type === 'website' ? ['We don’t have a website'] : ['Skip', 'Ask me later'];
-      pf([result.reply, result.question.q].filter(Boolean).join('\n\n'), { card: { type: 'pq', i: P.qi }, chips });
+      // Answers to pick from (app 1.16.2), then the usual ways out; the owner can still type their own.
+      const chips = result.question.type === 'website' ? ['We don’t have a website'] : [...(result.question.options ?? []), 'Skip', 'Ask me later'];
+      pf([result.reply, result.question.q].filter(Boolean).join('\n\n'), { card: { type: 'pq', i: P.qi }, chips, ...kept });
     }
     saveProf();
   } catch (e: any) {
     if (S.prof !== P) return;
     P.retry = { action, message };
-    pf(`I couldn’t continue the conversation: ${esc(e.message)}`, { chips: ['Retry last message'] });
+    if (e?.name === 'AbortError') pf('Stopped. Anything I had already saved stays. Send your answer again whenever you like.', { chips: ['Retry last message'] });
+    else pf(`I couldn’t continue the conversation: ${esc(e.message)}`, { chips: ['Retry last message'] });
     saveProf();
   } finally {
+    if (here && S.fl.live) liveEnd();
     profileBusy.delete(t.chat);
     render();
+    drainQueue();
   }
 }
 

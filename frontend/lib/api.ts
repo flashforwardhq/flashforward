@@ -49,9 +49,17 @@ export const supportReport = (): Promise<{ text: string }> => call(`/api/doctor/
 export const noteProblem = (p: { place: string; message: string; code?: string; asked?: boolean }): Promise<{ id: number }> => call('/api/problems', { ...p, business: bid || null });
 
 export const businesses = () => call('/api/businesses');
-export const addBusiness = (name: string, site = '') => call('/api/businesses', { name, site });
+/** A new business; `settings` (app 1.16.2): the modules it starts with (`tools`), `level` and `dailyLimit`. */
+export const addBusiness = (name: string, site = '', settings: Record<string, unknown> = {}) => call('/api/businesses', { name, site, settings });
 export const setCurrent = (id: number) => call('/api/current', { id });
 export const loadState = () => call(b('/state'));
+/** The Activity page (app 1.16.2): runs 50 at a time, newest first, or only the ones that went wrong; problems met elsewhere. */
+export const activityPage = (before?: number, only = ''): Promise<{ runs: any[]; problems: any[]; more: boolean; limit: AgentLimit | null }> =>
+  call(b(`/activity?page=1${before ? `&before=${before}` : ''}${only ? `&only=${only}` : ''}`));
+/** The business's daily cap on agent runs, when it's used and work waits for it (app 1.16.2). */
+export type DailyCap = { used: number; limit: number; level: string; waiting: number; from: string; steps: string[] };
+/** The agent CLI's usage limit while it's on (app 1.16.2). */
+export type AgentLimit = { until: string; at: string; agent: string; said: string; jobs: number };
 /** Settings → Loop: this business's loop, what's running and why each job waits. */
 export const loadLoop = () => call(b('/loop'));
 /** Engine settings, for every business: jobs at once per lane, how often to check and plan. */
@@ -91,10 +99,34 @@ export const stopRun = (id: number) => quiet(call(b(`/runs/${id}/stop`), {}));
 export const moveRun = (id: number, runAt: string): Promise<{ ok: boolean; next?: { id: number; run_at: string } }> => call(b(`/runs/${id}/stop`), { runAt });
 // The business profile interview (src/profile.ts): one turn, and confirming the profile at the end.
 export type ProfileAction = 'start' | 'answer' | 'skip' | 'later' | 'after-read' | 'after-file';
-export type ProfileTurn = { reply: string; website: string; ready: boolean; resolved: boolean; applied: number; biz?: any[];
-  question: { section: string; q: string; type: 'website' | 'text' | 'file'; why: string; done: string } | null };
+export type ProfileTurn = { reply: string; website: string; ready: boolean; resolved: boolean; applied: number; receipts?: string[]; biz?: any[];
+  question: { section: string; q: string; type: 'website' | 'text' | 'file'; why: string; done: string; options?: string[] } | null };
 export const profileTurn = (turn: { task: string; phase: string; action: ProfileAction; message: string; question?: string;
   deferred?: string[]; history?: { from: string; text: string }[] }): Promise<ProfileTurn> => call(b('/profile'), turn);
+/** The same turn, streamed (app 1.16.2): `onEvent` gets what the agent thinks and does, then the turn's result. */
+export async function profileTurnLive(turn: Parameters<typeof profileTurn>[0], onEvent: (e: any) => void, signal?: AbortSignal): Promise<ProfileTurn> {
+  const res = await fetch(b('/profile'), { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' }, body: JSON.stringify(turn), signal });
+  if (!res.ok || !res.body) { const d = await res.json().catch(() => ({})); throw new Error(d.error || `The server answered ${res.status}.`); }
+  const rd = res.body.getReader(), dec = new TextDecoder();
+  let buf = '', result: ProfileTurn | null = null, error = '';
+  const line = (l: string) => {
+    if (!l.trim()) return;
+    let e: any; try { e = JSON.parse(l); } catch { return; }
+    if (e.t === 'result') result = e.result; else if (e.t === 'error') error = e.msg; else onEvent(e);
+  };
+  for (;;) {
+    const { done, value } = await rd.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    const lines = buf.split('\n'); buf = lines.pop() ?? '';
+    lines.forEach(line);
+  }
+  line(buf);
+  if (!result) throw new Error(error || 'Your agent didn’t answer. Try again.');
+  return result;
+}
+/** A file attached in a Flash chat (app 1.16.2): kept with the chat for Flash to read. */
+export const chatFile = (chat: string, name: string, b64: string): Promise<{ name: string; size: number }> => call(b('/chat-file'), { chat, name, b64 });
 export const confirmProfile = (task: string, guesses: { section: string; text: string; src: string }[]): Promise<{ biz: any[] }> =>
   call(b('/profile/confirm'), { task, guesses });
 /** Merge into a Flash task's saved state (where the task is). */

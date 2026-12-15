@@ -11,6 +11,7 @@ import { createInterface } from 'node:readline';
 import { config } from './config.ts';
 import { recordUse } from './usage.ts';
 import { PERMIT_TOKEN } from './permits.ts';
+import { APP_TOOLS_TOKEN } from './app-tools.ts';
 import { defaultAgent, resolvedModel, savedAgent, type AgentId } from './agents.ts';
 import { thinkWithCli } from './other-agents.ts';
 import { agentExitMessage } from './startup.ts';
@@ -19,8 +20,10 @@ import type { ChromeInteraction } from './chrome-session.ts';
 
 export type BrainEvent =
   | { t: 'text'; text: string }
+  /** What the agent thought before acting, when its CLI shows it (app 1.16.2): the chat's live block. */
+  | { t: 'thinking'; text: string }
   | { t: 'tool'; id: string; name: string; input: any }
-  | { t: 'tool_done'; id: string; ok: boolean }
+  | { t: 'tool_done'; id: string; ok: boolean; text?: string }
   | { t: 'done'; ms: number; ok: boolean };
 
 export type ThinkOptions = {
@@ -55,7 +58,16 @@ export type ThinkOptions = {
    *  Antigravity --json-schema). Parse it, and check it anyway. */
   outputSchema?: Record<string, unknown>;
   onEvent?: (e: BrainEvent) => void;
+  /** FlashForward's own tools for this run (src/app-tools.ts): the session they act in and their definitions. The agent
+   *  CLI gets them as the MCP server "ff" (Claude Code: mcp__ff__<name>). */
+  appTools?: { session: string; tools: { name: string; description: string; inputSchema: Record<string, unknown> }[] };
 };
+
+/** How an agent CLI starts the app tools' MCP helper (src/app-tools-mcp.ts) for a run. */
+export function appToolsServer(t: NonNullable<ThinkOptions['appTools']>) {
+  return { command: process.execPath, args: ['--disable-warning=ExperimentalWarning', join(config.root, 'src', 'app-tools-mcp.ts')],
+    env: { FF_TOOLS_URL: `http://127.0.0.1:${config.port}/api/app-tool`, FF_TOOLS_TOKEN: APP_TOOLS_TOKEN, FF_TOOLS_SESSION: t.session, FF_TOOLS_DEFS: JSON.stringify(t.tools) } };
+}
 export type ThinkResult = { ok: boolean; text: string; ms: number; error: string; downloadDir?: string;
   /** What it used, as Claude Code reported it (also recorded for the Usage page). */
   used?: { input: number; output: number; cacheRead: number; cacheWrite: number; turns: number; usd: number };
@@ -98,25 +110,34 @@ function thinkWithClaude(o: ThinkOptions): Promise<ThinkResult> {
   for (const [name, data] of Object.entries(o.files ?? {})) writeFileSync(join(cwd, name), data);
   const tools = o.tools ?? '';
   const browser = (o.chrome ?? []).map((t) => `mcp__claude-in-chrome__${t}`);
-  const allowed = (o.allow ? [...o.allow, ...browser] : [tools, ...browser]).filter(Boolean).join(',');
+  const app = (o.appTools?.tools ?? []).map((t) => `mcp__ff__${t.name}`);
+  const allowed = (o.allow ? [...o.allow, ...browser, ...app] : [tools, ...browser, ...app]).filter(Boolean).join(',');
   const args = ['-p', o.prompt, '--strict-mcp-config', '--no-session-persistence',
     '--tools', tools, '--allowedTools', allowed, '--output-format', 'stream-json', '--verbose', '--model', o.model ?? config.model];
   // Safe mode for every run, Chrome ones too: Claude in Chrome still loads with --safe-mode --chrome (checked
   // 2026-12-03, Claude Code 2.1.334). Only working chats drop it, because it also turns off --mcp-config servers (our
   // permission helper); they get the same isolation from --setting-sources project --disable-slash-commands.
-  if (o.ask) args.push('--setting-sources', 'project', '--disable-slash-commands');
+  // FlashForward's own tools (app 1.16.2) come the same way, so those runs drop it too.
+  if (o.ask || o.appTools) args.push('--setting-sources', 'project', '--disable-slash-commands');
   else args.push('--safe-mode');
   if (!browser.length) args.push('--no-chrome');
   // Claude in Chrome receives the explicit tool list for the task.
   // browser_batch (several actions in one call) is hidden too unless asked for: it isn't in the allowed list, so a
   // batched navigate + read is refused as "requires permission" and the step fails.
   for (const d of o.dirs ?? []) args.push('--add-dir', d);
+  const servers: Record<string, unknown> = {};
+  if (o.appTools) servers.ff = appToolsServer(o.appTools);
   if (o.ask) {
     // The permission prompts go to our MCP helper, which asks the owner in FlashForward (src/permit-mcp.ts).
-    const cfg = { mcpServers: { flash: { command: process.execPath, args: ['--disable-warning=ExperimentalWarning', join(config.root, 'src', 'permit-mcp.ts')],
-      env: { FF_PERMIT_URL: `http://127.0.0.1:${config.port}/api/permit`, FF_PERMIT_TOKEN: PERMIT_TOKEN, FF_PERMIT_BID: String(o.ask.bid), FF_PERMIT_SCOPE: o.ask.scope } } } };
-    writeFileSync(join(cwd, '.flash-mcp.json'), JSON.stringify(cfg));
-    args.push('--mcp-config', join(cwd, '.flash-mcp.json'), '--permission-prompt-tool', 'mcp__flash__approve', '--permission-prompts', 'host');
+    servers.flash = { command: process.execPath, args: ['--disable-warning=ExperimentalWarning', join(config.root, 'src', 'permit-mcp.ts')],
+      env: { FF_PERMIT_URL: `http://127.0.0.1:${config.port}/api/permit`, FF_PERMIT_TOKEN: PERMIT_TOKEN, FF_PERMIT_BID: String(o.ask.bid), FF_PERMIT_SCOPE: o.ask.scope } };
+  }
+  if (Object.keys(servers).length) {
+    writeFileSync(join(cwd, '.flash-mcp.json'), JSON.stringify({ mcpServers: servers }));
+    args.push('--mcp-config', join(cwd, '.flash-mcp.json'));
+  }
+  if (o.ask) {
+    args.push('--permission-prompt-tool', 'mcp__flash__approve', '--permission-prompts', 'host');
     args.push('--permission-mode', o.mode === 'all' ? 'bypassPermissions' : o.mode === 'auto' ? 'auto' : 'manual');
   }
   if (o.outputSchema) args.push('--json-schema', JSON.stringify(o.outputSchema));
@@ -163,16 +184,19 @@ function thinkWithClaude(o: ThinkOptions): Promise<ThinkResult> {
         if (e.error) said = [e.error, ...(e.message?.content ?? []).map((c: any) => c?.text ?? '')].filter(Boolean).join(': ');
         for (const c of e.message?.content ?? []) {
           if (c.type === 'text') { text += c.text; o.onEvent?.({ t: 'text', text: c.text }); }
+          // Claude Code's -p usually sends the block without its text (only the terminal gets summaries): still a sign it's thinking.
+          if (c.type === 'thinking') o.onEvent?.({ t: 'thinking', text: typeof c.thinking === 'string' ? c.thinking : '' });
           if (c.type === 'tool_use') { toolName.set(c.id, String(c.name ?? '')); o.onEvent?.({ t: 'tool', id: c.id, name: c.name, input: c.input }); }
         }
       } else if (e.type === 'user') {
         for (const c of e.message?.content ?? []) if (c?.type === 'tool_result') {
+          const result = typeof c.content === 'string' ? c.content : Array.isArray(c.content) ? c.content.map((x: any) => x?.text ?? '').join(' ') : '';
           // A Chrome tool's own error ("extension not connected"…): the reason a Chrome run failed (app 1.8.0).
           if (c.is_error && toolName.get(c.tool_use_id)?.startsWith('mcp__claude-in-chrome__') && chrome.errors.length < 5) {
-            const said = typeof c.content === 'string' ? c.content : Array.isArray(c.content) ? c.content.map((x: any) => x?.text ?? '').join(' ') : '';
-            if (said.trim()) chrome.errors.push(said.trim().slice(0, 400));
+            if (result.trim()) chrome.errors.push(result.trim().slice(0, 400));
           }
-          o.onEvent?.({ t: 'tool_done', id: c.tool_use_id, ok: !c.is_error });
+          // What the tool said, for the chat's expandable steps (app 1.16.2).
+          o.onEvent?.({ t: 'tool_done', id: c.tool_use_id, ok: !c.is_error, text: result.slice(0, 600) });
         }
       } else if (e.type === 'result') {
         ok = e.subtype === 'success';

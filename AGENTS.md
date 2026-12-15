@@ -56,7 +56,8 @@ Everything the app lists, counts or decides on is in Postgres (with no `DATABASE
 5. The first screen asks which agent CLI to use (Claude Code, Codex or Antigravity) and checks it, then asks for the
    browser, Google Chrome or Microsoft Edge (`src/browser-app.ts`: everything runs in that one), and connects it: Claude
    in Chrome there for Claude Code, or FlashForward's own profile for the others (`src/chrome.ts`; "Set up later" skips it). Both
-   can be changed in Settings → Agent and Chrome (`#/agent`). Then it asks for the business's name.
+   can be changed in Settings → Agent and Chrome (`#/agent`). Then it asks for the business's name, which modules
+   Flash works on (all ticked) and how much work a day (Light, Normal, Busy or Custom); both can be changed in Settings.
 6. Each business starts empty, with one Flash task, "Create your business profile" (`src/profile.ts`): Flash asks for
    the website, the agent reads it (a run, so it survives reloads), Flash asks about the gaps one question at a time,
    then the owner reviews what it guessed and confirms. Flash then adds the task "Find your competitors" and starts
@@ -211,7 +212,10 @@ src/chrome-tasks.ts   the Chrome tasks in Ready for you: "Connect Chrome…" (pu
 src/startup.ts     start-up problems in plain words (1.13.0): a taken port (`portProblem`), a database that didn't start
                    (`dbStartMessage`, `clearStaleLock`), an agent CLI that failed without a word (`agentExitMessage`);
                    scripts/preflight.mjs runs first and catches an old Node or a missing npm install
-src/profile.ts     the business profile interview (one turn at a time, structured answers)
+src/profile.ts     the business profile interview (one turn at a time, structured answers; changes go through the app tools)
+src/app-tools.ts   FlashForward's own tools for chats (Your business: add, change or move, remove): a chat's agent acts
+                   through them and reads the outcome; the chat shows their receipts. app-tools-mcp.ts is the MCP
+                   helper the agent CLI starts; brain.ts wires it (`appTools`) for Claude Code, Codex and Antigravity
 src/first-run.ts   firstRun(): a step that must finish once, tried each morning, then a Flash task
 src/usage.ts       usage: the label each call is recorded under (set around every run), recording, the Usage page's numbers
 src/store.ts       all reads and writes; rules like "only ready items can be approved" live here

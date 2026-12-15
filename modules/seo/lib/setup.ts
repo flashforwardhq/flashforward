@@ -82,6 +82,9 @@ async function extra(bid: number): Promise<Extra> {
  * Make sure the business has its SEO setup tasks (once it has a profile and SEO is on), close the ones whose steps are
  * all done, and return each group with its steps for the dashboard.
  */
+/** Called when a setup task has just been finished (1.18.3): module.ts plans the first pass at once. */
+let setupDone: ((bid: number) => void) | null = null;
+export const whenSetupDone = (fn: (bid: number) => void) => { setupDone = fn; };
 export async function syncSetup(bid: number) {
   const [b, site, x, tasks] = await Promise.all([store.getBusinessRow(bid), getSite(bid), extra(bid), store.listTasks(bid)]);
   const [{ n: facts }] = await q('SELECT count(*)::int AS n FROM facts WHERE business_id = $1', [bid]);
@@ -100,7 +103,7 @@ export async function syncSetup(bid: number) {
       const id = await store.putTask(bid, { id: `t-seo-${bid}-${g.id}`, kind: 'do', title: g.title, position: g.position, flow: 'seo_setup', tool: 'seo', group: g.id, conns: g.conns ?? [], mins: g.mins, sub: g.sub, unblocks: g.unblocks });
       t = { id, status: 'open' };
     }
-    if (t && all && t.status !== 'done') { await store.setTask(bid, t.id, 'done', steps.map((s) => s.note).filter(Boolean).join(' · ').slice(0, 300)); t.status = 'done'; }
+    if (t && all && t.status !== 'done') { await store.setTask(bid, t.id, 'done', steps.map((s) => s.note).filter(Boolean).join(' · ').slice(0, 300)); t.status = 'done'; setupDone?.(bid); }
     if (t && !all && t.status === 'done') await store.setTask(bid, t.id, 'open'); // something stopped working: the task comes back
     out.push({ id: g.id, title: g.title, task: t?.id ?? '', status: t?.status ?? '', steps, done: all });
   }

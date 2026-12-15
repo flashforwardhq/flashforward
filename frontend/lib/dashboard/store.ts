@@ -9,13 +9,16 @@ import { flowOf } from './tasks.ts';
 import { restorePending } from './ready-chat.ts';
 import { clock, clone, esc, rid } from './util.ts';
 // ---------------------------------------------------------------- state
-export type Msg = { mode?: 'ask' | 'auto' | 'all'; from: 'flash' | 'you' | 'did'; text?: string; time?: string; card?: any; chips?: string[]; item?: string; items?: string[]; sent?: boolean; ran?: string[]; problem?: number };
+export type Msg = { mode?: 'ask' | 'auto' | 'all'; from: 'flash' | 'you' | 'did'; text?: string; time?: string; card?: any; chips?: string[]; item?: string; items?: string[]; sent?: boolean; ran?: string[]; problem?: number;
+  /** The steps Flash ran for this reply and how long it took (app 1.16.2): the expandable "Ran N steps". */
+  steps?: { id: string; label: string; status: string; detail?: string }[]; secs?: number };
 
 export const S: any = {
   route: 'home', params: [] as string[],
   // Businesses: the open one, all of them, and the switcher's state.
   business: null as any, businesses: [] as any[], menu: false, adding: false, addBusy: false, addErr: '', removeArm: false,
-  ready: [] as any[], approved: [] as any[], discarded: [] as any[], tasks: [] as any[], activity: [] as any[],
+  ready: [] as any[], approved: [] as any[], discarded: [] as any[], tasks: [] as any[], activity: [] as any[], agentLimit: null as null | { until: string; at: string; agent: string; said: string; jobs: number },
+  dailyCap: null as null | { used: number; limit: number; level: string; waiting: number; from: string; steps: string[] },
   laterItems: [] as any[], // approvals moved to a later day: back in Ready for you by themselves then
   withFlashItems: [] as any[], // approvals Flash is looking into (app 1.5.0): back in Ready for you when it's done
   busy: [] as number[], // follow-ups Flash is working on right now
@@ -36,7 +39,15 @@ export const S: any = {
   ideas: [] as any[], docs: [] as any[], rivalPosts: [] as any[], followups: [] as any[], fuReply: 0, fuOpen: 0, stopAsk: null as null | { run: number; x: number; top: number; bottom: number }, connDefs: [] as any[], mods: {} as Record<string, any>, version: '', modules: [] as any[],
   connPick: {} as Record<string, string>, connErr: {} as Record<string, string>, connBusy: '', docCache: {} as Record<number, any>, docLoading: 0,
   // The open chat. Ready for you has no mode of its own here (app 1.4.0): Flash proposes, the owner says yes.
-  fl: { msgs: [] as Msg[], typing: false, draft: '', stick: true, doing: '' },
+  fl: { msgs: [] as Msg[], typing: false, draft: '', stick: true, doing: '',
+    /** While Flash works on a reply (app 1.16.2): since when, its latest thinking, and the steps it ran. */
+    live: null as null | { at: number; think: string; thought: boolean; steps: { id: string; label: string; status: string; detail?: string }[] },
+    /** Messages typed while Flash works (app 1.16.2): sent one by one when it's done, each to its own chat. */
+    queue: [] as { chat: string; text: string }[],
+    /** Files attached in the composer, not sent yet. */
+    att: [] as File[] },
+  /** What was being typed in each chat (app 1.16.2), kept across chats and reloads. */
+  drafts: (() => { try { return JSON.parse(globalThis.localStorage?.getItem('ff-drafts') ?? '{}'); } catch { return {}; } })() as Record<string, string>,
 };
 
 export const bizName = () => S.business?.name || 'your business';
@@ -44,7 +55,7 @@ export const chat = () => S.chats.find((c: any) => c.id === S.chatId) ?? S.chats
 export function openChat(id: string) {
   const c = S.chats.find((x: any) => x.id === id);
   if (!c) return;
-  S.chatId = id; S.fl.msgs = c.msgs; S.fl.draft = ''; S.fl.stick = true;
+  S.chatId = id; S.fl.msgs = c.msgs; S.fl.draft = S.drafts?.[id] ?? ''; S.fl.stick = true;
   // A Flash task's chat picks up where the task is (after a reload, or coming back from another page).
   const t = S.tasks.find((x: any) => x.chat === id);
   if (t?.flow === 'profile' && !S.prof) profRestore(t);
