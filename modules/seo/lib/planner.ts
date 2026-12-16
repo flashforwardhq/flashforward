@@ -2,6 +2,7 @@ import { agentChrome, cdp, sleep, type ChromeTab } from '../../../src/chrome.ts'
 import type { Check } from './store.ts';
 import { ADS_PAGE_PATTERNS, adsSetupNote, type AdsSetupPhase } from './ads-setup.ts';
 import { signInBlockedMessage, SIGN_IN_BLOCKED_RE } from '../../../src/chrome-doctor.ts';
+import { isWanted, listState, openState, rowFor } from './planner-account.ts';
 import { savedAgent, defaultAgent } from '../../../src/agents.ts';
 
 export const PLANNER_URL = 'https://ads.google.com/aw/keywordplanner/home';
@@ -9,9 +10,12 @@ export const ADS_ORIGIN = 'https://ads.google.com';
 const SIGN_IN = 'https://accounts.google.com';
 const PLANNER_PATH = '/aw/keywordplanner/';
 const PICKER_PATH = '/nav/selectaccount';
+const PICKER_URL = ADS_ORIGIN + PICKER_PATH;
 
 export type AccountChoice = { id: string; name: string; manager?: boolean };
 export type PlannerAccount = { name: string; url: string; ocid: string; customerId?: string };
+/** The account the owner chose, kept on the check until it's connected (1.18.2, planner-account.ts). */
+export type Chosen = { name: string; customerId?: string; ocid?: string; url?: string };
 export type PlannerState = {
   ok: boolean;
   phase: 'ready' | 'choose_account' | 'confirm_account' | 'signed_out' | 'sign_in_blocked' | 'needs_browser' | AdsSetupPhase;
@@ -20,6 +24,7 @@ export type PlannerState = {
   choices?: AccountChoice[];
   offered?: PlannerAccount;
   account?: PlannerAccount;
+  chosen?: Chosen;
 };
 type Page = { phase: PlannerState['phase'] | 'loading'; choices: AccountChoice[]; account?: PlannerAccount; overview?: string };
 type Client = Awaited<ReturnType<typeof cdp>>;
@@ -144,16 +149,9 @@ export function readyPlanner(account: PlannerAccount, tab?: string): PlannerStat
   return { ok: true, phase: 'ready', account, tab, note: who ? 'Connected to ' + who : 'Keyword Planner account verified.' };
 }
 
-function resolvePage(page: Page, business: string, tab: string, saved?: PlannerAccount, explicitlySelected = false): PlannerState {
-  if (page.account) {
-    if (explicitlySelected || saved?.ocid === page.account.ocid || (!saved && sameName(page.account.name, business))) {
-      return readyPlanner({ ...page.account, customerId: saved?.ocid === page.account.ocid ? saved.customerId : undefined }, tab);
-    }
-    return { ok: false, phase: 'confirm_account', tab, offered: page.account,
-      note: 'Keyword Planner is open for ' + (page.account.name || 'an Ads account') + '. Confirm that this is the account for your business, or switch accounts in Chrome.' };
-  }
-  if (page.phase === 'choose_account') return { ok: false, phase: 'choose_account', tab, choices: page.choices,
-    note: page.choices.some((choice) => !choice.manager) ? 'Which Google Ads account should Flash remember for this business?' : 'Choose the business’s advertiser account in Chrome.' };
+function resolvePage(page: Page, business: string, tab: string, wanted?: Chosen, rows: AccountChoice[] = []): PlannerState {
+  if (page.account) return openState(page.account, { business, wanted, choices: rows, tab });
+  if (page.phase === 'choose_account') return listState(page.choices, wanted, tab);
   if (page.phase === 'signed_out') return { ok: false, phase: 'signed_out', tab, note: 'Sign in to Google in the Chrome tab I left open. I’ll check again when the page changes.' };
   if (page.phase === 'sign_in_blocked') return { ok: false, phase: 'sign_in_blocked', tab, note: signInBlockedMessage() };
   if (page.phase === 'no_ads_account' || page.phase === 'billing' || page.phase === 'suspended') return { ok: false, phase: page.phase, tab, note: adsSetupNote(page.phase) };
@@ -164,25 +162,26 @@ export async function checkDedicatedPlanner(input: {
   business: string;
   previous?: Check;
   saved?: PlannerAccount;
-  url?: string;
-  choose?: string;
+  /** What the owner chose (planner-account.ts → ownerChoice), and whether they chose it just now. */
+  chosen?: Chosen;
+  justChose?: boolean;
   observe?: boolean;
   signal: AbortSignal;
 }): Promise<(PlannerState & { context?: string }) | undefined> {
-  const { business, previous, saved, choose, observe, signal } = input;
+  const { business, previous, saved, chosen, justChose, observe, signal } = input;
+  const wanted = chosen ?? saved;
+  let rows = accountChoices(previous?.choices);
   if (!observe) await agentChrome.launch();
   else if (!await agentChrome.alive()) return;
   const tabs = (await agentChrome.listTabs()).filter(allowedTab);
-  const pending = !input.url && tabs.find((tab) => tab.id === previous?.tab);
+  const pending = tabs.find((tab) => tab.id === previous?.tab);
   if (observe && !pending) return;
-  if (!pending && choose) throw new Error('That account selection expired. Reopen Keyword Planner and choose again.');
 
   if (!pending) {
-    const wantedAccount = input.url ? accountFromUrl(input.url, '') : saved;
     const hasRoute = (tab: ChromeTab) => {
       const url = new URL(tab.url);
       if (url.origin !== ADS_ORIGIN || !url.pathname.startsWith(PLANNER_PATH)) return false;
-      return wantedAccount ? url.searchParams.get('ocid') === wantedAccount.ocid : sameName(tab.title.match(/^Keyword Planner\s*[-–—]\s*(.*?)\s*[-–—]\s*Google Ads$/i)?.[1] ?? '', business);
+      return wanted ? !!wanted.ocid && url.searchParams.get('ocid') === wanted.ocid : sameName(tab.title.match(/^Keyword Planner\s*[-–—]\s*(.*?)\s*[-–—]\s*Google Ads$/i)?.[1] ?? '', business);
     };
     const candidateTabs = unique(tabs.filter(hasRoute), (tab) => new URL(tab.url).searchParams.get('ocid') ?? tab.id);
     if (candidateTabs.length === 1) {
@@ -190,14 +189,14 @@ export async function checkDedicatedPlanner(input: {
       const client = await cdp(tab.webSocketDebuggerUrl!);
       try {
         const page = await read(client);
-        if (page.account) return resolvePage(page, business, tab.id, saved, !!input.url && page.account.ocid === wantedAccount?.ocid);
+        if (page.account) return resolvePage(page, business, tab.id, wanted, rows);
       } finally { client.close(); }
     }
   }
 
-  const existing = pending ?? (!input.url && !saved ? tabs.find((tab) => new URL(tab.url).pathname === PICKER_PATH) : undefined);
+  const existing = pending ?? (!wanted?.url ? tabs.find((tab) => new URL(tab.url).pathname === PICKER_PATH) : undefined);
   const tab = existing ? { id: existing.id, client: await cdp(existing.webSocketDebuggerUrl!) } :
-    await agentChrome.openTab(input.url ?? saved?.url ?? PLANNER_URL);
+    await agentChrome.openTab(wanted?.url ?? PLANNER_URL);
   try {
     let page = observe ? await read(tab.client) : await settle(tab.client, signal);
     if (page.overview && (!observe || previous?.phase === 'signed_out' || previous?.phase === 'choose_account')) {
@@ -207,10 +206,15 @@ export async function checkDedicatedPlanner(input: {
         (page.phase !== 'choose_account' || JSON.stringify(page.choices) === JSON.stringify(previous?.choices)))) return;
     if (observe && previous?.phase === 'confirm_account' && page.account &&
         (previous.offered as PlannerAccount | undefined)?.ocid === page.account.ocid) return;
+    // The owner just chose an account and this tab shows something else: go to that account (or Google's list).
+    if (justChose && chosen && !observe && (page.account ? !isWanted(page.account, chosen, rows) : page.phase === 'loading')) {
+      await tab.client.send('Page.navigate', { url: chosen.url ?? PICKER_URL });
+      await sleep(700);
+      page = await openFromOverview(tab.client, await settle(tab.client, signal), signal);
+    }
+    if (page.choices.length) rows = page.choices;
     if (page.phase === 'choose_account' && !observe) {
-      const matches = page.choices.filter((row) => !row.manager && (choose ? row.id === choose :
-        saved ? row.id === saved.customerId : sameName(row.name, business)));
-      const choice = matches.length === 1 ? matches[0] : undefined;
+      const choice = rowFor(page.choices, wanted ?? { name: business });
       if (choice && await pick(tab.client, choice)) {
         await sleep(700);
         page = await settle(tab.client, signal, true);
@@ -220,10 +224,9 @@ export async function checkDedicatedPlanner(input: {
         }
       }
     }
-    const explicit = !!(pending && (choose === 'current' && previous?.phase === 'confirm_account' &&
-        (previous.offered as PlannerAccount | undefined)?.ocid === page.account?.ocid ||
-        previous?.phase === 'choose_account' && !choose && page.account));
-    const next = resolvePage(page, business, tab.id, saved, explicit || !!input.url && page.account?.ocid === new URL(input.url).searchParams.get('ocid'));
+    // The owner picked an account themselves in the tab Flash left on Google's list: that is their choice.
+    const inChrome = pending && !chosen && previous?.phase === 'choose_account' ? page.account : undefined;
+    const next = resolvePage(page, business, tab.id, inChrome ?? wanted, rows);
     if (next.ok || observe) return next;
     // Never brought forward, not even on a check the owner started (the owner's rule of 2026-12-07: nothing a job does
     // changes their screen). The tab stays open; the Google setup task in Ready for you and Setup's Show open it.

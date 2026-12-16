@@ -149,18 +149,23 @@ function plannerSetup(t: any, d: any, busy: boolean) {
   const profile = d?.computer?.agent === 'claude' ? 'the Chrome profile with Claude in Chrome' :
     (d?.computer?.chromeProfile?.name ?? 'FlashForward');
   if (!busy) watchPlanner(t, check);
-  const choices = pending === 'choose_account' && Array.isArray(check.choices) && check.choices.length
-    ? `<div class="cn-f col" role="group" aria-label="Google Ads accounts">${check.choices.map((row: any) => row.manager
+  // While confirming, the other accounts are offered too, so a wrong one is never a dead end.
+  const rows = ['choose_account', 'confirm_account'].includes(pending) && Array.isArray(check.choices)
+    ? check.choices.filter((row: any) => pending === 'choose_account' || !row.manager && row.id !== check.offered?.customerId) : [];
+  const choices = rows.length
+    ? `<div class="cn-f col" role="group" aria-label="Google Ads accounts">${rows.map((row: any) => row.manager
       ? p(`${esc(row.name)} · ${esc(row.id)} · Manager account`)
-      : btn('seoPlannerChoose', `${t.id}|${row.id}`, `Use ${esc(row.name)} · ${esc(row.id)}`, true, busy)).join('')}</div>` : '';
+      : btn('seoPlannerChoose', `${t.id}|${row.id}`, `Use ${esc(row.name)} · ${esc(row.id)}`, pending === 'choose_account', busy)).join('')}</div>` : '';
   const confirm = pending === 'confirm_account'
     ? btn('seoPlannerChoose', `${t.id}|current`, `Use ${esc(check.offered?.name || 'this account')}`, true, busy) : '';
+  // "Continue" under a question read as "yes, go on": it only looks again, so there it says that.
+  const again = ['choose_account', 'confirm_account'].includes(pending) ? check.chosen ? `Try ${esc(check.chosen.name || 'my account')} again` : 'Check again' : 'Continue';
   const explanation = busy ? '' : pending ? `<p class="ss-p" role="status">${esc(check.note)}</p>` :
     p(`Flash checks <b>${esc(profile)}</b> for your business’s Keyword Planner account and remembers it after verification.`);
-  return explanation + choices + confirm + (busy ? '' : adsChecklist(check))
+  return explanation + confirm + choices + (busy ? '' : adsChecklist(check))
     + (pending === 'sign_in_blocked' && !busy ? plainSignIn('planner', true) + ' ' : '')
     + (pending && check.profile === 'dedicated' && check.tab ? btn('seoShowPlanner', t.id, 'Show Google Ads tab', false, busy) : '')
-    + btn('seoRunStep', `${t.id}|planner`, busy ? 'Checking…' : pending ? 'Continue' : check?.ok ? 'Check connection' : 'Connect Keyword Planner', !choices && !confirm, busy)
+    + btn('seoRunStep', `${t.id}|planner`, busy ? 'Checking…' : pending ? again : check?.ok ? 'Check connection' : 'Connect Keyword Planner', !choices && !confirm, busy)
     + (W.err.planner ? err('planner', null) : '') + runBox('planner')
     + (pending && !busy ? `<details><summary>Use an open Planner link</summary><form class="cn-f" data-form="mod:seoPlannerCheck" data-arg="${esc(t.id)}"><input class="in" name="url" type="url" required aria-label="Keyword Planner link" placeholder="Paste the Keyword Planner URL"><button class="btn sm" type="submit">Check link</button></form></details>` : '');
 }
@@ -441,7 +446,8 @@ function runSetupStep(tid: string, step: string, input?: Record<string, unknown>
 export const setupActions: Record<string, (arg: string, el: HTMLElement) => void> = {
   seoPlannerChoose: (a) => {
     const [tid, choose] = a.split('|');
-    runSetupStep(tid, 'planner', { choose, check: S.mods?.seo?.site?.checks?.planner?.at });
+    const check = S.mods?.seo?.site?.checks?.planner;
+    runSetupStep(tid, 'planner', { choose, check: check?.at, ...(choose === 'current' && { ocid: check?.offered?.ocid }) });
   },
   seoShowPlanner: () => {
     void h.call('seo', 'showPlannerTab').catch((e) => h.toast(esc(e.message), 'alert'));

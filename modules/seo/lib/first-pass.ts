@@ -12,7 +12,7 @@
 // This file imports no app code, so its test needs no database.
 import type { Planned } from '../../../src/tools/types.ts';
 
-export type PassStep = { step: string; after: string[]; label: string; why: string; input?: Record<string, unknown> };
+export type PassStep = { step: string; after: string[]; label: string; why: string; /** What the step is for, in the owner's words (1.19.1). */ about?: string; input?: Record<string, unknown> };
 
 export const FIRST_PASS: PassStep[] = [
   { step: 'questions', after: ['research'], label: 'Buyer questions', why: 'Buyer questions, after the research', input: { onlyIfMissing: true } },
@@ -36,42 +36,60 @@ export const FIRST_PASS: PassStep[] = [
  *                                                                          └→ index_watch ────────────┘
  */
 export const REPORT_PASS: PassStep[] = [
-  { step: 'audit', after: [], label: 'Site audit', why: 'First audit of your site' },
-  { step: 'gsc_read', after: ['audit'], label: 'Search Console', why: 'Search Console first: what people already search to find you' },
-  { step: 'research_seeds', after: ['gsc_read'], label: 'Seed searches and autocomplete', why: 'Keyword research: seed searches, autocomplete and Search Console' },
-  { step: 'kw_planner', after: ['research_seeds'], label: 'Keyword Planner', why: 'Keyword research: Keyword Planner’s related searches and monthly searches' },
-  { step: 'serp_read', after: ['kw_planner'], label: 'Google results and “People also ask”', why: 'Keyword research: who ranks on Google, and “People also ask”' },
-  { step: 'research', after: ['serp_read'], label: 'Targets and buyer questions', why: 'Keyword research: choosing the targets and buyer questions' },
-  { step: 'questions', after: ['research'], label: 'Buyer questions', why: 'Buyer questions, after the research', input: { onlyIfMissing: true } },
-  { step: 'ai_check', after: ['questions'], label: 'AI answers check', why: 'First AI answers check, after the buyer questions', input: { fill: true } },
-  { step: 'rank_watch', after: ['research'], label: 'Ranking watch', why: 'First ranking watch, after the research' },
-  { step: 'serp_study', after: ['rank_watch'], label: 'Competitor study', why: 'Why the top pages rank (first briefs)' },
-  { step: 'index_watch', after: ['research'], label: 'Google indexing', why: 'First Google indexing check' },
-  { step: 'first_report', after: ['ai_check', 'serp_study', 'index_watch'], label: 'The first report', why: 'The first report: what to do first, and the Game plan' },
+  { step: 'audit', after: [], label: 'Site audit',
+    about: 'Reads every page of your site to find what holds it back on Google', why: 'First audit of your site' },
+  { step: 'gsc_read', after: ['audit'], label: 'Search Console',
+    about: 'Reads what people already search to find you, and which pages they land on', why: 'Search Console first: what people already search to find you' },
+  { step: 'research_seeds', after: ['gsc_read'], label: 'Seed searches and autocomplete',
+    about: 'Collects the searches your buyers might type, from your business and Google’s suggestions', why: 'Keyword research: seed searches, autocomplete and Search Console' },
+  { step: 'kw_planner', after: ['research_seeds'], label: 'Keyword Planner',
+    about: 'Finds how many people search for each one every month', why: 'Keyword research: Keyword Planner’s related searches and monthly searches' },
+  { step: 'serp_read', after: ['kw_planner'], label: 'Google results and “People also ask”',
+    about: 'Reads who ranks on Google for the best searches, and what people also ask', why: 'Keyword research: who ranks on Google, and “People also ask”' },
+  { step: 'research', after: ['serp_read'], label: 'Targets and buyer questions',
+    about: 'Chooses the searches worth going after, and the questions your buyers ask AI', why: 'Keyword research: choosing the targets and buyer questions' },
+  { step: 'questions', after: ['research'], label: 'Buyer questions',
+    about: 'Gets those questions ready to ask ChatGPT and Google AI', why: 'Buyer questions, after the research', input: { onlyIfMissing: true } },
+  { step: 'ai_check', after: ['questions'], label: 'AI answers check',
+    about: 'Checks if ChatGPT and Google AI name you', why: 'First AI answers check, after the buyer questions', input: { fill: true } },
+  { step: 'rank_watch', after: ['research'], label: 'Ranking watch',
+    about: 'Finds where you rank on Google', why: 'First ranking watch, after the research' },
+  { step: 'serp_study', after: ['rank_watch'], label: 'Competitor study',
+    about: 'Learns why other pages outrank you', why: 'Why the top pages rank (first briefs)' },
+  { step: 'index_watch', after: ['research'], label: 'Google indexing',
+    about: 'Checks which of your pages Google shows, and why it leaves others out', why: 'First Google indexing check' },
+  { step: 'first_report', after: ['ai_check', 'serp_study', 'index_watch'], label: 'Your action plan',
+    about: 'Decides what to fix first, and why', why: 'The first report: what to do first, and the Game plan' },
 ];
 
 /** Where each step of a pass is, for the Game plan before the first report. */
-export type PassRow = { step: string; label: string; status: 'done' | 'running' | 'queued' | 'retry' | 'you' | 'waiting'; detail: string; at: string | null };
+export type PassRow = { step: string; label: string; status: 'done' | 'running' | 'queued' | 'retry' | 'you' | 'waiting'; detail: string; at: string | null;
+  /** 1.19.0: when its queued job runs, and how far it got when it stopped for Google's pace ("25 of 45 answers in"). */
+  next?: string; progress?: string; about?: string };
+type PassLast = { status: string; error?: string; summary?: string; at?: string; next?: string; progress?: string };
 /**
  * What else the Game plan knows (1.16.0): `gate`, the setup tasks the pass still waits for (the audit doesn't);
  * `reasons`, why a queued step hasn't started (the loop's words); `stuck`, failed steps the "Your first plan is stuck"
  * task asks the owner about; `quietUntil`, when quiet hours end if they hold the next step.
  */
-export type PassRowsMore = { gate?: string; reasons?: Record<string, string>; stuck?: Set<string>; quietUntil?: string; pauses?: Record<string, string> };
-export function passRows(steps: PassStep[], last: Record<string, { status: string; error?: string; summary?: string; at?: string } | null | undefined>, failing: Set<string>, more: PassRowsMore = {}): PassRow[] {
+export type PassRowsMore = { gate?: string; reasons?: Record<string, string>; stuck?: Set<string>; quietUntil?: string; pauses?: Record<string, string>;
+  /** When a paused step carries on (1.20.0), for the Overview's to-do list. */
+  pauseUntil?: Record<string, string> };
+export function passRows(steps: PassStep[], last: Record<string, PassLast | null | undefined>, failing: Set<string>, more: PassRowsMore = {}): PassRow[] {
   const done = new Set(steps.filter((s) => last[s.step]?.status === 'done').map((s) => s.step));
   const ever = (s: string) => done.has(s);
   const gated = (s: PassStep) => !!more.gate && s.step !== 'audit';
   return steps.map((s) => {
     const r = last[s.step];
-    const row = (status: PassRow['status'], detail: string, at: string | null = r?.at ?? null): PassRow => ({ step: s.step, label: s.label, status, detail, at });
+    const row = (status: PassRow['status'], detail: string, at: string | null = r?.at ?? null): PassRow => ({ step: s.step, label: s.label, status, detail, at,
+      ...(status !== 'done' && s.about && { about: s.about }), ...(status === 'queued' && r?.next && { next: r.next }), ...(status !== 'done' && r?.progress && { progress: r.progress }) });
     if (r?.status === 'done') return row('done', r.summary ?? '');
     if (r?.status === 'running') return row('running', '');
     if (r?.status === 'queued') return row('queued', more.reasons?.[s.step] ?? '');
     if (failing.has(s.step)) return row('you', r?.error ?? '');
     const waitDeps = s.after.some((a) => !ever(a));
     // A pause is Flash's (Google's break or pace: 'waiting') or the owner's (a robot check to solve, 1.17.0: 'you').
-    if (!waitDeps && !gated(s) && more.pauses?.[s.step] && !more.stuck?.has(s.step) && r?.status !== 'skipped') return row(/^Waiting for you/.test(more.pauses[s.step]) ? 'you' : 'waiting', more.pauses[s.step], null);
+    if (!waitDeps && !gated(s) && more.pauses?.[s.step] && !more.stuck?.has(s.step) && r?.status !== 'skipped') return { ...row(/^Waiting for you/.test(more.pauses[s.step]) ? 'you' : 'waiting', more.pauses[s.step], null), ...(more.pauseUntil?.[s.step] && { next: more.pauseUntil[s.step] }) };
     if (more.stuck?.has(s.step)) return row('you', `${String(r?.error ?? 'It failed.').replace(/\s+$/, '')} Fix it, then press Try again on “Your first plan is stuck” in Ready for you.`);
     const wait = s.after.filter((a) => !ever(a)).map((a) => steps.find((x) => x.step === a)?.label ?? a);
     if (!wait.length && gated(s)) return row('you', `Waiting for you: ${more.gate}`, null);
@@ -80,6 +98,23 @@ export function passRows(steps: PassStep[], last: Record<string, { status: strin
     if (wait.length) return row('waiting', `After ${wait.join(' and ')}`, null);
     return row('waiting', more.quietUntil ? `Starts at ${more.quietUntil}, after quiet hours` : 'Next: Flash starts it at its next check, within 15 minutes', null);
   });
+}
+
+/** One step in the owner's words (1.19.0): what it's doing and when, the same in the Overview card and the Game plan. */
+export function passSays(r: PassRow, now = new Date(), clock = (d: Date) => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })): { when: string; detail: string } {
+  if (r.status === 'done') return { when: 'Done', detail: r.detail };
+  if (r.status === 'running') return { when: 'Running now', detail: r.progress ? `${r.progress} so far` : 'Flash is on it now' };
+  if (r.status === 'you') return { when: 'Needs you', detail: r.detail };
+  if (r.status === 'retry') return { when: 'Trying again tomorrow', detail: r.detail };
+  if (r.status === 'queued') {
+    const next = r.next ? new Date(r.next) : null;
+    const later = !!next && next > now;
+    const day = later && next.toDateString() !== now.toDateString() ? `${next.toLocaleDateString('en-GB', { weekday: 'short' })} ` : '';
+    return { when: later ? `${r.progress ? 'Continues' : 'Starts'} ${day}${clock(next)}` : 'Up next',
+      detail: r.progress ? `${r.progress}. Flash reads Google a few pages at a time, so Google doesn’t block it` : r.detail };
+  }
+  const next = r.detail.match(/^Next(?:: (.*))?$/); // passRows' words for a step nothing holds (1.20.0: with when it starts)
+  return next ? { when: 'Up next', detail: next[1] ?? '' } : { when: 'Waiting', detail: r.detail };
 }
 
 // ---------------------------------------------------------------- a new site's pass, step by step (1.16.0)

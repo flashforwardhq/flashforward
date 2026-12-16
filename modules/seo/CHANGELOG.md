@@ -4,6 +4,55 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a check, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.20.0 (2026-12-16)
+
+Needs app 1.16.2. **Flash's to-do list and the first pass know about the limits shown since app 1.16.2.**
+- A first-pass step about to start says "Up next", with when Flash starts it as the detail.
+- Flash's to-do list shows when a step stopped at the agent's usage limit carries on, instead of "Up next".
+- The to-do list's status says "Usage limit" (and when it resets) or "Daily limit used" when SEO jobs wait for one, as
+  the top bar does.
+
+## 1.19.2 (2026-12-15)
+
+Needs app 1.16.0. The Overview's two lists sit under one title, "Flash's to-do list", and look like it: a circle per job, ticked when done, its time as a chip, a progress bar for a
+job that's part-way ("34 of 45 answers in", "Continues today at 19:30"), and rows that line up across both lists. A
+status in its corner says what Flash is doing for SEO & AEO, or which other module it's working on. The "How SEO & AEO works"
+intro card is gone. Finished jobs open History.
+
+## 1.19.1 (2026-12-15)
+
+Needs app 1.16.0. **Each first-pass step says what it's for** (owner's call, 2026-12-15), in the Overview's Next 5 and
+the Game plan's table (`about` in `REPORT_PASS`), instead of "First pass". "The first report" is now "Your action plan":
+it turns the research into the Game plan, with how many improvements are noted so far. Details wrap onto two lines.
+The card's two lists are headed "What Flash will do next" (button: See full Game plan) and "What Flash finished recently"
+(button: See full History).
+
+## 1.19.0 (2026-12-15)
+
+Needs app 1.16.0. **The Overview says what Flash does next and what it finished** (owner's call, 2026-12-15).
+- **Next 5**: one list from every source, in the order it happens: jobs running or queued, the first pass, Game plan
+  tasks, approved changes to publish, and the routines (`lib/next-up.ts`). Times follow the scheduler, quiet hours and
+  the daily limit. Before, the card showed fixed routine times, so it looked like nothing was happening.
+- **Last 5 done**: finished work only. A run that stopped for Google's pace counts once it's complete; failures and
+  setup checks stay in History.
+- The card's button and every Next 5 row open the Game plan. Its first-pass table says when a step continues and how
+  far it got ("Continues 18:47", "25 of 45 answers in") instead of "Starting" (`passSays`).
+
+**Connecting Keyword Planner no longer asks for the same account again and again.** The owner's "Use
+Acme" was never passed to the agent, so Google's account list came back and the question started over.
+- **Plain code decides, the agent only reports** (`lib/planner-account.ts`): it opens the exact address it's given,
+  clicks at most the one row it's told to, and answers in a fixed format that is checked. One more look, at most, when
+  the first can't be read or Google shows its list.
+- **The choice is kept** (`checks.planner.chosen`) until it's connected: through a sign-in, a Chrome problem, a closed
+  tab or Try again. Pressing twice, or after the card refreshed, no longer says "That choice changed".
+- Choosing another account than the remembered one no longer connects the remembered one. Two accounts with the same
+  name are told apart by customer ID, also when Google shows it without dashes.
+- When the chosen account can't be opened, the card says why (not in this Google account's list, or Google kept showing
+  its list). While confirming, the other accounts are offered too, and "Continue" there is now "Check again" or "Try
+  <account> again".
+- Claude in Chrome closes the tab it opened unless the owner has something to do in it, so tabs don't pile up.
+- Codex and Antigravity: the same rules, and a closed tab is opened again.
+
 ## 1.18.3 (2026-12-15)
 
 Needs app 1.16.2. **A new site's first pass no longer stops for a day at the agent's usage limit.** A step that failed
