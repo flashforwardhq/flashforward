@@ -156,6 +156,35 @@ export async function copyReport() {
   } catch (e: any) { toast(`Couldn’t copy it (${esc(e.message)}). Settings → Help shows the report to copy by hand.`, 'alert'); }
 }
 
+function postTextOf(id: string): string {
+  if (S.editing && S.sel === id) {
+    const live = (document.getElementById('edit-text') as HTMLTextAreaElement | null)?.value;
+    if (typeof live === 'string') return live;
+  }
+  const slotItems = (S.mods?.social?.slots ?? []).map((s: any) => s.item).filter(Boolean);
+  const r = [...S.approved, ...S.ready, ...(S.mods?.social?.posts ?? []), ...slotItems].find((x: any) => x.id === id);
+  return String(r?.text ?? '');
+}
+function copyText(txt: string, okMsg: string, failMsg: string) {
+  if (!navigator.clipboard?.writeText) { toast(failMsg, 'alert'); return; }
+  navigator.clipboard.writeText(txt).then(() => toast(okMsg, 'copy')).catch(() => toast(failMsg, 'alert'));
+}
+function copyAndOpen(id: string, target: 'instagram' | 'x') {
+  const txt = postTextOf(id);
+  const url = target === 'instagram'
+    ? 'https://www.instagram.com/'
+    : txt
+      ? `https://x.com/intent/post?text=${encodeURIComponent(txt)}`
+      : 'https://x.com/intent/post';
+  window.open(url, '_blank', 'noopener');
+  const label = target === 'instagram' ? 'Instagram' : 'X';
+  copyText(
+    txt,
+    target === 'instagram' ? 'Caption copied — paste it on Instagram.' : 'Opened X with your post (and copied to clipboard).',
+    `Opened ${label}. Couldn’t copy automatically — copy the caption manually.`,
+  );
+}
+
 export const ACT: Record<string, (arg: string, el: HTMLElement) => void> = {
   // arg: JSON {place, message} (module pages build it with h.problem)
   askError: (a) => { let p: any; try { p = JSON.parse(a); } catch { p = { message: a }; } void askAboutError(String(p?.place ?? ''), String(p?.message ?? '')); },
@@ -429,13 +458,9 @@ export const ACT: Record<string, (arg: string, el: HTMLElement) => void> = {
   likeIdea: (a) => { const i = S.ideas.find((x: any) => x.id === Number(a)); if (!i) return; i.status = i.status === 'liked' ? 'new' : 'liked'; api.setIdea(i.id, i.status); render(); },
   dropIdea: (a) => { const i = S.ideas.find((x: any) => x.id === Number(a)); if (!i) return; i.status = 'dropped'; api.setIdea(i.id, 'dropped'); toast(`Dropped. Flash won’t write it.${undoBtn('ideaBack', a)}`, 'x'); render(); },
   ideaBack: (a) => { const i = S.ideas.find((x: any) => x.id === Number(a)); if (!i) return; i.status = 'new'; api.setIdea(i.id, 'new'); render(); },
-  copyCaption: (a) => {
-    const slotItems = (S.mods?.social?.slots ?? []).map((s: any) => s.item).filter(Boolean);
-    const r = [...S.approved, ...S.ready, ...(S.mods?.social?.posts ?? []), ...slotItems].find((x: any) => x.id === a);
-    const txt = r?.text ?? '';
-    if (!navigator.clipboard?.writeText) { toast('Couldn’t copy automatically. Select the caption and copy it.', 'alert'); return; }
-    navigator.clipboard.writeText(txt).then(() => toast('Caption copied.', 'copy')).catch(() => toast('Couldn’t copy. Select the caption and copy it.', 'alert'));
-  },
+  copyCaption: (a) => copyText(postTextOf(a), 'Caption copied.', 'Couldn’t copy. Select the caption and copy it.'),
+  shareInstagram: (a) => copyAndOpen(a, 'instagram'),
+  shareX: (a) => copyAndOpen(a, 'x'),
   publishPost: (a, el) => {
     const btn = el as HTMLButtonElement; const prev = btn.innerHTML;
     btn.disabled = true; btn.innerHTML = '<i class="rn-spin"></i> Posting…';

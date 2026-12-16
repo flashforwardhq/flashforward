@@ -527,6 +527,8 @@ function slotDetail(s: any) {
   ].filter(Boolean);
   const minor = [
     it?.text ? `<button class="btn sm ghost" data-act="copyCaption" data-arg="${e(it.id)}">${ic('copy')} Copy caption</button>` : '',
+    it ? `<button class="btn sm ghost" data-act="shareInstagram" data-arg="${e(it.id)}" title="Copy caption and open Instagram">${ic('instagram', 13)} Instagram</button>` : '',
+    it ? `<button class="btn sm ghost" data-act="shareX" data-arg="${e(it.id)}" title="Open X with this post and copy caption">${ic('xBrand', 13)} X</button>` : '',
     dlCur && it?.status !== 'ready' ? `<a class="btn sm ghost" href="${e(dlCur)}" download>${ic('download')} ${it?.video ? 'Reel' : imgs.length > 1 ? `Slide ${slideIdx + 1}` : 'Image'}</a>` : '',
     ['approved', 'scheduled', 'failed'].includes(it?.status) ? takeBackBtn(it.id) : '',
     future && !skipped ? `<button class="btn sm ghost" data-act="socSkip" data-arg="${s.id}:1">${ic('skip')} Skip this day</button>` : '',

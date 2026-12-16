@@ -229,6 +229,13 @@ function QueueItem({ shell, x, on }: { shell: Shell; x: any; on: boolean }) {
   return <a className={`q-item ${on ? 'on' : ''}`} href={`#/ready/${x.id}`}><ToolIcon shell={shell} id={x.tool} /><div className="grow"><span>{simple ? qLabel(gx) : x.label}</span><b>{simple ? sumOf(gx).headline : x.title}</b></div></a>;
 }
 
+const ShareButtons = ({ shell, id }: { shell: Shell; id: string }) => (
+  <>
+    <button type="button" className="btn" onClick={shell.on('shareInstagram', id)} title="Copy caption and open Instagram"><Icon name="instagram" size={15} /> Instagram</button>
+    <button type="button" className="btn" onClick={shell.on('shareX', id)} title="Open X with this post and copy caption"><Icon name="xBrand" size={15} /> X</button>
+  </>
+);
+
 function Review({ shell }: { shell: Shell }) {
   const { S } = shell;
   // Flash's updates sit first in the list, then the approvals (one per task).
@@ -294,6 +301,7 @@ function Review({ shell }: { shell: Shell }) {
             {canEdit ? <button className="btn edit-btn" disabled={lockActions} onClick={shell.on('edit')}><Icon name="edit" size={15} /> {r.kind === 'post' ? 'Edit post' : 'Edit'}</button> : null}
             {r.redo ? <button className={`btn${S.fb === 'edit' ? ' on' : ''}`} disabled={lockActions} onClick={shell.on('fbOpen', 'edit')}><Icon name="sparkle" size={15} /> Ask for edits</button> : null}
             <button className={`btn ghost danger${S.fb === 'discard' ? ' on' : ''}`} disabled={lockActions} onClick={shell.on('fbOpen', 'discard')}><Icon name="x" size={15} /> Discard</button>
+            {r.kind === 'post' ? <ShareButtons shell={shell} id={r.id} /> : null}
             <span className="grow" /><button className="btn ghost" onClick={shell.on('askItem')}><Mark size={15} /> Ask Flash</button></>}</div>
         {simple ? null : <Html html={mod?.html ?? ''} />}
         {editing || lockActions || !S.fb ? null : <FeedbackForm shell={shell} r={r} g={g} canEdit={canEdit} />}
@@ -344,7 +352,10 @@ function ReadyDrawer({ shell }: { shell: Shell }) {
   } else {
     body = <>
       <Preview shell={shell} r={r} />
-      {S.editing || !canEdit ? null : <div className="rd-pg-a"><button className="btn edit-btn" disabled={lockActions} onClick={shell.on('rdEdit', r.id)}><Icon name="edit" size={15} /> {busy ? 'Editing post…' : r.kind === 'post' ? 'Edit post' : 'Edit'}</button></div>}
+      {S.editing || (!canEdit && r.kind !== 'post') ? null : <div className="rd-pg-a">
+        {canEdit ? <button className="btn edit-btn" disabled={lockActions} onClick={shell.on('rdEdit', r.id)}><Icon name="edit" size={15} /> {busy ? 'Editing post…' : r.kind === 'post' ? 'Edit post' : 'Edit'}</button> : null}
+        {r.kind === 'post' ? <ShareButtons shell={shell} id={r.id} /> : null}
+      </div>}
       <Html html={mod?.html ?? ''} />
       {Array.isArray(r.why) && r.why.length ? <><p className="rd-l">How Flash made it</p><WhyList list={r.why} /></> : null}
     </>;

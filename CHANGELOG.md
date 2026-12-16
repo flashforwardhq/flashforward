@@ -8,6 +8,15 @@ and [RELEASING.md](RELEASING.md).
 
 The first posts happen in front of the owner (the owner's ask of 2026-12-16: an aha moment right after setting up).
 
+- **Instagram and X buttons on posts** (`frontend/screens/ready/Ready.tsx`, `frontend/lib/dashboard/actions.ts`): Ready
+  for you (review bar and drawer) adds **Instagram** and **X** buttons that copy the caption (including unsaved edits
+  in `#edit-text`) and open Instagram or X's post composer (`x.com/intent/post`).
+- **Antigravity (`agy`) structured output fix** (`src/other-agents.ts`): when `outputSchema` is set, `agyResponseText`
+  prefers `structured_output` over `response` so retried validation attempts concatenated in `response` don't break
+  parsing.
+- **Longer dev proxy timeout** (`frontend/next.config.ts`): raises Next.js dev rewrite `proxyTimeout` to 5 minutes
+  (`300_000` ms) so long agent turns proxied to `:4390` don't hit `ECONNRESET`.
+
 - **`POST /api/b/<id>/onboarded`** (`src/server.ts`): when the owner finishes setting up with Flash (competitors kept or
   skipped), each tool that has an `onboarded` route starts its first work and returns the runs to show (Social posts:
   the first 3 posts). A tool route, so it's added to the module contract by convention, not to `types.ts`.

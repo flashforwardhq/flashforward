@@ -99,3 +99,14 @@ test('effort: medium by default, the saved choice wins, Claude Code only', async
   await saveAgent({ id: 'codex', version: '1', browser: 'connected', revision: 'r2' });
   await assert.rejects(() => setAgentEffort('low', 'r2'), /Claude Code only/);
 });
+
+test('agyResponseText prefers structured_output over concatenated response lines when a schema is set', async () => {
+  const { agyResponseText } = await import('../src/other-agents.ts');
+  const envelope = {
+    response: '{"question":"old"}\n{"question":null,"reply":"Hi"}\n',
+    structured_output: { question: null, reply: 'Hi', ready: false, resolved: false, website: null },
+  };
+  assert.deepEqual(JSON.parse(agyResponseText(envelope, true)), envelope.structured_output);
+  assert.equal(agyResponseText({ response: 'Plain answer' }, false), 'Plain answer');
+  assert.equal(agyResponseText({ response: '{"ok":true}', structured_output: null }, true), '{"ok":true}');
+});

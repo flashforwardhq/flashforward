@@ -1264,7 +1264,7 @@ a.tl-b:hover { background: var(--surface-2); }
 .rd-pg.open .rd-chev { transform: rotate(90deg); }
 .rd-pg-b { display: none; padding: 0 14px 14px; }
 .rd-pg.open .rd-pg-b { display: block; }
-.rd-pg-a { display: flex; gap: 8px; margin-top: 10px; }
+.rd-pg-a { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .rd-why { margin-top: 8px; }
 .rdr .post-ig { grid-template-columns: 1fr; }
 .rdr .post-ig .slide { max-width: 340px; }

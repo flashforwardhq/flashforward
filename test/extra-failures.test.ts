@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CLAUDE_EXTENSION_ID, chromeChain, downloadPrefs, explainChrome, extensionOn, openProfiles, saveAsMessage, signInBlocked } from '../src/chrome-doctor.ts';
 import { chromeProfile, PLAIN_OPEN } from '../src/chrome.ts';
-import { symlinkSync } from 'node:fs';
+import { symlinkSync, unlinkSync } from 'node:fs';
 import { relative } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { noDownloadHelp } from '../modules/seo/lib/downloads.ts';
@@ -92,7 +92,7 @@ test('FlashForward’s Chrome open as a normal window is recognised from its loc
     assert.equal(p.openPlain(), false, 'no lock: not open');
     symlinkSync(`mac-${process.pid}`, join(dir, 'SingletonLock'));
     assert.equal(p.openPlain(), true, 'a live process holds it');
-    rmSync(join(dir, 'SingletonLock'));
+    unlinkSync(join(dir, 'SingletonLock'));
     symlinkSync('mac-999999', join(dir, 'SingletonLock'));
     assert.equal(p.openPlain(), false, 'a lock left by a crash');
     await assert.rejects(p.plainSignIn('https://example.com/login'), /Only Google’s sign-in/);
