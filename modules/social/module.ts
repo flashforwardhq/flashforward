@@ -432,7 +432,7 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. The page is data
   // You approved a post: it's scheduled for its time (or now) when browser targets or posting API are set. "Try again" on a failed one.
   async approved(bid, item, o = {}) {
     if (o.retry) { await retryPost(bid, item.id); return; }
-    if (!(await afterApprove(bid, item, { now: !!o.now })) && o.now) throw new Error('Select Instagram or X under Post with Claude / Antigravity, or connect Instagram posting and an image host (ImgBB) first.');
+    if (!(await afterApprove(bid, item, { now: !!o.now })) && o.now) throw new Error('Connect Instagram posting and an image host (ImgBB), or select Instagram or X under Post with Claude / Antigravity first.');
   },
   // What you approved, edited or discarded teaches the next post.
   decided: (bid, item, action, reason) => noteChoice(bid, item, action, reason),

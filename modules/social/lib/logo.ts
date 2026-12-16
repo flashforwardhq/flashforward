@@ -36,8 +36,23 @@ export function kindOf(buf: Buffer): '' | '.png' | '.jpg' | '.webp' | '.svg' {
   if (buf[0] === 0x89 && buf.subarray(1, 4).toString() === 'PNG') return '.png';
   if (buf[0] === 0xff && buf[1] === 0xd8) return '.jpg';
   if (buf.subarray(0, 4).toString() === 'RIFF' && buf.subarray(8, 12).toString() === 'WEBP') return '.webp';
-  const head = buf.subarray(0, 600).toString('utf8').trimStart();
-  if (/^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!doctype svg[^>]*>\s*)?<svg[\s>]/i.test(head)) return '.svg';
+  let head = buf.subarray(0, 600).toString('utf8').trimStart();
+  if (/^<\?xml/i.test(head)) {
+    const end = head.indexOf('>');
+    if (end < 0) return '';
+    head = head.slice(end + 1).trimStart();
+  }
+  while (head.startsWith('<!--')) {
+    const end = head.indexOf('-->');
+    if (end < 0) return '';
+    head = head.slice(end + 3).trimStart();
+  }
+  if (/^<!doctype\s+svg/i.test(head)) {
+    const end = head.indexOf('>');
+    if (end < 0) return '';
+    head = head.slice(end + 1).trimStart();
+  }
+  if (/^<svg[\s>]/i.test(head)) return '.svg';
   return '';
 }
 

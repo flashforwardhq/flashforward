@@ -424,7 +424,7 @@ export const routes: NonNullable<Tool['routes']> = {
     const item = await store.getItem(bid, String(body.item ?? ''));
     if (!item || item.tool !== 'social' || item.kind !== 'post') throw new Error('No such post.');
     if (item.status !== 'approved') throw new Error('Only an approved post can be scheduled.');
-    if (!(await hasPostDestination(bid, item))) throw new Error('Select Instagram or X under Post with Claude / Antigravity, or connect Instagram posting and an image host (ImgBB) first.');
+    if (!(await hasPostDestination(bid, item))) throw new Error('Connect Instagram posting and an image host (ImgBB), or select Instagram or X under Post with Claude / Antigravity first.');
     await store.patchItem(bid, item.id, { missed: null });
     await afterApprove(bid, (await store.getItem(bid, item.id))!);
     return { item: await store.getItem(bid, item.id) };
