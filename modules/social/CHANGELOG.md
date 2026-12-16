@@ -4,6 +4,15 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a style, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.4.0 (2026-12-16)
+
+- **Your first 3 posts, made in front of you** (`lib/first-posts.ts`, route `onboarded`): once the owner finishes setting up with Flash, Flash makes a picture post (with a real photo when the library has one), a UGC hook Reel and a GIF Reel (`green-screen-meme-reel`) at once, each on one of the next open calendar days with a purpose its style fits (a Reel style that can't be made here falls back to any Reel). Once per business (`social/first-posts.json`), and not for a business that already has posts. Needs app 1.17 to be started from the chat; on an older app nothing changes.
+- **Posts being made show in Ready for you** (`making` in `page.ts`): each live `write_post` run is a tile with a loader at the top of To approve.
+- **Your logo on every post:** a new `logo` step finds the business's logo on its website (schema.org `logo`, a picture marked as the logo, an inline SVG logo, the app icon), once and then monthly while none is found. Styles → *Your brand on the slides* shows it, with **Upload logo**, **Find on my website** and **Remove**; an uploaded or removed logo is never replaced by itself. `layout()` puts it in a corner chip on the first slide of every post (`brandMark()` in `styles/kit.ts`; white chip for a dark logo, dark for a white one, read from the SVG's colours or the PNG's pixels) and `endSlide()` above the ending's line. Without a logo the business name goes in the corner, unless the slide already shows it. POV opts out (`"mark": false`); UGC clips never get one. Style previews redraw when the logo changes. The logo never goes through the image model.
+- **Your photos in posts:** when the library has photos, the post prompt asks Flash to prefer a style that shows them (as they are, or as the reference for an AI scene), and requires one when the last 2 posts showed none.
+- **First research comes first:** a new business's first ideas and posts wait for its first research, even when the first calendar day is tomorrow, so the first posts are built on findings. Research that failed or was stopped doesn't hold them back.
+- **Research without Instagram:** before any competitor posts have been read (no Instagram in Chrome), research looks at the kept competitors on the web (their sites, offers, launches, reviews) for `competitor` findings, instead of skipping them.
+
 ## 1.3.2 (2026-12-12)
 
 Needs app 1.16.0. Slides and previews are drawn in the owner's browser, Chrome or Edge: "can't draw" says which one is

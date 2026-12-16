@@ -431,6 +431,18 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
     }
     await store.setConnector(bid, id, { status: b.status }); return json(res, 200, { ok: true });
   }
+  // The owner finished setting up with Flash (profile, competitors): each tool that has an `onboarded` route starts its
+  // first work now (Social posts: the first 3 posts), so they see it happen. Returns the runs to show in the chat.
+  if (what === 'onboarded') {
+    const row = await store.getBusinessRow(bid);
+    const runs: any[] = [];
+    for (const t of TOOLS) {
+      if (row?.settings?.tools?.[t.id] === false || !t.routes?.onboarded) continue;
+      try { runs.push(...(((await t.routes.onboarded(bid, {})) as any)?.runs ?? []).map((r: any) => ({ tool: t.id, ...r }))); }
+      catch (e: any) { console.error(`[onboarded] ${t.id}: ${e.message}`); }
+    }
+    return json(res, 200, { runs });
+  }
   // Any tool: start a step marked `manual`, or call one of the tool's own routes.
   if (what === 'tools' && id) {
     const t = toolById(id);

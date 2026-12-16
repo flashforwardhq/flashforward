@@ -61,8 +61,9 @@ Everything the app lists, counts or decides on is in Postgres (with no `DATABASE
 6. Each business starts empty, with one Flash task, "Create your business profile" (`src/profile.ts`): Flash asks for
    the website, the agent reads it (a run, so it survives reloads), Flash asks about the gaps one question at a time,
    then the owner reviews what it guessed and confirms. Flash then adds the task "Find your competitors" and starts
-   searching the web. More businesses can
-   be added from the switcher at the top of the sidebar.
+   searching the web. When the owner keeps or skips them, each tool starts its first work in that chat
+   (`POST /onboarded`): Social posts makes the first 3 posts, shown live in the chat and in Ready for you. More
+   businesses can be added from the switcher at the top of the sidebar.
 
 ## Using it for the user
 
@@ -335,7 +336,10 @@ export const seo: Tool = {
 
 **2. What it produces:**
 
-- Finished work → an **approval**: `store.putItem(bid, { tool, kind, title, … })` (status `ready`). Nothing goes out until
+- Finished work → an **approval**: `store.putItem(bid, { tool, kind, title, … })` (status `ready`). While a run is
+  making one, list it in the page's `making(c)` (`[{ run, title }]`) and Ready for you shows it with a loader; end the
+  run with `output.item` = the approval's id. A route named `onboarded` starts a tool's first work when the owner
+  finishes setting up (return `{ runs: [{ run, title }] }` to show them in the chat). Nothing goes out until
   the user approves; delivery after approval is another step. `store.deliver()` moves it approved → `scheduled` →
   `posted` (or `failed`, with "Try again" in the dashboard), and `store.patchItem()` keeps the delivery's progress on the
   item so a retry never sends twice. `social.publish` is the worked example.

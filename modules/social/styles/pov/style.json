@@ -10,6 +10,7 @@
   ],
   "format": "either",
   "pictures": "required",
+  "mark": false,
   "status": "ready",
   "sample": {
     "slides": [

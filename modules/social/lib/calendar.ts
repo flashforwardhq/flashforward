@@ -1,4 +1,5 @@
 // Social posts: the calendar and everything else the dashboard shows (socialState).
+import { logoOf } from './logo.ts';
 import { statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import * as store from '../../../src/store.ts';
@@ -19,7 +20,7 @@ export const LIVE = ['queued', 'running'];
 export async function liveRuns(bid: number) {
   return q(`SELECT id, step, status, input FROM runs WHERE business_id = $1 AND tool = 'social' AND status = ANY($2) ORDER BY id`, [bid, LIVE]);
 }
-export const brandHash = (p: ReturnType<typeof planOf>, name: string) => createHash('sha1').update(JSON.stringify([p.brand, name, listStyles().filter((s) => s.usable).map((s) => s.id), stylesStamp()])).digest('hex').slice(0, 10);
+export const brandHash = (p: ReturnType<typeof planOf>, name: string, bid: number) => createHash('sha1').update(JSON.stringify([p.brand, name, logoOf(bid)?.at ?? '', logoOf(bid)?.src ?? '', listStyles().filter((s) => s.usable).map((s) => s.id), stylesStamp()])).digest('hex').slice(0, 10);
 export const previewPath = (id: string) => `social/styles/${id}.png`;
 
 export async function socialState(bid: number) {
@@ -104,6 +105,7 @@ export async function socialState(bid: number) {
     plan: p, counts: weekCounts(p), mix: mixOf(p), pattern: weekPattern(p, weekNo(mondayOf(addDays(now, 7)))),
     today: todayS, slots: cal, notes, styles, groups: GROUPS, ideaStyles, igAudio, live: runs.map((r) => ({ id: r.id, step: r.step, status: r.status, input: r.input ?? {} })),
     posts: posts.filter((i) => ['posted', 'scheduled', 'failed', 'approved'].includes(i.status)).map((i) => ({ ...postView(i), metrics: m[i.id] ?? {} })),
+    logo: (() => { const l = logoOf(bid); return l ? { url: mediaUrl(bid, l.file), from: l.from, src: l.src, tone: l.tone ?? 'dark' } : null; })(),
     pictures: { photos: photos.length, list: photos.map((ph) => ({ file: ph.file, title: ph.title, src: ph.src, url: mediaUrl(bid, ph.file) })), maker: await imageMaker(bid) },
     lessons: readText(bid, LESSONS) || lessonsBody(lessonsParts(bid)),
     ffmpeg: canVideo(),

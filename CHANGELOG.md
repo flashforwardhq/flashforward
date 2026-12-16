@@ -4,6 +4,21 @@ The app's own changes: the loop, approvals, connectors, the database and the das
 own changelog in its folder (`modules/<id>/CHANGELOG.md`). How versions work: [AGENTS.md → Versions](AGENTS.md#versions)
 and [RELEASING.md](RELEASING.md).
 
+## 1.17.0 (2026-12-16)
+
+The first posts happen in front of the owner (the owner's ask of 2026-12-16: an aha moment right after setting up).
+
+- **`POST /api/b/<id>/onboarded`** (`src/server.ts`): when the owner finishes setting up with Flash (competitors kept or
+  skipped), each tool that has an `onboarded` route starts its first work and returns the runs to show (Social posts:
+  the first 3 posts). A tool route, so it's added to the module contract by convention, not to `types.ts`.
+- **The chat shows them being made** (`frontend/lib/dashboard/first-work.ts`, chat card `{ type: 'making', runs }`):
+  one tile per post with a loader and what Flash is doing now, turning into the post when it's ready
+  (`components/MakingCard.tsx`); a toast when one is ready and you're elsewhere.
+- **Ready for you: To approve comes first**, above Do these with Flash, and starts with **Being made now**: the
+  approvals modules are making right now, as the same tiles. Modules list them with the new optional
+  `Module.making(c)` (`frontend/lib/modules/index.ts`, added to the module contract); `shell.making()` and
+  `shell.follow(run)` read them.
+
 ## 1.16.3 (2026-12-16)
 
 - **Sending a message in a Flash chat works again.** Since 1.16.2 the composer has a hidden file input (the clip)

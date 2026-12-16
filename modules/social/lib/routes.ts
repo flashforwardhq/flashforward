@@ -11,7 +11,9 @@ import * as data from './data.ts';
 import { listMusic, saveMusic, deleteMusic } from './reel.ts';
 import { canIgAudio, parseIgAudio, searchIgAudio, bakeReelAudio, type IgAudioTrack } from './audio.ts';
 import { parseStyleSpec, nowHM } from './making.ts';
-import { getStyle, clipCatalogFor, clampTextScale, kitFor, layout, draw, drawReel, sizeOf } from './styles.ts';
+import { getStyle, clipCatalogFor, clampTextScale, kitFor, layout, draw, drawReel, sizeOf, withLogo } from './styles.ts';
+import { saveLogo, removeLogo } from './logo.ts';
+import { startFirstPosts } from './first-posts.ts';
 import { LESSONS, DAY, startSocial } from './shared.ts';
 import { lessonsParts, saveLessons, noteChoice } from './lessons.ts';
 import { afterApprove, canPost, reschedulePost } from './posting.ts';
@@ -336,6 +338,26 @@ export const routes: NonNullable<Tool['routes']> = {
     writeFile(bid, 'library/photos.json', JSON.stringify(photos, null, 2));
     return { photo: { file, title, src: 'Uploaded by you', url: mediaUrl(bid, file) } };
   },
+  /** The owner finished setting up with Flash (POST /api/b/<id>/onboarded): make the first 3 posts, once. */
+  async onboarded(bid) {
+    return startFirstPosts(bid);
+  },
+  /** Upload the business's logo (replaces the one Flash found; Flash never swaps it back). */
+  async uploadLogo(bid, body) {
+    const m = /^data:image\/(png|jpeg|jpg|webp|svg\+xml);base64,([A-Za-z0-9+/=]+)$/.exec(String(body.dataUrl ?? ''));
+    if (!m) throw new Error('Choose a PNG, JPEG, WebP or SVG picture.');
+    const buf = Buffer.from(m[2], 'base64');
+    if (buf.length < 100 || buf.length > 5 * 1024 * 1024) throw new Error('The logo must be under 5 MB.');
+    const l = saveLogo(bid, buf, 'Uploaded by you', 'you');
+    await startSocial(bid, 'previews', {}, 'Your new logo').catch(() => null);
+    return { logo: { ...l, url: mediaUrl(bid, l.file) } };
+  },
+  /** No logo on posts (the business name stands in); Flash doesn't put one back by itself. */
+  async deleteLogo(bid) {
+    removeLogo(bid);
+    await startSocial(bid, 'previews', {}, 'You removed the logo').catch(() => null);
+    return { ok: true };
+  },
   /** Remove a photo from library/photos.json and delete its file. */
   async deletePhoto(bid, body) {
     const file = String(body.file ?? '');
@@ -351,7 +373,7 @@ export const routes: NonNullable<Tool['routes']> = {
     if (!s || !s.usable || !s.sample) throw new Error('No sample for this style.');
     const b = (await store.getBusinessRow(bid))!;
     const p = planOf(b.settings);
-    const h = brandHash(p, b.name);
+    const h = brandHash(p, b.name, bid);
     const dir = `social/styles/samples/${s.id}-${h}`;
     const first = `${dir}/slide-1.png`;
     if (exists(bid, first)) {
@@ -365,9 +387,9 @@ export const routes: NonNullable<Tool['routes']> = {
     }
     if (!canRender()) throw new Error(noRenderMessage('previews'));
     const handle = (await conn.secretOf(bid, 'instagram_api'))?.data?.username ?? '';
-    const kit = kitFor(b.name, p, handle, [], s.sample?.ending ? 'sell' : '');
+    const { kit, assets } = withLogo(bid, kitFor(b.name, p, handle, [], s.sample?.ending ? 'sell' : ''));
     const html = await layout(s, s.sample, kit);
-    const files = await renderSlides(bid, html, [], (i) => `${dir}/slide-${i + 1}.png`, sizeOf(s));
+    const files = await renderSlides(bid, html, assets, (i) => `${dir}/slide-${i + 1}.png`, sizeOf(s));
     return { images: files.map((f) => mediaUrl(bid, f)) };
   },
   /** Upload a royalty-free audio track into data/music/ for Reels. */

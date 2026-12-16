@@ -94,6 +94,8 @@ export const chatPath = () => b('/chat');
 // Flash's work on the server: start it, watch it (one run), stop it.
 export const read = (url: string): Promise<{ run: number }> => call(b('/read'), { url });
 export const run = (id: number) => call(b(`/runs/${id}`));
+/** The owner finished setting up with Flash: each tool starts its first work (Social posts: the first 3 posts). */
+export const onboarded = (): Promise<{ runs: { run: number; title: string; tool: string }[] }> => call(b('/onboarded'), {});
 export const stopRun = (id: number) => quiet(call(b(`/runs/${id}/stop`), {}));
 /** Stop a job (waiting or running) and queue the same work again at `runAt` (an ISO time, in the future). */
 export const moveRun = (id: number, runAt: string): Promise<{ ok: boolean; next?: { id: number; run_at: string } }> => call(b(`/runs/${id}/stop`), { runAt });

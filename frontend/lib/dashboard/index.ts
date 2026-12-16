@@ -13,7 +13,7 @@ import { profPanel } from './runs.ts';
 import { approveLabel, igPost, modCtx, postMissing, postOn } from './social.ts';
 import { bizName, busyFollowUps, chat, conn, down, drawn, firstSel, fuNew, fuSel, gkey, groupHeads, groupOf, isSoon, laterTasks, listeners, mergeServerMsgs, needDone, needsYou, openTasks, readyItems, render, S, sameRound, selOk, setDown, state, takeLive, taskTool, toApprove, toast, tool, toolMeta, toolOn } from './store.ts';
 import { dayName, subjectOf } from './ready-chat.ts';
-import { helpers, mergeTasks, watchRun } from './tasks.ts';
+import { helpers, mergeTasks, refresh, watchRun } from './tasks.ts';
 import { rich } from './util.ts';
 import '../modules/all.ts';
 // ---------------------------------------------------------------- what React reads
@@ -34,7 +34,12 @@ export const shell = {
   subscribe: (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
   needsYou: () => needsYou(), toolState: (t: any) => state(t), tool: (id: string) => tool(id), isSoon: (id: string) => isSoon(id), taskTool: (t: any) => taskTool(t), toolMeta: (id?: string) => toolMeta(id), toolOn: (id?: string) => toolOn(id), readyItems: () => readyItems(), sameRound: (card: any, t: any) => sameRound(card, t),
   nowText: () => nowText(), bizName: () => bizName(), isDark: () => isDark(),
-  watchRun: (id: number) => watchRun(id), profTask: () => profTask(), rivalTask: () => rivalTask(),
+  watchRun: (id: number) => watchRun(id),
+  /** Watch a run that ends in an approval; when it's done, reload so the approval shows. */
+  follow: (id: number) => watchRun(id, () => void refresh()),
+  /** Approvals being made right now, from every module that's on (Module.making). */
+  making: () => Object.entries(MODULES).flatMap(([id, m]) => (m.making && toolOn(id) ? m.making({ S, data: S.mods[id], h: helpers() }).map((x) => ({ tool: id, ...x })) : [])),
+  profTask: () => profTask(), rivalTask: () => rivalTask(),
   toApprove: () => toApprove(), openTasks: () => openTasks(), laterTasks: () => laterTasks(), busyFollowUps: () => busyFollowUps(), dayName: (d: string) => dayName(d), needDone: (n: any) => needDone(n), conn: (id: string) => conn(id),
   // Ready for you
   fuNew: () => fuNew(), fuSel: () => fuSel(), groupHeads: () => groupHeads(), groupOf: (r: any) => groupOf(r), gkey: (r: any) => gkey(r),

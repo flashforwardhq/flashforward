@@ -5,7 +5,9 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ROOT, config } from '../../../src/config.ts';
 import { renderSlides } from '../../../src/media.ts';
-import { SANS, SERIF, REEL_H, W, lookFor, type Kit } from '../styles/kit.ts';
+import { basename } from 'node:path';
+import { SANS, SERIF, REEL_H, W, lookFor, brandMark, type Kit } from '../styles/kit.ts';
+import { logoOf } from './logo.ts';
 import { canVideo, renderReel, renderMeme, renderOverlayClip, posterOf, lengthOf, probe, type Scene } from './reel.ts';
 import { memeFiles, memeList, memePath, memeCatalog } from './memes.ts';
 import { ugcFiles, ugcList, ugcPath, ugcCatalog } from './ugc.ts';
@@ -62,6 +64,8 @@ export type Style = {
   ad: { aspect: string } | null;
   /** A clip style (maker `clip`): where the clip sits on the 1080×1920 screen. */
   box: { x: number; y: number; w: number; h: number } | null;
+  /** The brand mark (logo, or the name) goes on its first slide: unless style.json says "mark": false, or it's a creator clip. */
+  mark: boolean;
 };
 
 function toStyle(id: string, j: any, built: boolean): Style {
@@ -76,6 +80,7 @@ function toStyle(id: string, j: any, built: boolean): Style {
     pictures: ['none', 'required'].includes(j.pictures) ? j.pictures : 'optional',
     status, honest: String(j.honest ?? ''), sample: j.sample ?? null, kind, group, need: String(j.need ?? ''), next: j.next === true, example: null,
     ad: built && existsSync(join(STYLES_DIR, id, 'picture.md')) ? { aspect: ASPECTS.includes(j.ad?.aspect) ? j.ad.aspect : '4:5' } : null,
+    mark: j.mark !== false && maker !== 'ugc-clip',
     box: maker === 'clip' ? (['x', 'y', 'w', 'h'].every((k) => Number.isFinite(j.box?.[k])) ? { x: +j.box.x, y: +j.box.y, w: +j.box.w, h: +j.box.h } : { x: 0, y: 760, w: 1080, h: 760 }) : null,
     usable: built && status === 'ready' && maker in MAKERS && (READY[maker]?.() ?? true) && existsSync(join(STYLES_DIR, id, 'render.ts')),
   };
@@ -201,11 +206,23 @@ export async function layout(style: Style, content: any, kit: Kit): Promise<stri
   if (!Array.isArray(html) || !html.length) throw new Error(`The style “${style.name}” made no slides.`);
   if (style.kind === 'reel' ? html.length > 12 : html.length > 10) throw new Error(style.kind === 'reel' ? 'More than 12 screens: keep a Reel short.' : 'More than 10 slides: Instagram takes at most 10.');
   const out = html.map(String);
+  if (style.mark && !kit.overlay) {
+    const mark = brandMark(kit, style.kind === 'reel', out[0]);
+    if (mark) out[0] = /<\/div>\s*$/.test(out[0]) ? out[0].replace(/<\/div>\s*$/, `${mark}</div>`) : out[0] + mark;
+  }
   return scale === 1 ? out : out.map((h) => h.replace(/(font-size\s*:\s*)(\d+(?:\.\d+)?)px/gi, (_, pre, n) => `${pre}${Math.round(Number(n) * scale * 10) / 10}px`));
 }
 
+/** The kit and the files to draw with, plus the business's logo when it has one (lib/logo.ts). */
+export function withLogo(bid: number, kit: Kit, assets: string[] = []): { kit: Kit; assets: string[] } {
+  const l = logoOf(bid);
+  if (!l) return { kit, assets };
+  return { kit: { ...kit, logo: basename(l.file), logoTone: l.tone ?? 'dark' }, assets: assets.includes(l.file) ? assets : [...assets, l.file] };
+}
+
 /** Draw a post: content → slides (PNG files in the business folder). `assets` are the pictures it may use. */
-export async function draw(bid: number, style: Style, content: any, kit: Kit, assets: string[], outRel: (i: number) => string) {
+export async function draw(bid: number, style: Style, content: any, kitIn: Kit, assetsIn: string[], outRel: (i: number) => string) {
+  const { kit, assets } = withLogo(bid, kitIn, assetsIn);
   const overlay = style.maker === 'ugc-clip';
   const html = await layout(style, content, overlay ? { ...kit, overlay: true } : kit);
   const sz = sizeOf(style);

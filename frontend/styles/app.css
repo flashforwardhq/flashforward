@@ -1476,3 +1476,26 @@ a.tl-b:hover { background: var(--surface-2); }
 .add-biz .seg { align-self: flex-start; flex-wrap: wrap; }
 .add-biz .row label { margin-top: 0; }
 .add-biz .seg button { padding: 5px 10px; font-size: 13px; }
+
+/* Approvals being made (components/MakingCard.tsx): a tile per post, a loader until it's ready, then its picture. */
+.mkg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.fc.mkg-grid { display: grid; }
+.mkg-t { display: flex; flex-direction: column; gap: 8px; color: inherit; text-decoration: none; min-width: 0; }
+.mkg-img { position: relative; aspect-ratio: 4 / 5; border-radius: 10px; overflow: hidden; background: var(--surface-2); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; color: var(--text-3); }
+.mkg-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mkg-t.live .mkg-img .rn-spin { position: relative; width: 18px; height: 18px; }
+.mkg-shimmer { position: absolute; inset: 0; background: linear-gradient(110deg, transparent 20%, color-mix(in srgb, var(--accent) 12%, transparent) 45%, transparent 70%); background-size: 220% 100%; animation: mkg-sweep 1.6s ease-in-out infinite; }
+@keyframes mkg-sweep { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+.mkg-t.done .mkg-img { animation: rise .35s ease-out; border-color: color-mix(in srgb, var(--green) 45%, var(--border)); }
+.mkg-t.done:hover .mkg-img { box-shadow: var(--shadow); }
+.mkg-t.err .mkg-img { color: var(--red-text); background: var(--red-soft); }
+.mkg-play { position: absolute; left: 6px; bottom: 6px; display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; background: rgba(0,0,0,.6); color: #fff; font-size: 11px; font-weight: 600; }
+.mkg-l { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mkg-l b { font-size: 13px; }
+.mkg-s { font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mkg-ok { color: var(--green-text); display: inline-flex; align-items: center; gap: 4px; }
+.mkg-t.err .mkg-s { white-space: normal; color: var(--red-text); }
+.r-making { margin-bottom: 14px; }
+.r-making .r-lbl { margin-top: 0; }
+.r-making .fc { background: transparent; border: 0; padding: 0; }
+@media (prefers-reduced-motion: reduce) { .mkg-shimmer, .mkg-t.done .mkg-img { animation: none; } }

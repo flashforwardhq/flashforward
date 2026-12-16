@@ -5,6 +5,7 @@
 // A module's own parts (its previews and what it adds to its approvals) are HTML it draws (`Html`).
 import { Icon, Mark } from '../../components/icons.tsx';
 import { Html, KindIcon, Lines, ToolIcon } from '../../components/ui.tsx';
+import { MakingCard } from '../../components/MakingCard.tsx';
 import type { Shell } from '../../lib/use-shell.ts';
 import { plural, when } from '../../lib/format.ts';
 import { simpleKind, sumOf, qLabel } from '../../lib/ready.ts';
@@ -393,7 +394,9 @@ export function Ready({ shell }: { shell: Shell }) {
   const open = tasks.filter((t: any) => f === 'all' || f === t.kind);
   const n = shell.needsYou();
   const approve = shell.toApprove();
-  const showApprove = (f === 'all' || f === 'approve') && approve > 0;
+  // Approvals being made right now (Social's posts…): tiles with a loader above the ones ready to review.
+  const making = shell.making();
+  const showApprove = (f === 'all' || f === 'approve') && (approve > 0 || making.length > 0);
   const counts: [string, number][] = [['all', n], ['approve', approve], ...(['fix', 'reply', 'answer', 'do', 'decide'] as const).map((k) => [k, tasks.filter((t: any) => t.kind === k).length] as [string, number])];
   const done = S.tasks.filter((t: any) => t.status === 'done' && !t.discarded_at);
   // Moved to later from a chat: out of Ready for you until their day; "Bring back now" any time.
@@ -413,7 +416,15 @@ export function Ready({ shell }: { shell: Shell }) {
           <button key={k} className={`mk-cat ${f === k ? 'on' : ''}`} onClick={shell.on('rfilter', k)}>{k === 'all' ? 'All' : D.KINDS[k].label} <span>{c}</span></button>
         ))}</div>
 
-        {!n ? <div className="card done-all compact"><Icon name="check" size={24} /><div><h2>All done for now</h2><p>Nothing needs you. You can still change your mind below.</p></div></div> : null}
+        {!n && !making.length ? <div className="card done-all compact"><Icon name="check" size={24} /><div><h2>All done for now</h2><p>Nothing needs you. You can still change your mind below.</p></div></div> : null}
+
+        {showApprove ? (
+          <section className="r-sec r-approve">
+            <SecHead cls="ic-ok" icon={<Icon name="check" size={17} />} title="To approve" n={approve} desc="Finished work and updates from Flash. Nothing goes out without your yes." />
+            {making.length ? <div className="r-making"><p className="r-lbl">Being made now</p><MakingCard shell={shell} runs={making} /></div> : null}
+            {approve > 0 ? <Review shell={shell} /> : null}
+          </section>
+        ) : null}
 
         {open.length ? (
           <section className="r-sec r-tasks">
@@ -434,12 +445,6 @@ export function Ready({ shell }: { shell: Shell }) {
           </section>
         ) : null}
 
-        {showApprove ? (
-          <section className="r-sec r-approve">
-            <SecHead cls="ic-ok" icon={<Icon name="check" size={17} />} title="To approve" n={approve} desc="Finished work and updates from Flash. Nothing goes out without your yes." />
-            <Review shell={shell} />
-          </section>
-        ) : null}
         {!open.length && !showApprove && n ? <p className="muted">Nothing of this kind right now.</p> : null}
 
         {withFlash.length || checking.length ? (

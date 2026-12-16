@@ -7,6 +7,7 @@ import * as store from '../../../src/store.ts';
 import * as conn from '../../../src/connectors.ts';
 import { pathIn, writeFile, writeDoc, exists, mediaUrl, slug } from '../../../src/files.ts';
 import { makeImage, imageMaker, listPhotos, canRender, noRenderMessage } from '../../../src/media.ts';
+import { logoOf } from './logo.ts';
 import { PURPOSE, planOf } from './plan.ts';
 import * as data from './data.ts';
 import { clipStill } from './reel.ts';
@@ -37,11 +38,16 @@ export const writePost: Step = {
     const files: Record<string, Buffer> = {};
     for (const ph of lib) try { files[basename(ph.file)] = readFileSync(pathIn(bid, ph.file)); } catch { /* gone */ }
     const ai = !!(await imageMaker(bid));
-    const recent = (await store.listItems(bid)).filter((i) => i.tool === 'social' && i.styleName).slice(-3).map((i) => String(i.styleName));
+    const mine = (await store.listItems(bid)).filter((i) => i.tool === 'social' && i.styleName && i.status !== 'discarded');
+    const recent = mine.slice(-3).map((i) => String(i.styleName));
+    // A real photo is due when the library has some and the last 2 posts showed none (or the first-posts batch asks).
+    const lastTwo = mine.slice(-2);
+    const showedPhoto = (i: any) => ((i.assets as string[] | undefined) ?? []).some((a) => String(a).startsWith('library/'));
+    const photoDue = lib.length > 0 && (!!ctx.input.photo || (lastTwo.length === 2 && !lastTwo.some(showedPhoto)));
     const again = ctx.input.replace ? `\n\nThe owner asked for this post again ${ctx.input.style ? `in the style “${m.styles[0]?.name}”` : 'with another ending'}: same idea, made fresh. It replaces the earlier version, so it isn't a repeat.` : '';
     // A follow-up on the owner's comment (src/followup.ts) passes what the new version must do differently.
     const direction = ctx.input.direction ? `\n\nThe owner commented on the last version of this post, and Flash decided the new one must: “${String(ctx.input.direction).slice(0, 800)}”. Follow it.` : '';
-    const r = await work(ctx, { prompt: (await makePrompt(text, m, lib.map((x) => ({ name: basename(x.file), title: x.title })), ai, recent, brandLine(p))) + again + direction, tools: 'Read', files }, () => {}, out);
+    const r = await work(ctx, { prompt: (await makePrompt(text, m, lib.map((x) => ({ name: basename(x.file), title: x.title })), ai, recent, brandLine(p), { photoDue, logo: !!logoOf(bid) })) + again + direction, tools: 'Read', files }, () => {}, out);
     const post = lastJson(r.text);
     if (!post?.content || !post?.caption) throw new Error(r.error || 'Claude didn’t write a post this time.');
     const style = m.styles.find((s) => s.id === post.style) ?? (m.styles.length === 1 ? m.styles[0] : null);

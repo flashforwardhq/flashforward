@@ -785,9 +785,11 @@ function brand() {
   const low = ratio < 4.5;
   const head = b.font === 'serif' ? "'Instrument Serif', serif" : 'inherit';
   const handle = b.handle || C.h.conn('instagram')?.account || '@yourbrand';
+  const logo = C.data.logo as { url: string; from: string; src: string; tone: string } | null;
+  const chipBg = logo?.tone === 'light' ? ' style="background:#0F1419"' : '';
   const sw = (k: 'bg' | 'ink' | 'accent', label: string) => `<label class="bd-c"><span class="bd-sw"><input type="color" value="${e(b[k])}" data-change="socBrand" data-arg="${k}" aria-label="${label} colour"></span><span class="bd-cl"><b>${label}</b><code>${e(b[k].toUpperCase())}</code></span></label>`;
   const same = (x: typeof PALETTES[number]) => x.bg.toLowerCase() === b.bg.toLowerCase() && x.ink.toLowerCase() === b.ink.toLowerCase() && x.accent.toLowerCase() === b.accent.toLowerCase();
-  return `<section class="card bd"><div class="sec-h"><div><h3>Your brand on the slides</h3><p class="muted sm-t">Every picture post Flash draws uses these colours, this headline font and your handle.</p></div>
+  return `<section class="card bd"><div class="sec-h"><div><h3>Your brand on the slides</h3><p class="muted sm-t">Every post Flash draws uses these colours, this headline font, your logo and your handle.</p></div>
       ${changed ? `<div class="row"><button class="btn sm ghost" data-act="socBrandReset" ${ui.savingPlan ? 'disabled' : ''}>Discard</button><button class="btn sm primary" data-act="socBrandSave" ${ui.savingPlan ? 'disabled' : ''}>${ui.savingPlan ? '<i class="rn-spin"></i> Saving…' : `${ic('check')} Save and redraw previews`}</button></div>` : ''}</div>
     <div class="bd-wrap">
       <div class="bd-form">
@@ -799,11 +801,17 @@ function brand() {
             : `Easy to read: ${ratio.toFixed(1)}:1 contrast.`}</span></p></div>
         <div class="bd-f"><span class="bd-lab">Headline font</span>
           <div class="bd-fonts">${(['sans', 'serif'] as const).map((f) => `<button class="bd-font${b.font === f ? ' on' : ''}" data-act="socBrandFont" data-arg="${f}"><span style="font-family:${f === 'serif' ? "'Instrument Serif', serif" : 'inherit'}">Aa</span>${f === 'serif' ? 'Serif · Instrument Serif' : 'Sans · Inter'}</button>`).join('')}</div></div>
+        <div class="bd-f"><span class="bd-lab">Logo</span>
+          <div class="bd-logo">${logo ? `<span class="bd-lchip"${chipBg}><img src="${e(logo.url)}" alt="Your logo"></span><span class="muted sm-t">${logo.from === 'you' ? 'Uploaded by you' : 'Found on your website'}</span>` : `<span class="muted sm-t">${busy('logo') ? 'Looking on your website…' : 'No logo yet: posts show your name instead.'}</span>`}</div>
+          <div class="row"><label class="btn sm ph-up">${ic('upload', 13)} ${logo ? 'Replace' : 'Upload logo'}<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" data-change="socUploadLogo"></label>
+            ${C.S.business?.site ? runBtn('logo', 'Find on my website', 'search') : ''}
+            ${logo ? `<button class="btn sm ghost" data-act="socDelLogo">${ic('x', 12)} Remove</button>` : ''}</div>
+          <p class="muted sm-t">On the first slide of every post and on the last screen. Flash adds it on top; it never goes into AI pictures.</p></div>
         <div class="bd-f"><label class="bd-lab" for="bd-h">Handle on the slides</label><input id="bd-h" class="in" value="${e(b.handle)}" placeholder="${e(C.h.conn('instagram')?.account || '@yourhandle')}" data-change="socBrand" data-arg="handle"></div>
       </div>
       <div class="bd-pv">
         <div class="bd-s" style="background:${e(backdropCss(pal, 'mesh'))};color:${e(pal.ink)}">
-          <small>${e(handle)}</small><b style="font-family:${head}">5 things nobody tells you</b><span class="bd-pill" style="background:${e(pal.accent)};color:${e(pal.onAccent)}">Swipe ›</span><em>Cover</em></div>
+          ${logo ? `<span class="bd-mk"${chipBg}><img src="${e(logo.url)}" alt=""></span>` : `<span class="bd-mk bd-mk-n" style="font-family:${head}">${e(C.S.business?.name ?? '')}</span>`}<small>${e(handle)}</small><b style="font-family:${head}">5 things nobody tells you</b><span class="bd-pill" style="background:${e(pal.accent)};color:${e(pal.onAccent)}">Swipe ›</span><em>Cover</em></div>
         <div class="bd-s" style="background:${e(backdropCss(pal, 'plain'))};color:${e(pal.ink)}">
           <span class="bd-n" style="color:${e(pal.accent)};font-family:${head}">2</span><b style="font-family:${head}">Start small.</b><span class="bd-t">One clear line on each slide, in your colours.</span>
           <span class="bd-pill" style="background:${e(pal.accent)};color:${e(pal.onAccent)}">Link in bio</span><em>Inside</em></div>
@@ -1525,8 +1533,11 @@ register(T, {
   view,
   review,
   previews: { post: postPreview },
+  // Posts being made right now (each write_post run ends in a post to approve): tiles with a loader in Ready for you.
+  making: (c) => (c.S.activity ?? []).filter((r: any) => r.tool === T && r.step === 'write_post' && LIVE.includes(r.status))
+    .sort((a: any, b: any) => a.id - b.id).map((r: any) => ({ run: r.id, title: String(r.why || 'A post') })),
   actions: {
-    socStart: (a) => { void (a === 'make' ? start('make', {}, (r) => { if (r.status === 'done') C.h.toast(`${e(r.summary)}${r.output?.item ? ` <a href="#/ready/${e(r.output.item)}">Review it</a>` : ''}`, 'edit'); else if (r.status === 'failed') C.h.toast(`Didn’t work: ${e(r.error)}`, 'alert'); }) : start(a, a === 'ideas' ? { now: true } : {})); },
+    socStart: (a) => { void (a === 'make' ? start('make', {}, (r) => { if (r.status === 'done') C.h.toast(`${e(r.summary)}${r.output?.item ? ` <a href="#/ready/${e(r.output.item)}">Review it</a>` : ''}`, 'edit'); else if (r.status === 'failed') C.h.toast(`Didn’t work: ${e(r.error)}`, 'alert'); }) : start(a, a === 'ideas' ? { now: true } : a === 'logo' ? { again: true } : {})); },
     socMake: (a) => { void start('make', { slot: Number(a) }, (r) => { if (r.status === 'done') C.h.toast(`${e(r.summary)}${r.output?.item ? ` <a href="#/ready/${e(r.output.item)}">Review it</a>` : ''}`, 'edit'); else C.h.toast(`Didn’t work: ${e(r.error)}`, 'alert'); }); },
     socMakeIdea: (a) => { void start('make', { idea: Number(a) }, (r) => { if (r.status === 'done') C.h.toast(`${e(r.summary)}${r.output?.item ? ` <a href="#/ready/${e(r.output.item)}">Review it</a>` : ''}`, 'edit'); else C.h.toast(`Didn’t work: ${e(r.error)}`, 'alert'); }); },
     socView: (a) => { ui.view = a as any; renderNow(); },
@@ -1905,6 +1916,15 @@ register(T, {
       };
       reader.readAsDataURL(file);
     },
+    socUploadLogo: (_a, el) => {
+      const inp = el as HTMLInputElement;
+      const file = inp.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => { void call('uploadLogo', { dataUrl: String(reader.result ?? '') }, 'Logo saved. Previews are redrawing with it.'); inp.value = ''; };
+      reader.readAsDataURL(file);
+    },
+    socDelLogo: () => { void call('deleteLogo', {}, 'Logo removed. Posts show your name instead.'); },
     socDelPhoto: (a) => { void call('deletePhoto', { file: a }, 'Photo removed.'); },
     socUploadMusic: (_a, el) => {
       const inp = el as HTMLInputElement;
