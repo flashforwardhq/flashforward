@@ -11,7 +11,7 @@ import type { Shell } from '../../lib/use-shell.ts';
 import { ProblemHelp } from '../../components/ProblemHelp.tsx';
 import { BrowserChoice, ChromeChain } from '../../components/ChromeChain.tsx';
 
-type Busy = '' | 'connect' | 'check' | 'skip' | 'open' | 'model';
+type Busy = '' | 'connect' | 'check' | 'skip' | 'open' | 'model' | 'effort';
 const CUSTOM = '__custom__';
 
 /** The saved agent and the choices, loaded once; `set` after each change the server confirms. */
@@ -120,6 +120,28 @@ function ModelField({ choice, value, disabled, onPick, onSave, busy }: {
   );
 }
 
+/** Claude Code's effort level for every run (Claude Code only), saved as soon as it's picked. */
+function EffortField({ state, disabled, busy, onSave }: {
+  state: api.AgentState; disabled?: boolean; busy?: boolean; onSave: (next: api.Effort) => void;
+}) {
+  const efforts = state.efforts ?? [];
+  if (!efforts.length) return null;
+  const value = state.agent?.effort ?? state.defaultEffort ?? 'medium';
+  const current = efforts.find((e) => e.id === value);
+  return (
+    <div className="agent-model">
+      <div className="row agent-model-row">
+        <label htmlFor="agent-effort">Effort</label>
+        <select id="agent-effort" className="in" value={value} disabled={disabled || busy}
+          onChange={(e) => onSave(e.target.value as api.Effort)}>
+          {efforts.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+        </select>
+      </div>
+      <p className="muted sm-t">{busy ? 'Saving…' : current?.desc}</p>
+    </div>
+  );
+}
+
 /** Choose and connect the agent, then Chrome. `onDone` after Chrome is checked or put off. */
 export function AgentSetup({ agent, onDone, editing: startEditing = false, shell }: { agent: Agent; onDone?: () => void; editing?: boolean; shell?: Shell }) {
   const s = agent.state;
@@ -159,6 +181,8 @@ export function AgentSetup({ agent, onDone, editing: startEditing = false, shell
         ? await api.connectAgent(picked!.id, model)
         : what === 'model'
           ? await api.setAgentModel(nextModel ?? '', saved!.revision)
+          : what === 'effort'
+            ? await api.setAgentEffort(nextModel as api.Effort, saved!.revision)
           : await api.configureChrome(what as 'check' | 'skip' | 'open', saved!.revision);
       agent.set(next);
       if (what === 'connect') setEditing(false);
@@ -205,6 +229,7 @@ export function AgentSetup({ agent, onDone, editing: startEditing = false, shell
             busy={busy === 'model'}
             onSave={(m) => act('model', m)}
           />
+          {saved.id === 'claude' ? <EffortField state={s} disabled={!!busy} busy={busy === 'effort'} onSave={(e) => void act('effort', e)} /> : null}
         </div>
       ) : null}
       {s.browser ? <BrowserChoice b={s.browser} disabled={!!busy} onChange={(x) => agent.set(x)} /> : null}
@@ -266,6 +291,17 @@ export function AgentCard({ toast }: { toast?: (msg: string, icon?: string) => v
       await load();
     } finally { setBusy(false); }
   };
+  const saveEffort = async (next: api.Effort) => {
+    if (!a || busy) return;
+    setBusy(true); setSaveErr('');
+    try {
+      set(await api.setAgentEffort(next, a.revision));
+      toast?.(`Effort set to ${state?.efforts?.find((e) => e.id === next)?.name ?? next}.`, 'check');
+    } catch (e: any) {
+      setSaveErr(e.message);
+      await load();
+    } finally { setBusy(false); }
+  };
 
   return (
     <section className="card" id="agent">
@@ -276,6 +312,7 @@ export function AgentCard({ toast }: { toast?: (msg: string, icon?: string) => v
       {a && choice ? (
         <ModelField choice={choice} value={activeModel} busy={busy} onSave={saveModel} />
       ) : null}
+      {a?.id === 'claude' && state ? <EffortField state={state} busy={busy} onSave={(e) => void saveEffort(e)} /> : null}
       {saveErr ? <p className="add-err" role="alert">{saveErr}</p> : null}
     </section>
   );

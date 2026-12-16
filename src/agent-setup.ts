@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { AGENTS, agentChoices, cleanModel, isAgent, resolvedModel, savedAgent, versionOf, type AgentSetup } from './agents.ts';
+import { AGENTS, EFFORTS, agentChoices, cleanModel, defaultEffort, isAgent, isEffort, resolvedModel, savedAgent, versionOf, type AgentSetup } from './agents.ts';
 import { think } from './brain.ts';
 import { agentChrome } from './chrome.ts';
 import { config } from './config.ts';
@@ -34,7 +34,7 @@ export async function agentSetupState() {
   const b = browserApp();
   // The owner's browser (app 1.16.0): which one, whether they chose it, and which are on this Mac.
   const browser = { id: b.id, name: b.name, short: b.short, chosen: chosenBrowser(), installed: installedBrowsers(), download: b.download };
-  return { agent, choices: agentChoices(), chromeProfile: agentChrome.profileLabel(), chrome: !!chromePath(), chain, browser };
+  return { agent, choices: agentChoices(), efforts: EFFORTS, defaultEffort: defaultEffort(), chromeProfile: agentChrome.profileLabel(), chrome: !!chromePath(), chain, browser };
 }
 
 /**
@@ -123,6 +123,22 @@ export async function setAgentModel(rawModel: unknown, revision?: unknown) {
   const next: AgentSetup = { ...agent, revision: randomUUID() };
   if (model) next.model = model;
   else delete next.model;
+  const [row] = await q(
+    `UPDATE settings SET value = $2, updated_at = now() WHERE key = 'agent_setup' AND value->>'revision' = $1 RETURNING value`,
+    [agent.revision, JSON.stringify(next)],
+  );
+  if (row) return row.value as AgentSetup;
+  throw new Error('The selected agent changed. Reload this page and try again.');
+}
+
+/** Claude Code's effort level for every run (Settings → Agent and Chrome). Saved with the agent, like its model. */
+export async function setAgentEffort(raw: unknown, revision?: unknown) {
+  const agent = await savedAgent();
+  if (!agent) throw new Error('Connect an agent CLI first before choosing an effort level.');
+  if (agent.id !== 'claude') throw new Error('Effort levels are for Claude Code only.');
+  if (!isEffort(raw)) throw new Error(`Choose one of: ${EFFORTS.map((e) => e.id).join(', ')}.`);
+  if (revision !== undefined && agent.revision !== revision) throw new Error('The selected agent changed. Reload this page and try again.');
+  const next: AgentSetup = { ...agent, effort: raw, revision: randomUUID() };
   const [row] = await q(
     `UPDATE settings SET value = $2, updated_at = now() WHERE key = 'agent_setup' AND value->>'revision' = $1 RETURNING value`,
     [agent.revision, JSON.stringify(next)],

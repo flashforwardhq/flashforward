@@ -12,7 +12,7 @@ import { config } from './config.ts';
 import { recordUse } from './usage.ts';
 import { PERMIT_TOKEN } from './permits.ts';
 import { APP_TOOLS_TOKEN } from './app-tools.ts';
-import { defaultAgent, resolvedModel, savedAgent, type AgentId } from './agents.ts';
+import { defaultAgent, resolvedEffort, resolvedModel, savedAgent, type AgentId, type Effort } from './agents.ts';
 import { thinkWithCli } from './other-agents.ts';
 import { agentExitMessage } from './startup.ts';
 import { agentChrome, agentDownloads } from './chrome.ts';
@@ -41,6 +41,8 @@ export type ThinkOptions = {
   /** Folders Claude may also read (e.g. the website's code), with read-only tools like Read, Grep and Glob. */
   dirs?: string[];
   model?: string;
+  /** Claude Code's effort level; defaults to the owner's choice (Settings → Agent and Chrome), else medium. */
+  effort?: Effort;
   /** Tools Claude Code may use without asking (e.g. "Bash(git status:*)"). Defaults to every tool in `tools`. */
   allow?: string[];
   /** Ask the owner instead of refusing: anything not in `allow` is routed to FlashForward (src/permits.ts) and shown in
@@ -84,7 +86,7 @@ export async function think(o: ThinkOptions, checkAgent?: AgentId): Promise<Thin
     return fail('Chrome isn’t connected for Flash yet. Press Check Chrome (on this card, or in Settings → Agent and Chrome): once it passes, this works.');
   }
   const model = o.model !== undefined ? (o.model.trim() || undefined) : resolvedModel(id, setup);
-  if (id === 'claude') return thinkWithClaude({ ...o, model });
+  if (id === 'claude') return thinkWithClaude({ ...o, model, effort: o.effort ?? resolvedEffort(setup) });
   // Working chats (app 1.2.1): Allow / Deny cards need Claude Code. On Codex, "Allow everything" runs without them,
   // inside Codex's own sandbox: it may write only in the chat's folders, with no network (nothing is pushed or published).
   if (o.ask && !(id === 'codex' && o.mode === 'all')) return fail(id === 'codex'
@@ -113,7 +115,8 @@ function thinkWithClaude(o: ThinkOptions): Promise<ThinkResult> {
   const app = (o.appTools?.tools ?? []).map((t) => `mcp__ff__${t.name}`);
   const allowed = (o.allow ? [...o.allow, ...browser, ...app] : [tools, ...browser, ...app]).filter(Boolean).join(',');
   const args = ['-p', o.prompt, '--strict-mcp-config', '--no-session-persistence',
-    '--tools', tools, '--allowedTools', allowed, '--output-format', 'stream-json', '--verbose', '--model', o.model ?? config.model];
+    '--tools', tools, '--allowedTools', allowed, '--output-format', 'stream-json', '--verbose', '--model', o.model ?? config.model,
+    '--effort', o.effort ?? resolvedEffort(null)];
   // Safe mode for every run, Chrome ones too: Claude in Chrome still loads with --safe-mode --chrome (checked
   // 2026-12-03, Claude Code 2.1.334). Only working chats drop it, because it also turns off --mcp-config servers (our
   // permission helper); they get the same isolation from --setting-sources project --disable-slash-commands.

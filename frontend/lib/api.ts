@@ -29,11 +29,13 @@ export const businessId = () => bid;
 // The agent CLI and its Chrome, for every business (src/agent-setup.ts).
 export type ModelOption = { id: string; name: string; desc: string };
 export type AgentChoice = { id: 'agy' | 'codex' | 'claude'; name: string; login: string; install: string; installed: boolean; defaultModel: string; models: ModelOption[] };
-export type AgentSetup = { id: AgentChoice['id']; version: string; browser: 'pending' | 'connected' | 'skipped'; revision: string; model?: string };
+export type AgentSetup = { id: AgentChoice['id']; version: string; browser: 'pending' | 'connected' | 'skipped'; revision: string; model?: string; effort?: Effort };
+export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+export type EffortOption = { id: Effort; name: string; desc: string };
 export type ChainLink = { id: string; label: string; ok: boolean | null; say: string; fix: string; action?: 'download_chrome' | 'open_chrome' | 'open_extension' | 'open_other_extensions' | 'copy_link_command' | 'update_claude' | 'check' };
 /** The owner's browser (app 1.16.0): Chrome or Edge; `chosen` is null until they pick (then it's whichever is here). */
 export type BrowserInfo = { id: 'chrome' | 'edge'; name: string; short: string; chosen: 'chrome' | 'edge' | null; installed: ('chrome' | 'edge')[]; download: string };
-export type AgentState = { agent: AgentSetup | null; choices: AgentChoice[]; chromeProfile?: { name: string; named: boolean }; chrome?: boolean; chain?: ChainLink[] | null; browser?: BrowserInfo };
+export type AgentState = { agent: AgentSetup | null; choices: AgentChoice[]; efforts?: EffortOption[]; defaultEffort?: Effort; chromeProfile?: { name: string; named: boolean }; chrome?: boolean; chain?: ChainLink[] | null; browser?: BrowserInfo };
 /** The Chrome chain's buttons (app 1.10.0): FlashForward opens Chrome, Claude in Chrome's page, or itself in Chrome. */
 export const chromeAction = (action: 'open_chrome' | 'open_extension' | 'open_in_chrome' | 'open_other_extensions'): Promise<AgentState> => call('/api/agent', { action });
 /** Chrome or Edge for everything (app 1.16.0). */
@@ -41,6 +43,7 @@ export const chooseBrowser = (browser: 'chrome' | 'edge'): Promise<AgentState> =
 export const agents = (): Promise<AgentState> => call('/api/agent');
 export const connectAgent = (id: AgentChoice['id'], model?: string): Promise<AgentState> => call('/api/agent', { action: 'connect', id, model });
 export const setAgentModel = (model: string, revision: string): Promise<AgentState> => call('/api/agent', { action: 'model', model, revision });
+export const setAgentEffort = (effort: Effort, revision: string): Promise<AgentState> => call('/api/agent', { action: 'effort', effort, revision });
 export const configureChrome = (action: 'check' | 'skip' | 'open', revision: string): Promise<AgentState> => call('/api/agent', { action, revision });
 // The safety net (app 1.9.0, src/doctor.ts): every check of this Mac, the support report, an error the owner met.
 export type DoctorCheck = { id: string; label: string; status: 'ok' | 'warn' | 'fail' | 'info'; note: string; fix?: string };

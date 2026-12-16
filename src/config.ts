@@ -21,6 +21,9 @@ export const config = {
   /** Default for installations that predate agent setup. */
   brain: env.FF_BRAIN || 'claude',
   model: env.FF_MODEL || 'claude-opus-5-5',
+  /** Claude Code's effort level for every run (low | medium | high | xhigh | max) until the owner picks one in
+   *  Settings → Agent and Chrome. Medium by default (the owner's choice, 2026-12-16). */
+  effort: env.FF_EFFORT || 'medium',
   /** How often the heartbeat plans new work. Due runs are picked up every tick. */
   heartbeatMinutes: Number(env.FF_HEARTBEAT_MINUTES || 15),
   tickSeconds: Number(env.FF_TICK_SECONDS || 30),

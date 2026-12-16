@@ -36,7 +36,21 @@ export const AGENT_MODELS: Record<AgentId, ModelOption[]> = {
     { id: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen', desc: 'Fast, low-latency everyday execution' },
   ],
 };
-export type AgentSetup = { id: AgentId; version: string; browser: 'pending' | 'connected' | 'skipped'; revision: string; model?: string };
+export type AgentSetup = { id: AgentId; version: string; browser: 'pending' | 'connected' | 'skipped'; revision: string; model?: string; effort?: Effort };
+
+/** Claude Code's `--effort` levels (Claude Code only: Codex and Antigravity don't take one). */
+export const EFFORTS = [
+  { id: 'low', name: 'Low', desc: 'Quickest and lightest on your plan; fine for simple steps' },
+  { id: 'medium', name: 'Medium', desc: 'Default · good writing and research without using much of your plan' },
+  { id: 'high', name: 'High', desc: 'Thinks longer; uses more of your plan' },
+  { id: 'xhigh', name: 'Extra high', desc: 'Thinks much longer; slow and heavy on your plan' },
+  { id: 'max', name: 'Max', desc: 'As much thinking as the model allows; slowest' },
+] as const;
+export type Effort = typeof EFFORTS[number]['id'];
+export const isEffort = (e: unknown): e is Effort => EFFORTS.some((x) => x.id === e);
+export const defaultEffort = (): Effort => isEffort(config.effort) ? config.effort : 'medium';
+export const resolvedEffort = (setup?: Pick<AgentSetup, 'effort'> | null): Effort =>
+  isEffort(setup?.effort) ? setup.effort : defaultEffort();
 export const isAgent = (id: unknown): id is AgentId => typeof id === 'string' && Object.hasOwn(AGENTS, id);
 export const defaultAgent = () => isAgent(config.brain) ? config.brain : 'claude';
 export const defaultModelFor = (id: AgentId) =>

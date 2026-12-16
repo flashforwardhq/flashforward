@@ -10,7 +10,7 @@ import { connect, close, q } from './db.ts';
 import * as store from './store.ts';
 import * as heartbeat from './heartbeat.ts';
 import { defaultAgent, resolvedModel, savedAgent, versionOf } from './agents.ts';
-import { agentSetupState, browserChallenge, chooseBrowser, chromeAction, configureBrowser, connectAgent, isDownloadChallenge, setAgentModel } from './agent-setup.ts';
+import { agentSetupState, browserChallenge, chooseBrowser, chromeAction, configureBrowser, connectAgent, isDownloadChallenge, setAgentEffort, setAgentModel } from './agent-setup.ts';
 import { agentChrome } from './chrome.ts';
 import { profileTurn } from './profile.ts';
 import { APP_VERSION, MODULES } from './version.ts';
@@ -139,6 +139,7 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
         if (b.action === 'browser') return json(res, 200, await chooseBrowser(b.browser));
         if (b.action === 'connect') await connectAgent(b.id, ctl.signal, b.model);
         else if (b.action === 'model') await setAgentModel(b.model, b.revision);
+        else if (b.action === 'effort') await setAgentEffort(b.effort, b.revision);
         else await configureBrowser(String(b.action ?? ''), b.revision, ctl.signal);
         return json(res, 200, await agentSetupState());
       } catch (e: any) { return json(res, 400, { error: e.message }); }

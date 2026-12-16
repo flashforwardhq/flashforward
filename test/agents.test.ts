@@ -83,3 +83,19 @@ test('setAgentModel updates or clears the saved agent model', async () => {
   assert.equal(cleared.model, undefined);
   assert.equal((await savedAgent())?.model, undefined);
 });
+
+test('effort: medium by default, the saved choice wins, Claude Code only', async () => {
+  const { savedAgent, resolvedEffort } = await import('../src/agents.ts');
+  const { setAgentEffort } = await import('../src/agent-setup.ts');
+  assert.equal(resolvedEffort(null), process.env.FF_EFFORT || 'medium');
+  assert.equal(resolvedEffort({ effort: 'high' }), 'high');
+  await assert.rejects(() => setAgentEffort('high'), /Connect an agent CLI first/);
+  await saveAgent({ id: 'claude', version: '2.1', browser: 'connected', revision: 'r1' });
+  await assert.rejects(() => setAgentEffort('extreme', 'r1'), /Choose one of/);
+  const updated = await setAgentEffort('high', 'r1');
+  assert.equal(updated.effort, 'high');
+  assert.equal(resolvedEffort(await savedAgent()), 'high');
+  await assert.rejects(() => setAgentEffort('low', 'r1'), /agent changed/);
+  await saveAgent({ id: 'codex', version: '1', browser: 'connected', revision: 'r2' });
+  await assert.rejects(() => setAgentEffort('low', 'r2'), /Claude Code only/);
+});

@@ -25,6 +25,12 @@ The first posts happen in front of the owner (the owner's ask of 2026-12-16: an 
   instead, because the competitor search was still running, which made its task "with Flash" and left it out of the
   open tasks. `nextTask` (`frontend/lib/dashboard/tasks.ts`) now puts an open competitors task first, running search or
   not; finishing it starts the first posts, and the connect tasks come after.
+- **Claude Code's effort level, medium by default** (the owner's choice, 2026-12-16): every run now passes
+  `--effort` (`src/brain.ts`), so it no longer depends on the owner's own Claude Code settings or environment
+  (their `effortLevel` in `~/.claude/settings.json`, or `CLAUDE_EFFORT` in the shell that started FlashForward).
+  Settings → Agent and Chrome has an Effort picker under the model (Claude Code only; Codex and Antigravity don't
+  take one), saved with the agent (`setAgentEffort`, `POST /api/agent` `{ action: 'effort' }`). `FF_EFFORT` changes
+  the default.
 
 ## 1.16.3 (2026-12-16)
 
