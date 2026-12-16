@@ -66,7 +66,7 @@ test('the list is in order: every step comes after research or a step above it',
 });
 
 // A new site (1.5.0): every research step, none skipped, and the first report only after all of them.
-import { REPORT_PASS, passRows } from '../modules/seo/lib/first-pass.ts';
+import { passSays, REPORT_PASS, passRows } from '../modules/seo/lib/first-pass.ts';
 const ALL = REPORT_PASS.map((s) => s.step);
 const upTo = (step: string) => ALL.slice(0, ALL.indexOf(step) + 1);
 
@@ -124,4 +124,18 @@ test('the Game plan rows say where each step is', () => {
   assert.equal(by.serp_read.status, 'waiting');
   assert.match(by.serp_read.detail, /Keyword Planner/);
   assert.match(by.first_report.detail, /AI answers check/);
+});
+
+test('the steps left, in the owner’s words: when, how far, and why (1.19.0)', () => {
+  const now = new Date(2026, 11, 15, 18, 40), next = new Date(2026, 11, 15, 18, 47).toISOString();
+  const rows = passRows(REPORT_PASS, {
+    audit: { status: 'done' }, ai_check: { status: 'queued', next, progress: '25 of 45 answers in' }, rank_watch: { status: 'running' },
+  }, new Set());
+  const say = (step: string, at = now) => passSays(rows.find((r) => r.step === step)!, at);
+  assert.equal(say('rank_watch').when, 'Running now');
+  assert.equal(say('ai_check').when, 'Continues 18:47');
+  assert.match(say('ai_check').detail, /^25 of 45 answers in\./);
+  assert.equal(say('ai_check', new Date(2026, 11, 15, 18, 48)).when, 'Up next', 'its time has come');
+  assert.equal(say('serp_study').when, 'Waiting');
+  assert.match(say('serp_study').detail, /After Ranking watch/);
 });

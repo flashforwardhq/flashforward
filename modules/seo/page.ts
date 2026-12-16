@@ -16,6 +16,8 @@ import { register, type Helpers, type ViewCtx } from '../../frontend/lib/modules
 import { logo } from '../../frontend/lib/logos.ts';
 import { setupFlows, setupCards, setupActions } from './page-setup.ts';
 import { noDataNote, noDataYet } from './lib/gsc-account.ts';
+import { passSays } from './lib/first-pass.ts';
+import { flashNow, upWhen, type Up } from './lib/up-when.ts';
 import { RANGES_NOTE } from './lib/ads-setup.ts';
 import { taskFlows } from './page-tasks.ts';
 import { backlinksTab, backlinkSettingsCard, backlinkPreviews, backlinkFlows, backlinkActions } from './page-backlinks.ts';
@@ -378,12 +380,6 @@ function introOverview(): string {
     }),
   ];
 
-  const hero = `<section class="card ov-hero-min">
-    <div class="ov-hero-pill">${icon('sparkle', 13)} How SEO &amp; AEO works</div>
-    <h2>Rank higher on Google and get named in AI answers.</h2>
-    <p class="muted">Flash handles audits, keyword &amp; AI research, on-page fixes, backlinks and daily checks. <b>Nothing changes on your site until you approve it.</b></p>
-  </section>`;
-
   const pendingCard = `<section class="card ov-pending">
     <div class="ov-sh">
       <h3>Waiting for your approval &amp; input ${pendingTotal ? `<span class="count soft">${pendingTotal}</span>` : ''}</h3>
@@ -398,62 +394,37 @@ function introOverview(): string {
       : `<div class="ov-clear">${icon('check', 15)}<span>All caught up — nothing waiting on you right now.</span></div>`}
   </section>`;
 
-  // Scheduled today + Last work done (2-column summary).
-  const now = new Date();
-  const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  const localIso = (iso: string) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-  const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-
-  const todayTasks = allPlan.filter((t) => {
-    if (t.status === 'done') return false;
-    if (t.status === 'doing') return true;
-    if (t.run_at && localIso(t.run_at) === todayIso) return true;
-    return t.due === todayIso;
-  });
-
-  const todayRoutines: { title: string; when: string }[] = [];
-  if (D?.running) todayRoutines.push({ title: 'Site audit', when: 'Running now' });
-  if (now.getDay() === 0 && siteInfo.url && siteInfo.source && !D?.running) todayRoutines.push({ title: 'Weekly site audit', when: '20:00' });
-  if (now.getDay() === 1 && targetsN) todayRoutines.push({ title: 'Monday rank & review checks', when: '10:00–11:00' });
-  if (siteInfo.gsc_property && ['key', 'chrome'].includes(siteInfo.gsc_via)) todayRoutines.push({ title: 'Search Console sync', when: '21:00' });
-  if (questionsN && D?.kw?.ai?.status !== 'running') todayRoutines.push({ title: 'AI answers check (every 3 days)', when: '19:00' });
-
-  const todayList = [
-    ...todayTasks.slice(0, 3).map((t) => ({
-      title: t.title,
-      when: t.status === 'doing' ? 'Running now' : t.run_at ? hhmm(t.run_at) : 'Today',
-      href: '#/tool/seo/plan',
-    })),
-    ...todayRoutines.slice(0, Math.max(0, 4 - Math.min(3, todayTasks.length))).map((r) => ({
-      title: r.title,
-      when: r.when,
-      href: '#/tool/seo/schedules',
-    })),
-  ];
-
-  const recentDone = (D?.history ?? []).filter((x: any) => x.who === 'flash').slice(0, 3);
-  const shortStamp = (iso: string) => {
-    const d = new Date(iso);
-    return localIso(iso) === todayIso ? `Today ${hhmm(iso)}` : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  // What Flash does next and the last work it finished, five each (1.19.0): worked out on the server (lib/next-up.ts)
+  // with the scheduler's own times, whatever the source. What's next opens the Game plan; what's done, History.
+  const up: Up[] = D?.up ?? [], did: any[] = D?.lastDone ?? [];
+  const stamp = (iso: string) => {
+    const d = new Date(iso), t = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    return d.toDateString() === new Date().toDateString() ? `Today ${t}` : `${d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}`;
   };
-
+  const head = (title: string, sub: string, tab: string, go: string) => `<div class="ov-day-h"><div><h4>${title}</h4><p class="muted sm-t">${sub}</p></div><a class="btn sm" href="#/tool/seo/${tab}">${go} ${icon('arrow', 12)}</a></div>`;
+  // One job: a circle to tick (ticked when done), then two lines, so both lists line up: its name and time, then what it's about and how far it got ("34 of 45").
+  const job = (x: { title: string; detail: string; progress?: string }, tone: string, time: string) => {
+    const m = x.progress?.match(/^(\d+) of (\d+) (.*)$/), pct = m ? Math.min(100, Math.round((+m[1] / Math.max(1, +m[2])) * 100)) : 0;
+    return `<span class="ov-tick ${tone}" aria-hidden="true">${tone === 'done' ? icon('check', 11) : ''}</span><div class="ov-job-b">
+      <div class="ov-job-t"><b>${esc(x.title)}</b>${time}</div><div class="ov-job-d"><p title="${esc(x.detail)}">${esc(x.detail.replace(/^[A-Z][a-z]+ site · r/, 'R'))}</p>${m ? `<span class="ov-job-p" title="${esc(x.progress!)}"><i aria-hidden="true"><u style="width:${pct}%"></u></i>${m[1]} of ${m[2]}</span>` : ''}</div></div>`;
+  };
+  const TONE: Record<string, string> = { running: 'c-blue', next: 'c-blue', timed: 'c-blue', you: 'c-yellow', after: 'c-gray' };
+  const paused = S?.business?.settings?.paused || S?.business?.settings?.tools?.seo === false;
+  const now = flashNow(S?.activity ?? [], { paused: !!paused, job: up.find((x) => x.state === 'running')?.title, cap: S?.dailyCap, limit: S?.agentLimit });
   const snapshotCard = `<section class="card">
-    <div class="ov-sh">
-      <h3>Today’s schedule &amp; recent work</h3>
-      <p class="muted sm-t">What Flash is running today and the latest completed work.</p>
-    </div>
+    <div class="ov-day-title"><h3>Flash’s to-do list</h3><div class="status ${now.tone}" title="${esc(`${now.head} · ${now.text}`)}"><i></i><b>${esc(now.head)}</b><span>${esc(now.text)}</span></div></div>
     <div class="ov-day">
       <div class="ov-day-col">
-        <div class="ov-day-h"><b>Scheduled today</b><a href="#/tool/seo/schedules">Schedules →</a></div>
-        ${todayList.length
-          ? `<ul class="ov-mini">${todayList.map((x) => `<li><a href="${x.href}"><span>${esc(x.title)}</span><small>${esc(x.when)}</small></a></li>`).join('')}</ul>`
-          : `<p class="muted sm-t ov-none">Nothing scheduled for today${planOpenN ? ` · <a href="#/tool/seo/plan">${planOpenN} queued on Game plan</a>` : ''}.</p>`}
+        ${head('What Flash will do next', 'The next 5 jobs, and when each one starts', 'plan', 'See full Game plan')}
+        ${up.length
+          ? `<ul class="ov-jobs">${up.map((x) => `<li><a class="ov-job" href="#/tool/seo/plan">${job(x, x.state, `<span class="chip ${TONE[x.state]}${x.state === 'running' ? ' ov-now' : ''}">${esc(upWhen(x))}</span>`)}</a></li>`).join('')}</ul>`
+          : `<p class="muted sm-t ov-none">${paused ? 'Flash is paused, so nothing is planned until you turn it back on.' : 'Nothing is planned yet. Finish Setup and Flash starts.'}</p>`}
       </div>
       <div class="ov-day-col">
-        <div class="ov-day-h"><b>Last work done</b><a href="#/tool/seo/history">History →</a></div>
-        ${recentDone.length
-          ? `<ul class="ov-mini">${recentDone.map((x: any) => `<li><div class="ov-mini-row"><span>${esc(x.text)}</span><small>${esc(shortStamp(x.at))}</small></div></li>`).join('')}</ul>`
-          : `<p class="muted sm-t ov-none">No work completed yet.</p>`}
+        ${head('What Flash finished recently', 'The last 5 jobs, and what came out of each', 'history', 'See full History')}
+        ${did.length
+          ? `<ul class="ov-jobs">${did.map((x) => `<li><a class="ov-job" href="#/tool/seo/history">${job(x, 'done', `<time>${esc(stamp(x.at))}</time>`)}</a></li>`).join('')}</ul>`
+          : `<p class="muted sm-t ov-none">Nothing finished yet.</p>`}
       </div>
     </div>
   </section>`;
@@ -599,7 +570,7 @@ function introOverview(): string {
     </a>`).join('')}</div>
   </section>`;
 
-  return `${D?.running ? auditBar('overview') : ''}${hero}${pendingCard}${snapshotCard}${whatWeDo}${guide}`;
+  return `${D?.running ? auditBar('overview') : ''}${pendingCard}${snapshotCard}${whatWeDo}${guide}`;
 }
 
 function analyticsTab() {
@@ -611,17 +582,16 @@ function analyticsTab() {
 // ---------------------------------------------------------------- Game plan
 /** A new site before its first report (1.5.0): the Game plan is the research steps, in order, and how many improvement
  *  tasks are noted for the report. Nothing is worked until the first report decides. */
-const PASS_ST: Record<string, [string, string]> = { done: ['Done', 'c-green'], running: ['Running', 'c-blue'], queued: ['Starting', 'c-blue'],
-  retry: ['Trying again tomorrow', 'c-yellow'], you: ['Needs you', 'c-yellow'], waiting: ['Waiting', 'c-gray'] };
+const PASS_ST: Record<string, string> = { done: 'c-green', running: 'c-blue', queued: 'c-blue', retry: 'c-yellow', you: 'c-yellow', waiting: 'c-gray' };
 function firstPassPlan(): string {
   const F = D?.firstPass;
   if (!F || F.reportAt || !D?.site?.url) return '';
   const done = F.steps.filter((r: any) => r.status === 'done').length;
   const row = (r: any, i: number) => `<div class="nx ${r.status === 'done' ? 'nx-done' : ''}">
-      <div class="nx-w"><b>${i + 1}. ${esc(r.label)}</b><span>${esc(String(r.detail || (r.status === 'running' ? 'Flash is on it now' : '')).slice(0, 220))}</span></div>
+      <div class="nx-w"><b>${i + 1}. ${esc(r.label)}</b><span>${esc([r.about, passSays(r).detail].filter(Boolean).join(' · ').slice(0, 360))}</span></div>
       <span class="nx-who">${whoAv(r.status === 'you' ? 'you' : 'flash')}<em>${r.status === 'you' ? WHO.you : WHO.flash}</em></span>
       <span class="nx-when">${r.at ? esc(when(r.at)) : ''}</span>
-      <span><span class="chip ${PASS_ST[r.status]?.[1] ?? 'c-gray'}">${PASS_ST[r.status]?.[0] ?? esc(r.status)}</span></span>
+      <span><span class="chip ${PASS_ST[r.status] ?? 'c-gray'}">${esc(passSays(r).when)}</span></span>
     </div>`;
   const need = F.steps.filter((r: any) => r.status === 'you');
   return `<section class="card an-live">${icon('eye', 14)}<div class="grow"><b>Research first: ${done} of ${F.steps.length} steps done.</b>

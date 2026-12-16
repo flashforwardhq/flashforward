@@ -260,14 +260,20 @@ const STEP_WORDS: Record<string, string> = {
   audit: 'Site audit', research: 'Keyword research', questions: 'Buyer questions', ai_check: 'AI answers check', work_task: 'Game plan task',
   gsc_sync: 'Search Console', gsc_chrome: 'Search Console', planner_volumes: 'Keyword Planner', planner_check: 'Keyword Planner', kw_volumes: 'Search sizes',
   publish: 'Publishing', verify_live: 'Live check', check_chrome: 'Chrome check', debug_chrome: 'Debug Chrome', compare: 'Data sources',
-  gsc_read: 'Search Console', research_seeds: 'Keyword research: seeds', kw_planner: 'Keyword Planner', serp_read: 'Google results', first_report: 'The first report',
+  gsc_read: 'Search Console', research_seeds: 'Keyword research: seeds', kw_planner: 'Keyword Planner', serp_read: 'Google results', first_report: 'Your action plan',
   backlink_kit: 'Directory submission kit', backlink_qualify: 'Directory matching', backlink_submit: 'Directory submissions', backlink_badge_fix: 'Directory site badge', backlink_verify: 'Live backlink check',
+  rank_watch: 'Ranking watch', serp_study: 'Competitor study', index_watch: 'Google indexing', review: 'Weekly review', trust_review: 'Trust review', summarize: 'Short versions of fixes', backlink_find: 'Directory listings',
 };
+export const stepWords = (step: string) => STEP_WORDS[step] ?? step.replace(/_/g, ' ');
+/** Never "done work" (1.19.0): setup checks, and runs whose result is its own entry (a publish, its live check). */
+const NOT_WORK = new Set(['check_chrome', 'debug_chrome', 'google_download', 'planner_check', 'publish', 'verify_live', 'summarize']);
 /** Everything SEO & AEO did and the owner decided, newest first, built from the records themselves (runs, approvals,
  *  answers, publishes), so it can't drift from what happened. who: 'flash' or 'you'. */
 export async function history(bid: number, limit = 200) {
   const [runs, items, asks, closed] = await Promise.all([
-    q(`SELECT id, step, status, why, summary, error, coalesce(ended_at, started_at, created_at) AS at FROM runs
+    q(`SELECT id, step, status, why, summary, error, coalesce(ended_at, started_at, created_at) AS at,
+         coalesce(output ? 'carried', false) OR output->>'waitingFor' IS NOT NULL AS partial,
+         CASE WHEN step = 'work_task' THEN (SELECT t.title FROM seo_tasks t WHERE t.business_id = runs.business_id AND t.id::text = runs.input->>'task') END AS task FROM runs
        WHERE business_id = $1 AND tool = 'seo' AND status IN ('done', 'failed') ORDER BY at DESC LIMIT $2`, [bid, limit]),
     q(`SELECT id, status, title, decided_at, payload FROM items WHERE business_id = $1 AND tool = 'seo' AND decided_at IS NOT NULL ORDER BY decided_at DESC LIMIT $2`, [bid, limit]),
     q(`SELECT id, title, ask FROM seo_tasks WHERE business_id = $1 AND ask->>'answer' IS NOT NULL`, [bid]),
@@ -276,7 +282,7 @@ export async function history(bid: number, limit = 200) {
     q(`SELECT t.title, t.status, t.note, t.updated_at AS at FROM seo_tasks t LEFT JOIN items i ON i.id = t.item_id AND i.business_id = t.business_id
        WHERE t.business_id = $1 AND t.status IN ('done', 'dropped') AND (i.status IS NULL OR i.status <> 'discarded') ORDER BY t.updated_at DESC LIMIT $2`, [bid, limit]),
   ]);
-  const ev: { at: string; who: 'flash' | 'you'; text: string; kind: string; ref?: string; undo?: string; report?: string }[] = [];
+  const ev: { at: string; who: 'flash' | 'you'; text: string; kind: string; ref?: string; undo?: string; report?: string; done?: { title: string; detail: string } }[] = [];
   for (const r of runs) {
     if (r.step === 'verify_live' && /Nothing to check/.test(r.summary)) continue;
     if (r.step === 'publish' && /Nothing approved/.test(r.summary)) continue;
@@ -285,15 +291,18 @@ export async function history(bid: number, limit = 200) {
     // Flash did the work even when the owner started it; say so instead of crediting the owner.
     // An audit or research that finished links to its report (reports live under Research).
     const report = r.status === 'done' && (r.step === 'audit' || r.step === 'research' || r.step === 'first_report') ? '#/research' : undefined;
-    ev.push({ at: r.at, who: 'flash', text: /^You /.test(r.why) ? `${text} (you started it)` : text, kind: r.step, report });
+    ev.push({ at: r.at, who: 'flash', text: /^You /.test(r.why) ? `${text} (you started it)` : text, kind: r.step, report,
+      // Finished work only: not a run that stopped part-way and carries on, a failure, or a setup check.
+      ...(r.status === 'done' && !r.partial && !NOT_WORK.has(r.step) && !/^Skipped/.test(r.summary) && { done: { title: r.task ?? head, detail: String(r.summary ?? '').replace(new RegExp(`^${head}: `), '') } }) });
   }
   for (const i of items) {
     const p = i.payload ?? {}, fb = p.feedback;
     if (fb) ev.push({ at: fb.at ?? i.decided_at, who: 'you', kind: 'decide', text: fb.kind === 'edit' ? `Asked for edits on ${p.page ?? i.title}: “${fb.text}”` : `Discarded ${p.page ?? i.title}${fb.text ? `: “${fb.text}”` : ''}${fb.next === 'redo' ? ' (redo it)' : fb.next === 'later' ? ' (try next week)' : ''}` });
     else if (i.status !== 'ready') ev.push({ at: i.decided_at, who: 'you', kind: 'decide', text: `${i.status === 'discarded' ? 'Discarded' : 'Approved'} ${p.page ? `the fix for ${p.page}` : i.title}${p.changes?.length ? ` (${p.changes.length} change${p.changes.length > 1 ? 's' : ''})` : ''}` });
     if (p.publish?.at && p.publish.status !== 'error') ev.push({ at: p.publish.at, who: 'flash', kind: 'publish', ref: i.id, undo: p.publish.status === 'done' && p.publish.mode === 'live' ? i.id : undefined,
+      ...(p.publish.status !== 'failed' && { done: { title: `Published ${p.page ?? i.title}`, detail: p.publish.mode === 'pr' ? 'As a pull request' : 'On your website' } }),
       text: p.publish.status === 'failed' ? `Couldn’t publish ${p.page}: ${p.publish.why}` : `Published ${p.page}${p.publish.commit ? ` (commit ${String(p.publish.commit).slice(0, 7)})` : ''}${p.publish.mode === 'pr' ? ' as a pull request' : ''}` });
-    if (p.live?.at && ['ok', 'missing', 'unchecked'].includes(p.live.status)) ev.push({ at: p.live.at, who: 'flash', kind: 'live', text: p.live.status === 'ok' ? `Checked ${p.page} on the live site: the change is there` : p.live.status === 'missing' ? `${p.page}: the live page still doesn’t show the change` : `${p.page}: published, couldn’t check it by its words` });
+    if (p.live?.at && ['ok', 'missing', 'unchecked'].includes(p.live.status)) ev.push({ at: p.live.at, who: 'flash', kind: 'live', ...(p.live.status === 'ok' && { done: { title: `Checked ${p.page} on the live site`, detail: 'The change is there' } }), text: p.live.status === 'ok' ? `Checked ${p.page} on the live site: the change is there` : p.live.status === 'missing' ? `${p.page}: the live page still doesn’t show the change` : `${p.page}: published, couldn’t check it by its words` });
     if (p.publish?.reverted) ev.push({ at: p.publish.reverted, who: 'you', kind: 'undo', text: `Undid the fix for ${p.page}: the old version is back` });
   }
   for (const t of closed) {

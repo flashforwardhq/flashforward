@@ -6,6 +6,25 @@ Older decisions (before 2026-12-09) are in `GAMEPLAN.md`, `PLAN.md` and `modules
 
 How to add one: date, the decision in plain words, **Why**, and where it's built (version) if it is.
 
+## 2026-12-15
+
+- **SEO's Overview shows the next 5 things Flash will do and when, and the last 5 it finished.** One list whatever the
+  source (first pass, Game plan, scheduled jobs, publishing), steps that need the owner included, SEO work only; what's next
+  opens the Game plan, what's done opens History, each with its own button. **Why:** the owner saw fixed routine times and couldn't tell what was happening. A
+  list across all tools belongs on Home, later. *Built: SEO 1.19.0.*
+- **The SEO Overview has no "How SEO & AEO works" intro card**; it starts with what's waiting for the owner.
+  *Built: SEO 1.19.2.*
+- **"Flash's to-do list" has its own status, for SEO & AEO only**: the job running, how many are queued, or "Working on
+  Social posts" when Flash is busy with another module. **Why:** the top bar's counts every module. *Built: SEO 1.19.2.*
+- **The Overview's block is titled "Flash's to-do list"**, over its two sections (what's next, what's finished), with
+  circles and ticks. **Why:** everyone knows what a
+  to-do list is. *Built: SEO 1.19.2.*
+- **"The first report" is called "Your action plan", and every first-pass step says what it's for.** **Why:** the old
+  name sounded like something to read; what the owner gets is the plan of what to fix first, and why. *Built: SEO 1.19.1.*
+- **Connecting Keyword Planner is decided by plain code; the agent only reports what it sees.** The account the owner
+  chose is kept until it's connected. **Why:** the agent shared the decision, lost the owner's "yes" and asked the
+  same question in a loop. *Built: SEO 1.19.0.*
+
 ## 2026-12-12
 
 - **Chrome or Edge: the owner picks one browser in setup, and everything runs in it** (Claude in Chrome, FlashForward's

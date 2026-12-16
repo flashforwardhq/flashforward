@@ -50,6 +50,7 @@ import { q } from '../../src/db.ts';
 import { firstRun, RETRY_HOUR, FAIL_DAYS } from '../../src/first-run.ts';
 import { businessLoop, inQuiet } from '../../src/loop-settings.ts';
 import { brokenId, connectId } from '../../src/chrome-tasks.ts';
+import { nextDay, nextUp, type Routine } from './lib/next-up.ts';
 import { firstPass, REPORT_PASS, passRows, passNext, FIX_SIGNALS, stuckText, type PassStep } from './lib/first-pass.ts';
 import { runFirstReport } from './lib/first-report.ts';
 import { secretOf, disconnect } from '../../src/connectors.ts';
@@ -72,8 +73,9 @@ import { runAiCheck, aiSource, aiCheckDue } from './lib/ai-check.ts';
 import { runTask, answerTask, itemFeedback, newPageWaits } from './lib/work.ts';
 import * as dl from './lib/downloads.ts';
 import { combineGscExports, GSC_ZIP_LIMIT, gscExportName, readGscExport } from './lib/gsc-export.ts';
-import { accountChoices, accountFromUrl, checkDedicatedPlanner, plannerUrl, PLANNER_URL, readyPlanner, sameName, showPlannerTab,
-  plannerProfile, rememberedPlanner, type PlannerAccount, type PlannerProfile, type PlannerState } from './lib/planner.ts';
+import { accountChoices, checkDedicatedPlanner, plannerUrl, PLANNER_URL, showPlannerTab,
+  plannerProfile, rememberedPlanner, type Chosen, type PlannerAccount, type PlannerProfile, type PlannerState } from './lib/planner.ts';
+import { connectPlanner, lookPrompt, ownerChoice, REPORT_SCHEMA, type Look } from './lib/planner-account.ts';
 import { ADS_SETUP_PHASES, adsSetupNote, adsSetupPhase, plannerFileProblem, type AdsSetupPhase } from './lib/ads-setup.ts';
 import { publishFixes, verifyLive, undoFix, toPublish, BLOCK_TASK, unblockChat, deployChat } from './lib/publish.ts';
 import { runRankWatch, rankHistory, weekOf } from './lib/ranks.ts';
@@ -114,7 +116,7 @@ async function publishState(bid: number, site: S.Site) {
 export const startSeo = (bid: number, step: string, input: Record<string, unknown>, why: string) => startNow(bid, 'seo', step, input, why);
 
 /** Run Claude, showing each page it opens live, and hand each `WORD {json}` line it writes to `on`. */
-async function work(ctx: StepContext, o: Pick<ThinkOptions, 'prompt' | 'chrome' | 'chromeInteraction'>, on: (k: string, o: any) => void, out: any) {
+async function work(ctx: StepContext, o: Pick<ThinkOptions, 'prompt' | 'chrome' | 'chromeInteraction' | 'outputSchema'>, on: (k: string, o: any) => void, out: any) {
   out.items ??= [];
   const r = await ctx.think({
     ...o, tools: '',
@@ -185,46 +187,12 @@ async function savePlanner(bid: number, previous: S.Check | undefined, profile: 
   await syncSetup(bid);
 }
 
-async function checkExtensionPlanner(ctx: StepContext, business: string, previous: S.Check | undefined, saved: PlannerAccount | undefined, choose: string, url?: string): Promise<PlannerState> {
-  let result: any;
-  const retained = typeof previous?.tab === 'string' && /^\d+$/.test(previous.tab) ? previous.tab : '';
-  const requested = accountChoices(previous?.choices).find((row) => row.id === choose && !row.manager);
-  if (choose && choose !== 'current' && !requested) throw new Error('That account selection expired. Check Keyword Planner again.');
-  const r = await work(ctx, {
-    chrome: READ_ONLY_CHROME.filter((tool) => tool !== 'tabs_close_mcp').concat('computer'),
-    prompt: `Connect Google Ads Keyword Planner for the business ${JSON.stringify(business)} using the connected Claude in Chrome profile.
-Call tabs_context_mcp first. Inspect only tabs for ads.google.com or its accounts.google.com sign-in page. Reuse the pending Ads tab ${retained || '(none)'} if it is still open, or a verified matching Planner tab. If needed open ${url ?? saved?.url ?? PLANNER_URL}.
-${saved ? `The remembered account route has ocid=${saved.ocid} and customer ID ${saved.customerId ?? '(unknown)'}. Only use that account unless the owner chooses another.` : ''}
-${requested ? `The owner chose advertiser customer ID ${requested.id}. Select only that row if it is an exact match.` : 'In the picker, select a row automatically only if it matches the remembered customer ID or, with no remembered account, is the only non-manager row whose name exactly matches the business.'}
-Otherwise leave the picker open and return the account rows. When signed out, leave sign-in open and report signed_out. If you are on an Ads overview and can see a clearly labeled Keyword Planner link for the same account, open it. Only navigate, read, select an authorized account or open Keyword Planner. Never enter credentials or click anything that changes campaigns, billing or account settings.
-Report ready only after seeing Discover new keywords or Get search volume and forecasts. Use the actual account-scoped URL and current tab ID from tabs_context_mcp. Do not close the tab.
-When Google Ads shows no account to open instead (it offers "New Google Ads account", "Welcome to Google Ads", a first campaign or "Switch to Expert Mode"), report no_ads_account; when it asks for payment or billing details, report billing; when it says the account is suspended, report suspended. Don't click anything on those pages: the owner does them. Put up to 300 characters of the page's visible heading and message in "page".
-Return one line: PLANNER {"status":"ready|choose_account|signed_out|needs_browser|no_ads_account|billing|suspended","page":"<visible heading and message, when not ready>","tab":"<numeric tab id>","url":"<current Planner URL if ready>","name":"<account name as shown>","picked":"<customer ID if you clicked its row>","choices":[{"id":"000-000-0000","name":"<visible account name>","manager":false}]}.
-${DATA}`,
-  }, (key, value) => { if (key === 'PLANNER') result = value; }, { items: [] });
-  if (!result && !r.ok) throw new Error(await chromeDown(r));
-  const tab = /^\d+$/.test(String(result?.tab ?? '')) ? String(result.tab) : retained || undefined;
-  if (result?.status === 'ready' && typeof result.name === 'string') {
-    const candidate = accountFromUrl(result.url, result.name);
-    if (candidate) {
-      const picked = typeof result.picked === 'string' && /^\d{3}-\d{3}-\d{4}$/.test(result.picked) ? result.picked : undefined;
-      const confirmed = choose === 'current' && (previous?.offered as PlannerAccount | undefined)?.ocid === candidate.ocid;
-      if (confirmed || requested?.id && requested.id === picked || saved?.ocid === candidate.ocid ||
-          saved?.customerId && saved.customerId === picked || !saved && sameName(candidate.name, business) ||
-          url && new URL(url).searchParams.get('ocid') === candidate.ocid) {
-        return readyPlanner({ ...candidate, customerId: picked ?? saved?.customerId }, tab);
-      }
-      return { ok: false, phase: 'confirm_account', offered: candidate, tab,
-        note: 'Keyword Planner is open for ' + (candidate.name || 'an Ads account') + '. Confirm this account for your business.' };
-    }
-  }
-  if (result?.status === 'choose_account') return { ok: false, phase: 'choose_account', tab, choices: accountChoices(result.choices), note: 'Which Google Ads account should Flash remember for this business?' };
-  if (result?.status === 'signed_out') return { ok: false, phase: 'signed_out', tab, note: 'Sign in to Google in the Chrome tab I left open, then select Continue.' };
-  // No Ads account, its payment page or a suspended account (1.14.0): the agent's status, else the page's own words.
-  const setup: AdsSetupPhase | undefined = ADS_SETUP_PHASES.includes(result?.status) ? result.status : adsSetupPhase(String(result?.page ?? '').slice(0, 300));
-  if (setup) return { ok: false, phase: setup, tab, note: adsSetupNote(setup) };
-  return { ok: false, phase: 'needs_browser', tab, note: 'Open Tools → Planning → Keyword Planner in the business’s Ads account, then select Continue.' };
-}
+/** One look at Google Ads in the owner's Chrome: the agent reports, lib/planner-account.ts decides. */
+const lookAtPlanner = (ctx: StepContext) => async (at: Look) => {
+  const r = await work(ctx, { chrome: READ_ONLY_CHROME.concat('computer'), prompt: lookPrompt(at, DATA), outputSchema: REPORT_SCHEMA }, () => {}, { items: [] });
+  if (!r.ok) throw new Error(await chromeDown(r));
+  return r.text;
+};
 
 async function saveGscExport(bid: number, site: S.Site, property: string, source: 'chrome', reports: ReturnType<typeof readGscExport>[]) {
   const data = combineGscExports(reports);
@@ -429,6 +397,14 @@ async function passState(bid: number, site: S.Site) {
     // A run that stopped for Google's pace (1.17.0) isn't done: it shows as carrying on, with when.
     last[p.step] = done ?? (await S.lastRun(bid, p.step).then((r: any) => r && { status: r.status === 'done' && r.output?.carried ? 'queued' : r.status, summary: r.summary, error: r.error, carried: !!r.output?.carried, at: r.ended_at ?? r.started_at ?? r.created_at }));
   }
+  // When each waiting job runs, and how far a step got before it stopped for Google's pace (1.19.0).
+  for (const [step, r] of Object.entries(last)) {
+    if (!r || r.status === 'done') continue;
+    const [x] = await q(`SELECT (SELECT min(run_at) FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = $2 AND status = 'queued') AS next,
+      (SELECT summary FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = $2 AND status = 'done' AND output ? 'carried' ORDER BY id DESC LIMIT 1) AS carried`, [bid, step]);
+    if (x?.next) r.next = new Date(x.next).toISOString();
+    if (x?.carried) r.progress = String(x.carried).split('. Flash reads Google')[0].replace(/^[^:]*: /, '');
+  }
   const failing = new Set((await q(`SELECT payload->>'step' AS step FROM tasks WHERE business_id = $1 AND id LIKE 't-failing-seo-%' AND status <> 'done'`, [bid])).map((r: any) => r.step));
   const [n] = await q(`SELECT count(*)::int AS n FROM seo_tasks WHERE business_id = $1 AND status = 'noted'`, [bid]);
   if (site.first_report_at) return { reportAt: site.first_report_at, steps: passRows(REPORT_PASS, last, failing), noted: n?.n ?? 0 };
@@ -440,7 +416,7 @@ async function passState(bid: number, site: S.Site) {
   const reasons: Record<string, string> = Object.fromEntries(Object.entries(last).filter(([, r]) => r?.carried).map(([st, r]) => [st, String(r.summary ?? '')]));
   if (Object.values(last).some((r) => r?.status === 'queued'))
     for (const w of (await loopState(bid))?.waiting ?? []) if (w.tool === 'seo') reasons[w.step] ??= w.reason;
-  const more0: { pauses?: Record<string, string> } = {};
+  const more0: { pauses?: Record<string, string>; pauseUntil?: Record<string, string> } = {};
   const google = await gp.googleWait();
   const at = google ? google.until.toLocaleTimeString('en-GB', { timeZone: l.tz, hour: '2-digit', minute: '2-digit' }) : '';
   const pauses = google ? Object.fromEntries([...gp.GOOGLE_READERS].map((st) => [st, `Starts at ${at}: ${google.why}`])) : undefined;
@@ -451,12 +427,58 @@ async function passState(bid: number, site: S.Site) {
   for (const [st, r] of Object.entries(last)) {
     const until = r && limitOf(r);
     if (!until) continue;
+    (more0.pauseUntil ??= {})[st] = until.toISOString();
     const when = until.toLocaleTimeString('en-GB', { timeZone: l.tz, hour: '2-digit', minute: '2-digit' });
     (more0.pauses ??= {})[st] = until.getTime() > Date.now() ? `Starts at ${when}: your agent (${agentName(r.error)}) hit its usage limit, which resets then. Flash carries on by itself.`
       : `Starting at Flash’s next check: your agent’s usage limit reset at ${when}.`;
   }
-  const more = { gate: await passGate(bid, site), reasons, stuck: new Set<string>(stuck?.payload?.steps ?? []), quietUntil: inQuiet(l) ? l.quiet.to : undefined, pauses: { ...(pauses ?? {}), ...(more0.pauses ?? {}) } };
-  return { reportAt: site.first_report_at, steps: passRows(REPORT_PASS, last, failing, more), noted: n?.n ?? 0 };
+  const more = { gate: await passGate(bid, site), reasons, stuck: new Set<string>(stuck?.payload?.steps ?? []), quietUntil: inQuiet(l) ? l.quiet.to : undefined, pauses: { ...(pauses ?? {}), ...(more0.pauses ?? {}) }, pauseUntil: more0.pauseUntil };
+  const steps = passRows(REPORT_PASS, last, failing, more), report = steps.find((r) => r.step === 'first_report');
+  if (report?.about && n?.n) report.about += ` · ${n.n} improvement${n.n > 1 ? 's' : ''} noted so far`;
+  return { reportAt: site.first_report_at, steps, noted: n?.n ?? 0 };
+}
+
+/** The Overview's Next 5 (1.19.0, lib/next-up.ts). The routines here are the ones plan() queues, at the same times. */
+async function upNext(bid: number, site: S.Site, pass: Awaited<ReturnType<typeof passState>>, plan: any[], publish: Awaited<ReturnType<typeof publishState>>) {
+  const now = new Date();
+  const [loop, biz, rows, questions, conn] = await Promise.all([loopState(bid), store.getBusinessRow(bid),
+    q(`SELECT step, status, run_at, why, input FROM runs WHERE business_id = $1 AND tool = 'seo' AND status IN ('queued', 'running') ORDER BY run_at, id`, [bid]),
+    S.liveQuestions(bid), data.connected(bid)]);
+  if (!loop) return [];
+  const jobs = rows.map((r: any) => {
+    const t = r.step === 'work_task' ? plan.find((x) => Number(x.id) === Number(r.input?.task)) : null;
+    return { step: r.step, status: r.status, run_at: r.run_at, now: r.input?.now === true || !!seo.steps[r.step]?.anytime, thinks: !!seo.steps[r.step]?.thinks,
+      title: t?.title ?? (r.step === 'publish' ? 'Publish the changes you approved' : r.step === 'verify_live' ? 'Check your changes on the live site' : S.stepWords(r.step)),
+      detail: t ? 'Game plan' : r.why === 'You asked' ? 'You started it' : r.why, task: t ? Number(t.id) : undefined };
+  });
+  // What already ran for its week or day: the same keys plan() queues them under.
+  const keys = { audit: `seo.audit:${bid}:${isoWeek()}`, rank: `seo.rank_watch:${bid}:${weekOf()}`, index: `seo.index_watch:${bid}:${weekOf()}`, review: `seo.review:${bid}:${weekOf()}`,
+    study: `seo.serp_study:${bid}:${weekOf()}`, gsc: `seo.${site.gsc_via === 'key' ? 'gsc_sync' : 'gsc_chrome'}:${bid}:${today()}`, ai: `seo.ai_check:${bid}:${today()}` };
+  const ran = new Set((await q(`SELECT dedupe_key AS k FROM runs WHERE business_id = $1 AND dedupe_key = ANY($2)`, [bid, Object.values(keys)])).map((r: any) => r.k));
+  const lastDone = Object.fromEntries((await q(`SELECT step, max(ended_at) AS at FROM runs WHERE business_id = $1 AND tool = 'seo' AND status = 'done' GROUP BY step`, [bid])).map((r: any) => [r.step, new Date(r.at)])) as Record<string, Date>;
+  const left = new Set((pass && !pass.reportAt ? pass.steps : []).filter((r) => r.status !== 'done').map((r) => r.step));
+  const routines: Routine[] = [];
+  const add = (step: string, title: string, every: string, at: Date | null, after?: string) => { if (at && !left.has(step)) routines.push({ step, title, every, at, after, thinks: !!seo.steps[step]?.thinks }); };
+  const monday = (d: Date) => d.getDay() === 1, sunday = (d: Date) => d.getDay() === 0, since = (d: Date, last: Date) => d.getTime() - last.getTime() > 21 * 864e5;
+  const targets = (await q(`SELECT 1 FROM seo_keywords WHERE business_id = $1 AND status = 'target' LIMIT 1`, [bid])).length > 0;
+  if (site.url && site.source && lastDone.audit) {
+    add('audit', 'Site audit', 'Every Sunday', nextDay(now, 20, sunday, ran.has(keys.audit)));
+    const last = await S.lastRun(bid, 'trust_review');
+    if (!last || last.status === 'done') add('trust_review', 'Trust review', 'Every month', nextDay(now, 12, (d) => sunday(d) && (!last || d.getDate() <= 7 && since(d, new Date(last.ended_at))), false, 19));
+  }
+  if (site.url && lastDone.research && (site.first_pass !== 'report' || site.first_report_at))
+    add('research', 'Keyword research', 'Every month', nextDay(now, 10, (d) => d.getDay() === 2 && d.getDate() <= 7 && since(d, lastDone.research)));
+  if (site.url && site.gsc_property) add('index_watch', 'Google indexing', 'Every Monday', nextDay(now, 9, monday, ran.has(keys.index)));
+  if (site.url && targets && lastDone.rank_watch) add('rank_watch', 'Ranking watch', 'Every Monday', nextDay(now, 10, monday, ran.has(keys.rank)));
+  if (site.url && targets && lastDone.rank_watch && lastDone.serp_study) add('serp_study', 'Competitor study', 'Every Monday', nextDay(now, 10, monday, ran.has(keys.study)), 'Ranking watch');
+  if (site.url && targets && (site.first_report_at || lastDone.review)) add('review', 'Weekly review', 'Every Monday', nextDay(now, 11, monday, ran.has(keys.review)));
+  if (site.gsc_property && ['key', 'chrome'].includes(site.gsc_via)) add(site.gsc_via === 'key' ? 'gsc_sync' : 'gsc_chrome', 'Search Console numbers', 'Every night', nextDay(now, 21, () => true, ran.has(keys.gsc)));
+  if (questions.length && lastDone.ai_check && (conn.dataforseo || conn.treg || conn.debug_chrome)) {
+    const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    add('ai_check', 'AI answers check', 'Every 3 days', nextDay(now, 19, (d) => Math.round((day(d) - day(lastDone.ai_check)) / 864e5) >= 3, ran.has(keys.ai)));
+  }
+  return nextUp({ now, loop: loop.settings, used: loop.used, off: biz?.settings?.tools?.seo === false, jobs, pass: pass && !pass.reportAt ? pass.steps : null, passSteps: REPORT_PASS, alias: PASS_ALSO,
+    tasks: plan.filter((t) => !t.draft), publish: site.publish && !site.publish_paused ? publish : undefined, routines });
 }
 
 // ---------------------------------------------------------------- a new site's first pass (1.16.0, owner's call 2026-12-11)
@@ -596,7 +618,7 @@ const everDone = async (bid: number, step: string) =>
 export const seo: Tool = {
   id: 'seo', name: 'SEO & AEO',
   // This module's version: bump it with every change here (AGENTS.md → Versions). Changes: CHANGELOG.md in this folder.
-  version: '1.18.3', requires: '1.16.2',
+  version: '1.20.0', requires: '1.16.2',
   steps: {
     google_download: {
       label: 'Checking Chrome downloads', manual: true, thinks: true, timeoutMs: 3 * 60_000,
@@ -673,7 +695,7 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
     },
 
     planner_check: {
-      label: 'Connecting Keyword Planner', thinks: true, manual: true, timeoutMs: 4 * 60_000,
+      label: 'Connecting Keyword Planner', thinks: true, manual: true, timeoutMs: 6 * 60_000,
       async run(ctx) {
         const bid = ctx.business!;
         const [business, site, agent] = await Promise.all([store.getBusinessRow(bid), S.getSite(bid), savedAgent()]);
@@ -685,14 +707,23 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
         const saved = rememberedPlanner(previous, profile);
         const url = ctx.input?.url ? plannerUrl(ctx.input.url) : undefined;
         const choose = typeof ctx.input?.choose === 'string' ? ctx.input.choose : '';
-        if (choose && (pending?.at !== ctx.input?.check ||
-            (choose === 'current' ? pending?.phase !== 'confirm_account' :
-              !accountChoices(pending?.choices).some((row) => row.id === choose && !row.manager)))) {
-          throw new Error('That choice changed. Check the current Keyword Planner tab and try again.');
+        // Pressed twice, or Flash connected it meanwhile: the account is already the one they chose.
+        if (choose && previous?.ok && saved && (choose === saved.customerId || !!ctx.input?.ocid && ctx.input.ocid === saved.ocid)) {
+          return { summary: previous.note ?? 'Connected.', output: { waitingFor: null } };
         }
-        ctx.progress({ items: [{ k: 'note', text: 'Looking for the saved Google Ads account and any open Keyword Planner tabs.' }] });
-        const outcome = profile === 'claude' ? await checkExtensionPlanner(ctx, business.name, pending, saved, choose, url) :
-          await checkDedicatedPlanner({ business: business.name, previous: pending, saved, choose, url, signal: ctx.signal });
+        // A customer ID names its account whenever it was pressed; "current" only counts for the account it was shown for.
+        const offered = pending?.phase === 'confirm_account' ? pending.offered as PlannerAccount | undefined : undefined;
+        if (choose && !(choose === 'current' ? offered && (pending?.at === ctx.input?.check || offered.ocid === ctx.input?.ocid)
+          : accountChoices(pending?.choices).some((row) => row.id === choose && !row.manager))) {
+          throw new Error('That choice changed. Choose the account again from the list on this card.');
+        }
+        const chosen = ownerChoice({ previous: pending, saved, choose, url });
+        // Kept before Chrome opens, so a sign-in, a Chrome problem or Continue never asks for it again.
+        if (chosen && (choose || url)) await S.setCheck(bid, 'planner', { ...(previous?.profile === profile ? previous : { ok: false, remembered: previous?.remembered }), profile, chosen });
+        ctx.progress({ items: [{ k: 'note', text: chosen ? `Opening Keyword Planner for ${chosen.name || 'your account'}.` : 'Looking for your Google Ads account in Chrome.' }] });
+        const outcome = profile === 'claude'
+          ? await connectPlanner({ business: business.name, saved, chosen, choices: accountChoices(pending?.choices), signal: ctx.signal, look: lookAtPlanner(ctx) })
+          : await checkDedicatedPlanner({ business: business.name, previous: pending, saved, chosen, justChose: !!(choose || url), signal: ctx.signal });
         if (!outcome) throw new Error('Open Keyword Planner and try again.');
         const { context, ...result } = outcome as PlannerState & { context?: string };
         if (context && result.phase === 'needs_browser') {
@@ -702,7 +733,7 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
           }
         }
         ctx.signal.throwIfAborted();
-        await savePlanner(bid, previous, profile, result);
+        await savePlanner(bid, previous, profile, { ...result, chosen: result.ok ? undefined : chosen });
         return { summary: result.note, output: { waitingFor: result.ok ? null : result.phase } };
       },
     },
@@ -1319,10 +1350,13 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
       at: last.finished_at, pages: last.pages, pass: last.pass, warn: last.warn, fail: last.fail, summary: last.summary, doc: last.doc,
       checks: byCheck(results), trend: runs.slice().reverse().map((a: any) => ({ at: a.finished_at, pass: a.pass, total: a.pass + a.warn + a.fail })),
     } : null;
+    const [pass, pub, history] = [await passState(bid, site), await publishState(bid, site), await S.history(bid)];
     return {
+      // The Overview: what Flash does next, and the last work it finished (1.19.0).
+      up: await upNext(bid, site, pass, plan, pub), lastDone: history.filter((e) => e.done).slice(0, 5).map((e) => ({ at: e.at, ...e.done })),
       setup, hints: hint,
       site: { ...site, research_work: undefined, folder: site.folder.replace(homedir(), '~') },
-      firstPass: await passState(bid, site),
+      firstPass: pass,
       stage: await S.stageOf(bid, site),
       computer: { extension: claudeExtension(), chrome: !!dbg.chromePath(), agent: agentId,
         // The app's Chrome chain (app 1.10.0): what's missing for Flash to work in Chrome, and the next thing to fix.
@@ -1333,8 +1367,8 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
       health, plan, running, sources: await data.connected(bid), market: data.marketOf(site.goals?.market).name,
       compare: await S.lastRun(bid, 'compare'), plannerRun: await S.lastRun(bid, 'planner_volumes'),
       kw: await keywordState(bid),
-      publish: await publishState(bid, site),
-      history: await S.history(bid),
+      publish: pub,
+      history,
       brand: await S.brandNames(bid),
       indexing: { ...indexing, run: indexRun },
       review: await S.lastRun(bid, 'review'),
@@ -1431,10 +1465,10 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
           !business || check?.profile !== profile || check.ok || !check.tab ||
           check.at !== body.check || await S.stepRunning(bid, 'planner_check')) return { changed: false };
       const result = await checkDedicatedPlanner({ business: business.name, previous: check,
-        saved: rememberedPlanner(check, profile), observe: true, signal: AbortSignal.timeout(8000) });
+        saved: rememberedPlanner(check, profile), chosen: check.chosen as Chosen | undefined, observe: true, signal: AbortSignal.timeout(8000) });
       const latest = (await S.getSite(bid)).checks.planner;
       if (!result || latest?.at !== check.at || await S.stepRunning(bid, 'planner_check')) return { changed: false };
-      await savePlanner(bid, check, profile, result);
+      await savePlanner(bid, check, profile, { ...result, chosen: result.ok ? undefined : check.chosen as Chosen | undefined });
       return { changed: true };
     },
     /** Phase 6: Resume after a pause (Setup), publishing what's approved now. */
