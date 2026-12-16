@@ -6,6 +6,12 @@ Older decisions (before 2026-12-09) are in `GAMEPLAN.md`, `PLAN.md` and `modules
 
 How to add one: date, the decision in plain words, **Why**, and where it's built (version) if it is.
 
+## 2026-12-16
+
+- **Draft at most two new pages per business day alongside the monthly limit.** Revisions use the existing page allowance. **Why:** keep the pace of new pages manageable. *SEO 1.21.0.*
+- **Prioritize answered tasks in reply order and protect runs for scheduled work.** **Why:** Flash can act on replies promptly while leaving room for recurring checks. *SEO 1.21.0.*
+- **Give all Game plan tasks one schedule in plan order, 15 minutes apart from the end of quiet hours.** Keep recurring jobs at their own times and catch up after sleep. **Why:** separate morning and afternoon slots left Flash idle for hours. *SEO 1.21.0.*
+
 ## 2026-12-15
 
 - **SEO's Overview shows the next 5 things Flash will do and when, and the last 5 it finished.** One list whatever the

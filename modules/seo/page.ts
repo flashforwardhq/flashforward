@@ -139,7 +139,7 @@ function planRows(): any[] {
     const time = at ? at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '';
     return { id: t.id, what: t.title, why: t.why, who: t.who, impact: t.impact, pages: t.pages, steps: t.steps, proof: t.proof, kind: t.kind, draft: t.draft, item: t.item_id, note: t.note,
       when: pub === 'pubfail' || pub === 'pubblock' || pub === 'deployblock' ? 'When you’ve looked' : pub ? 'Now' : t.status === 'doing' ? 'Now' : t.status === 'you' ? 'When you’ve replied'
-        : at ? `${dayName(local)}, ${time}` : t.due ? dayName(t.due) : 'No date',
+        : t.schedule ? upWhen(t.schedule) : at ? `${dayName(local)}, ${time}` : t.due ? dayName(t.due) : 'No date',
       st, week: !t.due || new Date(`${t.due}T12:00:00`) <= eow };
   });
 }
@@ -413,6 +413,7 @@ function introOverview(): string {
   const now = flashNow(S?.activity ?? [], { paused: !!paused, job: up.find((x) => x.state === 'running')?.title, cap: S?.dailyCap, limit: S?.agentLimit });
   const snapshotCard = `<section class="card">
     <div class="ov-day-title"><h3>Flash’s to-do list</h3><div class="status ${now.tone}" title="${esc(`${now.head} · ${now.text}`)}"><i></i><b>${esc(now.head)}</b><span>${esc(now.text)}</span></div></div>
+    ${scheduleNotice()}
     <div class="ov-day">
       <div class="ov-day-col">
         ${head('What Flash will do next', 'The next 5 jobs, and when each one starts', 'plan', 'See full Game plan')}
@@ -600,6 +601,10 @@ function firstPassPlan(): string {
     <section><div class="sec-h"><h2>The first pass</h2><span class="muted sm-t">Each step starts when the one before it is done</span></div>
       <div class="card nx-list"><div class="nx nx-h"><span>Step</span><span>Who</span><span>When</span><span>Status</span></div>${F.steps.map(row).join('')}</div></section>`;
 }
+function scheduleNotice() {
+  return D?.scheduleNote ? `<p class="muted sm-t">${esc(D.scheduleNote)}</p>` : '';
+}
+
 function plan() {
   const pass = firstPassPlan();
   if (pass) return pass;
@@ -637,7 +642,7 @@ function plan() {
       <div class="card nx-list">${head}${shown.map(row).join('')}
         ${left ? `<button class="nx-more" data-act="seoPlanMore">Show ${Math.min(10, left)} more <span class="muted">· ${left} left</span></button>` : ''}</div></section>` : '';
   const note = `<p class="muted sm-t ch-note">Flash audits every Sunday night and adds new tasks from what it finds; a task closes by itself when its check passes. Last audit: ${esc(auditWhen())}.</p>`;
-  return `${auditBar('plan')}${ask}${week}${next}${note}`;
+  return `${auditBar('plan')}${scheduleNotice()}${ask}${week}${next}${note}`;
 }
 
 // What a piece of Game plan work is, step by step, in plain words. Built from the kind of work it is.

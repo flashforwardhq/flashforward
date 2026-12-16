@@ -82,11 +82,10 @@ that's stopped or fails is tried again the next morning from 09:00, and after 3 
 
 ### When Game plan tasks run (`lib/store.ts → scheduleTasks`)
 
-- **Tasks that need the owner** (`who` is `you` or `both`) first, as soon as possible: up to **10 a day**, from 10:00,
-  20 minutes apart. Each becomes a question or a to-do in Ready for you on its run.
-- **Flash's own tasks** after: **4 a day** (14:00, 15:00, 16:00, 17:00), high impact first.
-- The audit's "week" for a task is a deadline, not a start date: nothing waits for it.
-- A task Flash already started or asked about keeps its time; a new audit re-times the rest.
+- Everyone shares one schedule, in Game plan order. Slots start when quiet hours end on the business clock,
+  every 15 minutes until quiet hours begin. With quiet hours off the schedule runs all day from midnight.
+- Each time is the earliest start. Overdue tasks keep their place after sleep. A new audit appends work.
+- A task's due week is its deadline. Scheduled checks keep their own times.
 - `plan()` (in `module.ts`) starts the next task whose time has come, one at a time, never during an audit or
   research. "Start now" in a task's Details starts it at once.
 

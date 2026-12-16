@@ -4,6 +4,15 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a check, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.21.0 (2026-12-16)
+
+- Count up to two new page drafts per business day alongside the monthly allowance. Save capacity for scheduled jobs and wait out agent usage limits.
+- Owner-only tasks go to Ready for you without an agent run. Answers and requested revisions take priority.
+- The Overview and Game plan share start times and explain daily limits and reservations.
+- Game plan tasks share 15-minute slots from the end of quiet hours. Start now reuses queued work.
+- After failures on three different days Flash asks for a retry.
+- Stopped or interrupted jobs step aside. Changes requested during a draft survive later progress saves.
+
 ## 1.20.0 (2026-12-16)
 
 Needs app 1.16.2. **Flash's to-do list and the first pass know about the limits shown since app 1.16.2.**

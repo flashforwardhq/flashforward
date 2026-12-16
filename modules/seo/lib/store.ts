@@ -10,6 +10,9 @@
 //   seo_keywords / seo_questions / seo_ai_runs   targets, buyer questions, and each engine's answer to each question
 // Task timing (scheduleTasks) lives here too, so plan() and the audit use the same rule.
 import { q, tx } from '../../../src/db.ts';
+import { agentLimit } from '../../../src/agents.ts';
+import { putTask, setTask } from '../../../src/store.ts';
+import { businessLoop, startOfDay } from '../../../src/loop-settings.ts';
 import { siteStage } from './stage.ts';
 
 export type Check = { ok: boolean; note?: string; at: string; [k: string]: unknown };
@@ -210,13 +213,13 @@ export async function holdingTasks(bid: number) {
  */
 export async function addTasks(bid: number, tasks: PlanTask[], o: { item?: string; audit?: number; from?: string }) {
   const hold = o.from !== 'followup' && (await holdingTasks(bid));
-  let pos = 0;
+  let pos = Number((await q('SELECT coalesce(max(position), -1) + 1 AS next FROM seo_tasks WHERE business_id=$1', [bid]))[0].next);
   for (const t of tasks) {
     await q(`INSERT INTO seo_tasks (business_id, title, why, steps, proof, who, kind, impact, pages, check_id, due, item_id, audit_id, position, status, found_by)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
     [bid, t.title, t.why, JSON.stringify(t.steps), t.proof, t.who, t.kind, t.impact, JSON.stringify(t.pages), t.check_id, t.due, o.item ?? null, o.audit ?? null, pos++, hold ? 'noted' : 'todo', o.from ?? (o.audit ? 'audit' : '')]);
   }
-  if (!hold) await scheduleTasks(bid, { all: true });
+  if (!hold) await scheduleTasks(bid);
 }
 /** The tasks written down during the first pass, for the first report. */
 export async function notedTasks(bid: number) {
@@ -225,35 +228,34 @@ export async function notedTasks(bid: number) {
 }
 
 // ---------------------------------------------------------------- working the plan (phase 5)
-/** When tasks run. Owner input first: a task that needs the owner (`you`, `both`) is asked as soon as possible, up to
- *  10 a day, 20 minutes apart from 10:00, so questions never wait behind Flash's own work. Then Flash's own tasks, up to
- *  4 a day (14:00–17:00), high impact first. The audit's week is a deadline, not a start date: nothing waits for it. */
-const ASK_SLOTS = Array.from({ length: 10 }, (_, i) => [10 + Math.floor(i / 3), (i % 3) * 20] as const);
-const WORK_SLOTS = [[14, 0], [15, 0], [16, 0], [17, 0]] as const;
-const RANK: Record<string, number> = { high: 0, medium: 1, low: 2 };
-/** Give open tasks a time. `all`: re-time every task Flash hasn't started (after an audit adds tasks); otherwise only
- *  tasks without one. A task Flash already worked on or asked about keeps its time. */
-export async function scheduleTasks(bid: number, o: { all?: boolean; byPosition?: boolean } = {}) {
-  const rows = await q(`SELECT id, who, impact, status, run_at, ask, worked FROM seo_tasks WHERE business_id = $1 AND status IN ('todo', 'doing', 'you') AND check_id NOT LIKE 'backlinks:%' ORDER BY position, id`, [bid]);
-  const fresh = (r: any) => !r.run_at || (o.all && r.ask == null && !(r.worked ?? []).length && r.status !== 'doing');
-  const kept = rows.filter((r) => !fresh(r));
-  const taken = new Set(kept.map((r) => new Date(r.run_at).getTime()));
-  // `byPosition`: the order the first report gave them (position), instead of high impact first.
-  const todo = rows.filter(fresh).sort((x, y) => o.byPosition ? 0 : (RANK[x.impact] ?? 1) - (RANK[y.impact] ?? 1));
-  const owner = (r: any) => r.who === 'you' || r.who === 'both';
-  const place = (slots: readonly (readonly [number, number])[]) => {
-    const now = new Date();
-    for (let day = 0; day < 60; day++) for (const [h, m] of slots) {
-      const t = new Date(now.getFullYear(), now.getMonth(), now.getDate() + day, h, m, 0, 0);
-      if (t.getTime() < now.getTime() - 60_000 || taken.has(t.getTime())) continue;
-      taken.add(t.getTime());
-      return t;
+/** Slots are earliest starts. Keep assigned times across sleep, delays and later audits. */
+export async function scheduleTasks(bid: number, now = new Date()) {
+  await tx(async c => {
+    const [b] = (await c.query('SELECT settings FROM businesses WHERE id=$1 FOR UPDATE', [bid])).rows;
+    if (!b) return;
+    const loop = businessLoop(b.settings);
+    const rows = (await c.query(`SELECT id, run_at FROM seo_tasks WHERE business_id=$1
+      AND status IN ('todo','doing','you') AND check_id NOT LIKE 'followup:%' AND check_id NOT LIKE 'backlinks:%'
+      ORDER BY position, id FOR UPDATE`, [bid])).rows;
+    const fresh = rows.filter(r => !r.run_at);
+    if (!fresh.length) return;
+    const taken = new Set(rows.filter(r => r.run_at).map(r => +r.run_at));
+    const clock = new Intl.DateTimeFormat('en-GB', { timeZone: loop.tz, hourCycle: 'h23', hour: '2-digit', minute: '2-digit' });
+    const { on, from, to } = loop.quiet;
+    const minute = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3));
+    const anchor = on ? minute(to) : 0;
+    // Walk actual minutes so skipped and repeated local hours work across daylight saving changes.
+    let at = Math.ceil(now.getTime() / 60000) * 60000;
+    for (const task of fresh) {
+      for (;; at += 60000) {
+        const hm = clock.format(at);
+        const quiet = on && from !== to && (from < to ? hm >= from && hm < to : hm >= from || hm < to);
+        if (!quiet && (minute(hm) - anchor) % 15 === 0 && !taken.has(at)) break;
+      }
+      await c.query('UPDATE seo_tasks SET run_at=$2 WHERE id=$1', [task.id, new Date(at)]);
+      at += 15 * 60000;
     }
-    return now;
-  };
-  for (const r of [...todo.filter(owner), ...todo.filter((x) => !owner(x))]) {
-    await q(`UPDATE seo_tasks SET run_at = $3 WHERE business_id = $1 AND id = $2`, [bid, r.id, place(owner(r) ? ASK_SLOTS : WORK_SLOTS)]);
-  }
+  });
 }
 // ---------------------------------------------------------------- History (the History tab)
 const STEP_WORDS: Record<string, string> = {
@@ -340,21 +342,91 @@ export async function ensureNewPageTasks(bid: number) {
   return ks.length;
 }
 
+// A success starts a new failure history. Stops, sleep requeues and provider limits do not use a day.
+export async function checkFailedDays(bid: number) {
+  const rows = await q(`SELECT t.id, t.title, r.error, coalesce(r.ended_at,r.run_at) AS at, b.settings->>'tz' AS tz
+    FROM seo_tasks t JOIN businesses b ON b.id=t.business_id
+    JOIN runs r ON r.business_id=t.business_id AND r.input->>'task'=t.id::text
+    WHERE t.business_id=$1 AND t.status IN ('todo','doing') AND t.replied_at IS NULL
+      AND r.tool='seo' AND r.step='work_task' AND r.status='failed'
+      AND NOT EXISTS (SELECT 1 FROM runs x WHERE x.business_id=$1 AND x.tool='seo' AND x.step='work_task'
+        AND x.input->>'task'=t.id::text AND x.status IN ('done','running','queued') AND x.id > r.id)
+    ORDER BY r.id DESC`, [bid]);
+  const days = new Map<string, Set<number>>();
+  for (const r of rows) {
+    if (agentLimit(r.error, r.at)) continue;
+    const failed = days.get(r.id) ?? new Set<number>();
+    days.set(r.id, failed);
+    if (failed.size >= 3) continue;
+    failed.add(+startOfDay(businessLoop({ tz: r.tz }).tz, r.at));
+    if (failed.size < 3) continue;
+    const id = `t-seo-retry-${bid}-${r.id}`;
+    await putTask(bid, { id, kind: 'fix', title: `${r.title} keeps failing`, tool: 'seo',
+      flow: 'retry_step', step: 'work_task', input: { task: Number(r.id), retry: true }, mins: 2,
+      sub: 'Flash tried on three different days. Check the task and try again when ready.' });
+    await setTask(bid, id, 'open');
+    await q(`UPDATE seo_tasks SET status='you', note='Waiting for you to retry in Ready for you'
+      WHERE business_id=$1 AND id=$2 AND status IN ('todo','doing') AND replied_at IS NULL`, [bid,r.id]);
+  }
+}
+
+// A job explicitly moved by the owner owns its new time, but only occupies the lane once due.
+export async function gameTaskBusy(bid: number) {
+  const [busy] = await q(`SELECT 1 FROM runs WHERE business_id=$1 AND tool='seo' AND step='work_task'
+    AND (status='running' OR (status='queued' AND run_at <= now())) LIMIT 1`, [bid]);
+  return Boolean(busy);
+}
+
 /** The next open task whose time has come (one tied to an approval still waiting isn't). */
 export async function dueTask(bid: number) {
+  await q(`UPDATE seo_tasks t SET run_at=r.run_at, status='todo', replied_at=NULL, note='Rescheduled by you'
+    FROM runs r WHERE r.business_id=$1 AND t.business_id=r.business_id AND r.tool='seo' AND r.step='work_task'
+      AND r.input->>'task'=t.id::text AND r.input->>'now'='true' AND r.status='queued' AND r.run_at > now()
+      AND t.status IN ('todo','doing') AND t.run_at IS DISTINCT FROM r.run_at`, [bid]);
+  // A terminal job keeps its queue key forever. Move its original due slot aside once.
+  // A sleep retry is still queued, and a later reply or explicit postponement owns its new time.
+  await q(`WITH last_job AS (
+    SELECT DISTINCT ON (input->>'task') input->>'task' AS task, status, created_at, coalesce(ended_at, run_at) AS ended
+    FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = 'work_task'
+    ORDER BY input->>'task', id DESC
+  )
+  UPDATE seo_tasks t SET status = 'todo', updated_at = now(), replied_at = NULL,
+    run_at = (date_trunc('day', j.ended AT TIME ZONE coalesce(b.settings->>'tz','Asia/Kolkata')) + interval '1 day')
+      AT TIME ZONE coalesce(b.settings->>'tz','Asia/Kolkata'),
+    note = CASE WHEN j.status = 'skipped' THEN 'Stopped' ELSE 'Interrupted' END || ': waiting until the next day'
+  FROM last_job j, businesses b
+  WHERE t.business_id = $1 AND b.id = $1 AND t.id::text = j.task AND j.status IN ('skipped','failed')
+    AND t.status IN ('todo','doing') AND t.run_at <= j.ended AND (t.replied_at IS NULL OR t.replied_at <= j.created_at) AND t.note <> 'Waiting for the agent usage limit to reset'
+    AND t.check_id NOT LIKE 'followup:%' AND t.check_id NOT LIKE 'backlinks:%'`, [bid]);
   // A task left 'doing' by a run that didn't finish (a restart) goes back to the queue.
   // (Follow-ups on the owner's comments are run by core.follow_up, not here: check_id 'followup:<id>'.)
-  if (!(await stepRunning(bid, 'work_task'))) await q(`UPDATE seo_tasks SET status = 'todo' WHERE business_id = $1 AND status = 'doing' AND check_id NOT LIKE 'followup:%' AND check_id NOT LIKE 'backlinks:%'`, [bid]);
-  const [r] = await q(`SELECT t.id, t.worked, t.ask, t.run_at, t.title FROM seo_tasks t LEFT JOIN items i ON i.id = t.item_id AND i.business_id = t.business_id
+  if (!(await gameTaskBusy(bid))) await q(`UPDATE seo_tasks SET status = 'todo' WHERE business_id = $1 AND status = 'doing' AND check_id NOT LIKE 'followup:%' AND check_id NOT LIKE 'backlinks:%'`, [bid]);
+  const [r] = await q(`SELECT t.id, t.worked, t.ask, t.run_at, t.title,
+            (SELECT max(id) FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = 'work_task'
+              AND status NOT IN ('queued','running') AND input->>'task' = t.id::text) AS last_job FROM seo_tasks t LEFT JOIN items i ON i.id = t.item_id AND i.business_id = t.business_id
             WHERE t.business_id = $1 AND t.status = 'todo' AND t.check_id NOT LIKE 'followup:%' AND t.check_id NOT LIKE 'backlinks:%' AND t.run_at <= now() AND (t.item_id IS NULL OR i.status IS NULL OR i.status NOT IN ('ready', 'discarded'))
-            ORDER BY t.run_at, t.position LIMIT 1`, [bid]);
+            ORDER BY t.replied_at NULLS LAST, t.run_at, t.position, t.id LIMIT 1`, [bid]);
   return r ?? null;
 }
 export async function getTask(bid: number, id: number) {
   const [r] = await q(`SELECT *, to_char(due, 'YYYY-MM-DD') AS due FROM seo_tasks WHERE business_id = $1 AND id = $2`, [bid, id]);
   return r ?? null;
 }
-export async function patchTask(bid: number, id: number, p: { status?: string; ask?: unknown; worked?: string[]; note?: string; run_at?: Date | null; feedback?: unknown[] }) {
+type TaskPatch = { status?: string; ask?: unknown; worked?: string[]; note?: string; run_at?: Date | null; feedback?: unknown[]; replied_at?: Date | null };
+
+export async function patchTask(bid: number, id: number, p: TaskPatch) {
+  await writeTask(bid, id, p, q);
+}
+
+/** Read and merge under the same row lock so a progress save and an owner decision cannot overwrite each other. */
+export async function mergeTask(bid: number, id: number, change: (current: any) => TaskPatch) {
+  return tx(async c => {
+    const [current] = (await c.query('SELECT * FROM seo_tasks WHERE business_id=$1 AND id=$2 FOR UPDATE', [bid, id])).rows;
+    if (current) await writeTask(bid, id, change(current), (sql, args) => c.query(sql, args));
+  });
+}
+
+async function writeTask(bid: number, id: number, p: TaskPatch, write: (sql: string, args: unknown[]) => Promise<unknown>) {
   const sets: string[] = [];
   const vals: unknown[] = [bid, id];
   for (const [k, v] of Object.entries(p)) {
@@ -362,7 +434,7 @@ export async function patchTask(bid: number, id: number, p: { status?: string; a
     vals.push(k === 'ask' || k === 'worked' || k === 'feedback' ? JSON.stringify(v) : v);
     sets.push(`${k} = $${vals.length}`);
   }
-  if (sets.length) await q(`UPDATE seo_tasks SET ${sets.join(', ')}, updated_at = now() WHERE business_id = $1 AND id = $2`, vals);
+  if (sets.length) await write(`UPDATE seo_tasks SET ${sets.join(', ')}, updated_at = now() WHERE business_id = $1 AND id = $2`, vals);
 }
 /**
  * The Game plan. A task that came with a plan approval is a draft while that approval waits in Ready for you, and
@@ -372,11 +444,11 @@ export async function patchTask(bid: number, id: number, p: { status?: string; a
  */
 export async function planTasks(bid: number) {
   return q(`SELECT t.id, t.title, t.why, t.steps, t.proof, t.who, t.kind, t.impact, t.pages, t.check_id,
-                   to_char(t.due, 'YYYY-MM-DD') AS due, t.status, t.item_id, t.audit_id, t.updated_at, t.run_at, t.ask, t.worked, t.note,
+                   to_char(t.due, 'YYYY-MM-DD') AS due, t.status, t.item_id, t.audit_id, t.updated_at, t.run_at, t.replied_at, t.ask, t.worked, t.note,
                    (i.status = 'ready') AS draft
             FROM seo_tasks t LEFT JOIN items i ON i.id = t.item_id AND i.business_id = t.business_id
             WHERE t.business_id = $1 AND t.status IN ('todo', 'doing', 'you') AND (t.item_id IS NULL OR i.status IS NULL OR i.status <> 'discarded')
-            ORDER BY t.due NULLS LAST, t.position, t.id`, [bid]);
+            ORDER BY t.replied_at NULLS LAST, t.run_at NULLS LAST, t.position, t.id`, [bid]);
 }
 export async function setTaskStatus(bid: number, id: number, status: 'todo' | 'doing' | 'you' | 'done' | 'dropped', note?: string) {
   const r = await q(`UPDATE seo_tasks SET status = $3, note = coalesce($4, note), updated_at = now() WHERE business_id = $1 AND id = $2 RETURNING id`, [bid, id, status, note ?? null]);
