@@ -186,7 +186,8 @@ export const ACT: Record<string, (arg: string, el: HTMLElement) => void> = {
     // Fresh names and counts (Flash may have renamed a business, or the CLI added one).
     if (S.menu) loadBusinesses().then(() => { if (S.menu) render(); }).catch(() => {});
   },
-  addBiz: () => { S.adding = true; S.addErr = ''; render(); (document.getElementById('ab-name') as HTMLInputElement | null)?.focus(); },
+  // The welcome screen, as for the first business (app/page.tsx): agent check, then name, modules and how much work.
+  addBiz: () => { S.adding = true; S.menu = false; S.addErr = ''; render(); window.scrollTo(0, 0); (document.getElementById('ab-name') as HTMLInputElement | null)?.focus(); },
   addCancel: () => { S.adding = false; S.addErr = ''; render(); },
   switchBiz: (a) => { void switchTo(Number(a)); },
   removeArm: () => { S.removeArm = true; render(); },

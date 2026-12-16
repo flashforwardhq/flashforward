@@ -18,6 +18,9 @@ The first posts happen in front of the owner (the owner's ask of 2026-12-16: an 
   approvals modules are making right now, as the same tiles. Modules list them with the new optional
   `Module.making(c)` (`frontend/lib/modules/index.ts`, added to the module contract); `shell.making()` and
   `shell.follow(run)` read them.
+- **Every business is added the same way:** Add a business in the switcher opens the welcome screen the first business
+  used (agent check, then name, modules and how much work), with **Back to <business>** to return, instead of a small
+  form inside the dropdown. Then the same onboarding chat, ending with the first posts.
 
 ## 1.16.3 (2026-12-16)
 

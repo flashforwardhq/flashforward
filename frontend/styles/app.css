@@ -833,7 +833,7 @@ button.ws:hover { background: var(--surface-2); }
 .welcome h1 em { font-family: 'Instrument Serif', serif; font-style: italic; font-weight: 400; }
 .welcome > p { color: var(--text-2); margin: 0 0 22px; }
 .welcome .card { text-align: left; padding: 8px; }
-.welcome-t { margin-top: 18px; display: flex; justify-content: center; }
+.welcome-t { margin-top: 18px; display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; }
 .welcome-agent { max-width: 610px; }
 .welcome-agent .agent-setup { text-align: left; }
 .agent-setup { max-width: 680px; }
@@ -1499,3 +1499,4 @@ a.tl-b:hover { background: var(--surface-2); }
 .r-making .r-lbl { margin-top: 0; }
 .r-making .fc { background: transparent; border: 0; padding: 0; }
 @media (prefers-reduced-motion: reduce) { .mkg-shimmer, .mkg-t.done .mkg-img { animation: none; } }
+.ic-flip { transform: scaleX(-1); }
