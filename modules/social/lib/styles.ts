@@ -8,7 +8,7 @@ import { renderSlides } from '../../../src/media.ts';
 import { basename } from 'node:path';
 import { SANS, SERIF, REEL_H, W, lookFor, brandMark, type Kit } from '../styles/kit.ts';
 import { logoOf } from './logo.ts';
-import { canVideo, renderReel, renderMeme, renderOverlayClip, posterOf, lengthOf, probe, type Scene } from './reel.ts';
+import { canVideo, renderReel, renderMeme, renderOverlayClip, posterOf, lengthOf, probe, musicFor, type Scene } from './reel.ts';
 import { memeFiles, memeList, memePath, memeCatalog } from './memes.ts';
 import { ugcFiles, ugcList, ugcPath, ugcCatalog } from './ugc.ts';
 import { PURPOSES, type Purpose, type PlanSettings, type Ending } from './plan.ts';
@@ -217,7 +217,7 @@ export async function layout(style: Style, content: any, kit: Kit): Promise<stri
 export function withLogo(bid: number, kit: Kit, assets: string[] = []): { kit: Kit; assets: string[] } {
   const l = logoOf(bid);
   if (!l) return { kit, assets };
-  return { kit: { ...kit, logo: basename(l.file), logoTone: l.tone ?? 'dark' }, assets: assets.includes(l.file) ? assets : [...assets, l.file] };
+  return { kit: { ...kit, logo: basename(l.file), logoTone: l.tone ?? 'dark', logoSolid: !!l.solid }, assets: assets.includes(l.file) ? assets : [...assets, l.file] };
 }
 
 /** Draw a post: content → slides (PNG files in the business folder). `assets` are the pictures it may use. */
@@ -233,15 +233,17 @@ export async function draw(bid: number, style: Style, content: any, kitIn: Kit, 
  * A Reel from its drawn screens: each shows for as long as the style says (3 s each when it doesn't), with a slow
  * zoom and a cross-fade, and a track from data/music/. Returns the MP4's path and its length.
  */
-export async function drawReel(bid: number, style: Style, content: any, kit: Kit, screens: string[], outRel: string): Promise<{ video: string; length: number; frames: string[]; hasAudio: boolean }> {
+export async function drawReel(bid: number, style: Style, content: any, kit: Kit, screens: string[], outRel: string, o: { mood?: string; signal?: AbortSignal } = {}): Promise<{ video: string; length: number; frames: string[]; hasAudio: boolean }> {
+  // The music: the owner's own tracks, else one from the linked CC0 library in the post's mood (lib/reel.ts).
+  const music = () => musicFor(outRel, o.mood ?? '', o.signal);
   // A clip style: the first screen is the caption/overlay for the clip, the second (if any) the ending.
   if (style.maker === 'clip' || style.maker === 'ugc-clip') {
     const clip = await clipPathFor(style.maker, String(content?.clip ?? ''));
     if (!clip) throw new Error(`The content names a clip that isn’t in the list (“${String(content?.clip ?? '').slice(0, 60)}”).`);
     const hasAudio = await probe(clip).then((i) => i.audio).catch(() => false);
     const length = style.maker === 'ugc-clip'
-      ? await renderOverlayClip(bid, { screen: screens[0], clip, end: screens[1] }, outRel)
-      : await renderMeme(bid, { screen: screens[0], clip, end: screens[1], box: style.box! }, outRel);
+      ? await renderOverlayClip(bid, { screen: screens[0], clip, end: screens[1], ...(hasAudio ? {} : { track: await music() }) }, outRel)
+      : await renderMeme(bid, { screen: screens[0], clip, end: screens[1], box: style.box!, ...(hasAudio ? {} : { track: await music() }) }, outRel);
     const poster = await posterOf(bid, outRel, outRel.replace(/\.mp4$/i, '-poster.png'), Math.min(1.5, length / 3));
     return { video: outRel, length, frames: [poster, ...screens.slice(1)], hasAudio };
   }
@@ -250,6 +252,6 @@ export async function drawReel(bid: number, style: Style, content: any, kit: Kit
   const motions = ['in', 'pan-right', 'out', 'pan-left'] as const;
   const scenes: Scene[] = screens.map((file, i) => ({ file, seconds: Math.max(1.5, Math.min(8, Number(want[i]) || 3)), motion: motions[i % motions.length] }));
   if (lengthOf({ scenes }) < 3) scenes[scenes.length - 1].seconds += 3;
-  const length = await renderReel(bid, { scenes, bg: kit.bg }, outRel);
+  const length = await renderReel(bid, { scenes, bg: kit.bg, track: await music() }, outRel);
   return { video: outRel, length, frames: screens, hasAudio: false };
 }

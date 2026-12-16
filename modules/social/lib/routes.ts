@@ -12,7 +12,7 @@ import { listMusic, saveMusic, deleteMusic } from './reel.ts';
 import { canIgAudio, parseIgAudio, searchIgAudio, bakeReelAudio, type IgAudioTrack } from './audio.ts';
 import { parseStyleSpec, nowHM } from './making.ts';
 import { getStyle, clipCatalogFor, clampTextScale, kitFor, layout, draw, drawReel, sizeOf, withLogo } from './styles.ts';
-import { saveLogo, removeLogo } from './logo.ts';
+import { saveLogo, removeLogo, prepareLogo } from './logo.ts';
 import { startFirstPosts } from './first-posts.ts';
 import { LESSONS, DAY, startSocial } from './shared.ts';
 import { lessonsParts, saveLessons, noteChoice } from './lessons.ts';
@@ -348,7 +348,8 @@ export const routes: NonNullable<Tool['routes']> = {
     if (!m) throw new Error('Choose a PNG, JPEG, WebP or SVG picture.');
     const buf = Buffer.from(m[2], 'base64');
     if (buf.length < 100 || buf.length > 5 * 1024 * 1024) throw new Error('The logo must be under 5 MB.');
-    const l = saveLogo(bid, buf, 'Uploaded by you', 'you');
+    const ready = await prepareLogo(buf);
+    const l = saveLogo(bid, ready.buf, 'Uploaded by you', 'you', { solid: ready.solid });
     await startSocial(bid, 'previews', {}, 'Your new logo').catch(() => null);
     return { logo: { ...l, url: mediaUrl(bid, l.file) } };
   },

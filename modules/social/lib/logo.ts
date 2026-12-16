@@ -2,13 +2,18 @@
 // library/brand-logo.<ext>, described by library/logo.json. Found on the website (structured data, the header's logo
 // picture, the app icon), or uploaded by the owner, whose logo is never replaced by one found later.
 // The logo is added on top of a drawn slide; it never goes through the image model (which garbles logos).
-import { existsSync, rmSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync as writeTemp } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
+import { FFMPEG } from './reel.ts';
 import { pathIn, writeFile, readText, exists, today } from '../../../src/files.ts';
 
 export const LOGO_JSON = 'library/logo.json';
-/** `tone`: a light logo (white on transparent) sits on a dark chip, any other on a white one. */
-export type Logo = { file: string; src: string; from: 'site' | 'you'; at: string; tone?: 'light' | 'dark' };
+/** `tone`: a light logo (white on transparent) sits on a dark chip, any other on a white one. `solid`: it fills its
+ *  whole square with its own background (an app icon), so it's shown with rounded corners. */
+export type Logo = { file: string; src: string; from: 'site' | 'you'; at: string; tone?: 'light' | 'dark'; solid?: boolean };
 type Saved = Logo | { file: ''; src: ''; from: 'site'; at: string }; // looked, found none
 
 const EXTS = ['.png', '.jpg', '.webp', '.svg'];
@@ -41,11 +46,11 @@ function pngSize(buf: Buffer) {
   return buf.length > 24 && kindOf(buf) === '.png' ? { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) } : null;
 }
 
-export function saveLogo(bid: number, buf: Buffer, src: string, from: 'site' | 'you'): Logo {
+export function saveLogo(bid: number, buf: Buffer, src: string, from: 'site' | 'you', o: { solid?: boolean } = {}): Logo {
   const ext = kindOf(buf);
   if (!ext) throw new Error('Choose a PNG, JPEG, WebP or SVG picture.');
   for (const e of EXTS) if (e !== ext) rmSync(pathIn(bid, `library/brand-logo${e}`), { force: true });
-  const logo: Logo = { file: `library/brand-logo${ext}`, src, from, at: today(), tone: toneOf(buf, src) };
+  const logo: Logo = { file: `library/brand-logo${ext}`, src, from, at: today(), tone: toneOf(buf, src), ...(o.solid ? { solid: true } : {}) };
   writeFile(bid, logo.file, buf);
   writeFile(bid, LOGO_JSON, JSON.stringify(logo, null, 2));
   return logo;
@@ -188,6 +193,79 @@ export function logoCandidates(html: string, base: string): string[] {
   return [...new Set(out.filter(Boolean))];
 }
 
+// ---------------------------------------------------------------- the background around a logo
+/**
+ * Cut a flat light background (white, off-white) out of a logo's pixels (RGBA, changed in place): the background
+ * reached from the edges goes see-through, with a soft edge, so a white box never shows on a coloured slide. Only
+ * when every edge pixel is that same light colour; white inside the logo (letters, a white shape) stays. `solid`:
+ * the logo has no see-through pixels and a background that isn't flat and light (an app icon), so it isn't cut.
+ */
+export function cutLightBackground(px: Buffer, w: number, h: number): { cut: boolean; solid: boolean } {
+  const n = w * h;
+  let seeThrough = 0;
+  for (let i = 0; i < n; i++) if (px[i * 4 + 3] < 250) seeThrough++;
+  const opaque = seeThrough < n * 0.01;
+  if (!opaque || w < 8 || h < 8) return { cut: false, solid: false };
+  const edge: number[] = [];
+  for (let x = 0; x < w; x++) edge.push(x, (h - 1) * w + x);
+  for (let y = 1; y < h - 1; y++) edge.push(y * w, y * w + w - 1);
+  let r = 0, g = 0, b = 0;
+  for (const i of edge) { r += px[i * 4]; g += px[i * 4 + 1]; b += px[i * 4 + 2]; }
+  r /= edge.length; g /= edge.length; b /= edge.length;
+  const dist = (i: number) => Math.max(Math.abs(px[i * 4] - r), Math.abs(px[i * 4 + 1] - g), Math.abs(px[i * 4 + 2] - b));
+  const light = lum(r, g, b) > 0.9;
+  if (!light || edge.some((i) => dist(i) > 24)) return { cut: false, solid: true };
+  const NEAR = 40, SOFT = 110;
+  const seen = new Uint8Array(n);
+  const stack = edge.filter((i) => dist(i) <= NEAR);
+  for (const i of stack) seen[i] = 1;
+  let cleared = 0;
+  while (stack.length) {
+    const i = stack.pop()!;
+    px[i * 4 + 3] = 0; cleared++;
+    const x = i % w, y = (i - x) / w;
+    for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1]) {
+      if (j < 0 || seen[j]) continue;
+      const d = dist(j);
+      if (d <= NEAR) { seen[j] = 1; stack.push(j); }
+      else if (d < SOFT) { seen[j] = 2; px[j * 4 + 3] = Math.min(px[j * 4 + 3], Math.round((255 * (d - NEAR)) / (SOFT - NEAR))); }
+    }
+  }
+  // Everything went: the logo itself is that light colour. Leave it as it was (shown as a solid square).
+  if (cleared > n * 0.97) { for (let i = 0; i < n; i++) px[i * 4 + 3] = 255; return { cut: false, solid: true }; }
+  return { cut: true, solid: false };
+}
+
+const exec = (bin: string, args: string[]) => new Promise<Buffer>((res, rej) =>
+  execFile(bin, args, { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024, timeout: 20_000 }, (e, out) => (e ? rej(e) : res(out))));
+
+/**
+ * Ready a logo for posts: a flat light background around it cut out (a PNG then), and whether it's a solid square.
+ * Needs ffmpeg to read the picture; without it, or for an SVG, the logo is kept as it is.
+ */
+export async function prepareLogo(buf: Buffer): Promise<{ buf: Buffer; solid: boolean; cut: boolean }> {
+  const kind = kindOf(buf);
+  const keep = { buf, solid: kind === '.jpg', cut: false };
+  if (!FFMPEG || !kind || kind === '.svg') return keep;
+  const dir = mkdtempSync(join(tmpdir(), 'ff-logo-'));
+  try {
+    const src = join(dir, `in${kind}`);
+    writeTemp(src, buf);
+    const probe = JSON.parse((await exec(FFMPEG.replace(/ffmpeg$/, 'ffprobe'), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'json', src])).toString());
+    const w0 = Number(probe.streams?.[0]?.width), h0 = Number(probe.streams?.[0]?.height);
+    if (!(w0 > 0 && h0 > 0)) return keep;
+    const s = Math.min(1, 1024 / Math.max(w0, h0));
+    const w = Math.max(1, Math.round(w0 * s)), h = Math.max(1, Math.round(h0 * s));
+    const px = await exec(FFMPEG, ['-v', 'error', '-i', src, '-vf', `scale=${w}:${h}:flags=lanczos,format=rgba`, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1']);
+    if (px.length !== w * h * 4) return keep;
+    const r = cutLightBackground(px, w, h);
+    if (!r.cut) return { buf, solid: r.solid, cut: false };
+    writeTemp(join(dir, 'out.rgba'), px);
+    await exec(FFMPEG, ['-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${w}x${h}`, '-i', join(dir, 'out.rgba'), '-frames:v', '1', join(dir, 'out.png')]);
+    return { buf: readFileSync(join(dir, 'out.png')), solid: false, cut: true };
+  } catch { return keep; } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
 async function fetchBuf(url: string, signal?: AbortSignal) {
   const res = await fetch(url, { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20_000)]) : AbortSignal.timeout(20_000), headers: { 'User-Agent': 'Mozilla/5.0 (FlashForward; +local)' }, redirect: 'follow' });
   if (!res.ok) throw new Error(`${res.status}`);
@@ -208,7 +286,8 @@ export async function collectLogo(bid: number, site: string, signal?: AbortSigna
       if (!kindOf(buf) || buf.length < 200 || buf.length > 5 * 1024 * 1024) continue;
       const sz = pngSize(buf);
       if (sz && Math.max(sz.w, sz.h) < 96) continue; // too small to look sharp on a slide
-      return saveLogo(bid, buf, url.startsWith('data:') ? `${base} (drawn in the page)` : url, 'site');
+      const ready = await prepareLogo(buf);
+      return saveLogo(bid, ready.buf, url.startsWith('data:') ? `${base} (drawn in the page)` : url, 'site', { solid: ready.solid });
     } catch { /* next one */ }
   }
   writeFile(bid, LOGO_JSON, JSON.stringify({ file: '', src: '', from: 'site', at: today() }, null, 2));

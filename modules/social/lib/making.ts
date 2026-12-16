@@ -194,7 +194,7 @@ Answer with one JSON block and nothing else:
   "content": { <the style's content, exactly as its write.md says> },
   "caption": "<the full caption, with line breaks as \\n and the hashtags at the end>",
   "pictures": [${ai ? '{"id": "ai-1", "prompt": "<what to make>", "ref": "<a product photo name to build it around, or empty>"}' : ''}],
-  "music_mood": "<for Reel styles only: 1–2 word music search query like 'upbeat', 'chill', 'warm', 'energetic', 'festive'; empty for image posts>",
+  "music_mood": "<for Reel styles only: the music's mood, one of 'upbeat', 'chill', 'warm', 'funny', 'epic', 'festive' (an Entertain Reel is usually 'funny' or 'upbeat'); empty for image posts>",
   "why": [{"label": "Hook", "detail": "<the lever and why it fits>", "src": "<the fact or finding it comes from>"}, {"label": "Style", "detail": "<why this style carries the idea>", "src": ""}]
 }
 \`\`\``;

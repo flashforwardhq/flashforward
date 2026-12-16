@@ -120,3 +120,30 @@ test('plan: Flash looks for the logo once a business has a website and no logo',
   const due = await social.plan!({ businesses: rows.map((r: any) => ({ ...r, id: Number(r.id) })) } as any);
   assert.ok(due.some((d) => d.step === 'logo' && d.business === bid), due.map((d) => d.step).join(','));
 });
+
+test('a flat white background around a logo is cut out; white inside the logo and app icons are kept', async () => {
+  const { cutLightBackground } = await import('../modules/social/lib/logo.ts');
+  // 20×20: white all round, a red square in the middle with a white dot inside it.
+  const w = 20, h = 20, px = Buffer.alloc(w * h * 4, 255);
+  const set = (x: number, y: number, c: number[]) => px.set([...c, 255], (y * w + x) * 4);
+  for (let y = 5; y < 15; y++) for (let x = 5; x < 15; x++) set(x, y, [200, 20, 20]);
+  set(10, 10, [255, 255, 255]);
+  assert.deepEqual(cutLightBackground(px, w, h), { cut: true, solid: false });
+  assert.equal(px[3], 0, 'the corner is see-through');
+  assert.equal(px[(10 * w + 10) * 4 + 3], 255, 'the white dot inside the logo stays');
+  assert.equal(px[(7 * w + 7) * 4 + 3], 255, 'the logo itself stays');
+  // An app icon: a dark background to the edge. Not cut, and marked solid (shown with rounded corners).
+  const icon = Buffer.alloc(w * h * 4);
+  for (let i = 0; i < w * h; i++) icon.set([40, 10, 10, 255], i * 4);
+  assert.deepEqual(cutLightBackground(icon, w, h), { cut: false, solid: true });
+  // Already see-through: left alone.
+  assert.deepEqual(cutLightBackground(Buffer.alloc(w * h * 4), w, h), { cut: false, solid: false });
+});
+
+test('a Reel ending shows the logo by itself, with no chip; a post ending keeps the chip', async () => {
+  const kit = { ...S.kitFor('Chai Co', planOf({}), 'chaico', [], 'sell'), logo: 'brand-logo.png', logoSolid: true };
+  const reel = K.endSlide(kit, { line: 'Come say hi' }, 'brand', K.REEL_H);
+  assert.match(reel, /<img src="brand-logo.png"[^>]*border-radius/);
+  assert.doesNotMatch(reel, /display:inline-flex[^"]*background:#fff/);
+  assert.match(K.endSlide(kit, { line: 'Come say hi' }, 'brand'), /display:inline-flex[^"]*background:#fff/);
+});

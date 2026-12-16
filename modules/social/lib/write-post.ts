@@ -232,7 +232,7 @@ export const writePost: Step = {
     let audio: IgAudioTrack | null = null;
     if (style.kind === 'reel') {
       out.stage = 'video'; out.items.push({ k: 'row', id: 'video', label: `Making the Reel from ${drawn.length} screens`, tool: 'Video', status: 'run' }); ctx.progress(out);
-      try { reel = await drawReel(bid, style, finalContent, kit, drawn, `${dir}/reel.mp4`); } catch (e: any) { out.items.at(-1).status = 'err'; ctx.progress(out); throw e; }
+      try { reel = await drawReel(bid, style, finalContent, kit, drawn, `${dir}/reel.mp4`, { mood: String(post.music_mood ?? ''), signal: ctx.signal }); } catch (e: any) { out.items.at(-1).status = 'err'; ctx.progress(out); throw e; }
       dryVideo = reel.video;
       const mood = String(post.music_mood ?? '').trim() || 'upbeat';
       const picked = ctx.input.audio?.audio_id ? ctx.input.audio as IgAudioTrack

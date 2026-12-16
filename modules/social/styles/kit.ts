@@ -33,6 +33,8 @@ export type Kit = {
   logo?: string;
   /** 'light' for a white logo: it goes on a dark chip. */
   logoTone?: 'light' | 'dark';
+  /** The logo fills its square with its own background (an app icon): shown with rounded corners, no chip. */
+  logoSolid?: boolean;
 };
 
 /** The brand's palette for this post (the `paper` look swaps in a light page and dark text). */
@@ -131,7 +133,7 @@ export function endSlide(k: Kit, e: Ending, look: 'brand' | 'light' | 'card' = '
     ? `.e{position:absolute;inset:0;padding:88px;display:flex;align-items:center;justify-content:center}
 .ec{width:100%;background:#fff;color:#0F1419;border-radius:44px;padding:72px 64px;display:flex;flex-direction:column;gap:40px;box-shadow:0 30px 80px rgba(0,0,0,.25),0 0 0 1px rgba(15,20,25,.06)}`
     : `.e{position:absolute;inset:0;padding:${pad};display:flex;flex-direction:column;justify-content:center;gap:42px;${bgCss};${align}}`;
-  const inner = `${k.logo ? `<div class="elg">${logoChip(k, reel ? 150 : 128)}</div>` : `<div class="eb">${esc(k.name)}</div>`}
+  const inner = `${k.logo ? `<div class="elg">${reel ? logoBare(k, 200) : logoChip(k, 128)}</div>` : `<div class="eb">${esc(k.name)}</div>`}
     <div class="l" style="font-size:${fit(e.line, [[40, 100], [70, 84], [110, 70], [160, 58]])}px">${lines(e.line)}</div>
     ${e.cta ? `<div class="c">${esc(e.cta)}</div>` : ''}
     ${k.handle ? `<div class="h">@${esc(k.handle)}</div>` : ''}`;
@@ -143,6 +145,13 @@ ${wrapCss}
 .c{align-self:${ctaAlign};background:var(--accent);color:var(--on-accent);font-size:${reel ? 44 : 38}px;font-weight:760;padding:22px 42px;border-radius:999px;box-shadow:0 12px 30px rgba(0,0,0,.16)}
 .h{font-size:${reel ? 36 : 32}px;font-weight:600;opacity:.65}`,
   `<div class="e">${card ? `<div class="ec">${inner}</div>` : inner}</div>`, h);
+}
+
+/** The logo by itself, with no chip (a Reel's ending): its own shape with a soft shadow so it reads on the brand
+ *  colour; a solid square logo (an app icon) gets rounded corners. */
+export function logoBare(k: Kit, h: number) {
+  if (!k.logo || !/^[\w.-]+\.(png|jpe?g|webp|svg)$/i.test(k.logo)) return '';
+  return `<img src="${esc(k.logo)}" alt="" style="display:block;height:${h}px;max-width:${Math.round(h * 3.4)}px;object-fit:contain;${k.logoSolid ? `border-radius:${Math.round(h * 0.22)}px;` : ''}filter:drop-shadow(0 8px 22px rgba(0,0,0,.3))">`;
 }
 
 /** The logo as an <img> in a white rounded chip (so a dark, light or square logo reads on any background). */

@@ -15,9 +15,9 @@ ${scrim}
 .wrap{position:absolute;left:72px;right:72px;bottom:480px;display:flex;flex-direction:column;align-items:center;gap:18px;text-align:center}
 .hk,.sb{color:#fff;paint-order:stroke fill;-webkit-text-stroke:3px rgba(0,0,0,.55);text-shadow:0 3px 16px rgba(0,0,0,.9),0 1px 4px rgba(0,0,0,.95)}
 .hk{font-weight:850;line-height:1.14;letter-spacing:-.018em}
-.sb{font-size:36px;font-weight:650;line-height:1.25;-webkit-text-stroke:2px rgba(0,0,0,.55)}`;
+.sb{font-size:46px;font-weight:650;line-height:1.25;-webkit-text-stroke:2px rgba(0,0,0,.55)}`;
   const body = `${k.overlay ? '' : '<div class="scrim"></div>'}<div class="wrap">
-    <div class="hk" style="font-size:${fit(hook, [[36, 66], [60, 58], [85, 50], [110, 44]])}px">${lines(hook)}</div>
+    <div class="hk" style="font-size:${fit(hook, [[36, 86], [60, 76], [85, 66], [110, 58]])}px">${lines(hook)}</div>
     ${sub ? `<div class="sb">${lines(sub)}</div>` : ''}
   </div>`;
   const out = [overlaySlide(k, css, body, REEL_H)];

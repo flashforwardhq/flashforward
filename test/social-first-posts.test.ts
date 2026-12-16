@@ -35,25 +35,25 @@ async function business(id: number) {
 }
 const runs = (bid: number) => q(`SELECT id, step, input, status FROM runs WHERE business_id = $1 AND tool = 'social' ORDER BY id`, [bid]);
 
-test('the first 3 posts start at once: a picture post, a UGC hook Reel and a GIF Reel, each on its own day', async () => {
+test('the first 3 posts start at once: a Teach Tweet card, then a UGC hook and a GIF Reel to entertain, each on its own day', async () => {
   const bid = await business(IDS[0]);
   const { runs: started } = await F.startFirstPosts(bid);
   assert.equal(started.length, 3);
-  assert.deepEqual(started.map((r) => r.title), ['Picture post', 'UGC hook Reel', 'GIF Reel']);
+  assert.deepEqual(started.map((r) => r.title), ['Teach post', 'UGC hook Reel', 'GIF Reel']);
   const rows = await runs(bid);
   assert.equal(rows.length, 3);
   assert.ok(rows.every((r: any) => r.step === 'write_post' && r.status === 'queued' && r.input.first && r.input.now));
   const usable = new Set(listStyles().filter((s) => s.usable).map((s) => s.id));
-  assert.deepEqual(rows.map((r: any) => r.input.style), ['@post', usable.has('ugc-hook-reel') ? 'ugc-hook-reel' : '@reel', usable.has('green-screen-meme-reel') ? 'green-screen-meme-reel' : '@reel']);
-  assert.equal(rows[0].input.photo, true, 'the picture post shows a real photo when there is one');
+  const pick = (k: (typeof F.KINDS)[number]) => [k.style, ...k.fallbacks].find((id) => id.startsWith('@') || usable.has(id));
+  assert.deepEqual(rows.map((r: any) => r.input.style), F.KINDS.map(pick));
+  assert.equal(rows[0].input.style, 'tweet', 'the Teach post is always a Tweet card');
+  assert.notEqual(rows[2].input.style, 'ugc-hook-reel', 'the GIF Reel never becomes a second UGC hook');
   const slots = rows.map((r: any) => Number(r.input.slot));
   assert.equal(new Set(slots).size, 3, 'three different days');
-  // The GIF Reel's day has a purpose that style is for.
-  if (usable.has('green-screen-meme-reel')) {
-    const [s] = await q(`SELECT purpose, style FROM social_slots WHERE id = $1`, [slots[2]]);
-    assert.ok(['entertain', 'connect'].includes(s.purpose), s.purpose);
-    assert.equal(s.style, 'green-screen-meme-reel');
-  }
+  const days = await q(`SELECT id, purpose, style FROM social_slots WHERE id = ANY($1)`, [slots]);
+  const by = new Map(days.map((d: any) => [d.id, d]));
+  assert.deepEqual(slots.map((id) => by.get(id).purpose), ['teach', 'entertain', 'entertain']);
+  assert.equal(by.get(slots[0]).style, 'tweet');
 });
 
 test('only once: asking again returns the same runs and starts nothing', async () => {
