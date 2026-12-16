@@ -24,7 +24,7 @@ export function apply(st: any) {
   S.tools = clone(D.TOOLS);
   for (const t of S.tools) if (st.settings.tools && t.id in st.settings.tools) t.on = !!st.settings.tools[t.id];
   S.conns = connsFrom(st);
-  S.ideas = st.ideas ?? []; S.docs = st.docs ?? []; S.rivalPosts = st.rivalPosts ?? []; S.followups = st.followups ?? []; S.connDefs = st.connDefs ?? []; S.mods = st.mods ?? {}; S.version = st.version ?? ''; setOwnerBrowser(st.browser); S.modules = st.modules ?? [];
+  S.ideas = st.ideas ?? []; S.docs = st.docs ?? []; S.rivalPosts = st.rivalPosts ?? []; S.followups = st.followups ?? []; S.connDefs = st.connDefs ?? []; S.mods = st.mods ?? {}; S.version = st.version ?? ''; setOwnerBrowser(st.browser); S.modules = st.modules ?? []; S.agent = st.agent ?? null; S.shareOpen = '';
   S.connPick = {}; S.connErr = {}; S.connBusy = ''; S.docCache = {};
   S.activity = st.activity; S.agentLimit = st.agentLimit ?? null; S.dailyCap = st.dailyCap ?? null;
   S.chats = st.chats.map((c: any) => ({ id: c.id, title: c.title, msgs: c.msgs, updated_at: c.updated_at }));

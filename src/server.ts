@@ -9,7 +9,7 @@ import { config, ROOT } from './config.ts';
 import { connect, close, q } from './db.ts';
 import * as store from './store.ts';
 import * as heartbeat from './heartbeat.ts';
-import { defaultAgent, resolvedModel, savedAgent, versionOf } from './agents.ts';
+import { AGENTS, defaultAgent, resolvedModel, savedAgent, versionOf } from './agents.ts';
 import { agentSetupState, browserChallenge, chooseBrowser, chromeAction, configureBrowser, connectAgent, isDownloadChallenge, setAgentEffort, setAgentModel } from './agent-setup.ts';
 import { agentChrome } from './chrome.ts';
 import { profileTurn } from './profile.ts';
@@ -197,7 +197,9 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
     for (const t of TOOLS) if (t.state) { try { mods[t.id] = await t.state(bid); } catch (e: any) { console.error(`[state] ${t.id}: ${e.message}`); } }
     // A task's check that was a job and has ended: its result goes on the task and in its chat (app 1.6.0).
     await ready.settleChecks(bid).catch((e: any) => console.error(`[state] checks: ${e.message}`));
-    return json(res, 200, { ...(await store.state(bid)), dailyCap: await dailyCap(bid).catch(() => null), connDefs: conn.publicDefs(), mods, version: APP_VERSION, modules: MODULES, browser: browserWords() });
+    const ag = await savedAgent();
+    const agent = ag ? { id: ag.id, name: AGENTS[ag.id].name, short: ag.id === 'claude' ? 'Claude' : AGENTS[ag.id].name, browser: ag.browser } : null;
+    return json(res, 200, { ...(await store.state(bid)), dailyCap: await dailyCap(bid).catch(() => null), connDefs: conn.publicDefs(), mods, version: APP_VERSION, modules: MODULES, browser: browserWords(), agent });
   }
   // Settings → Loop: this business's loop settings, what's running and why each job waits.
   if (m === 'GET' && what === 'loop') return json(res, 200, await heartbeat.loopState(bid));

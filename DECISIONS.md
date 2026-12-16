@@ -6,6 +6,10 @@ Older decisions (before 2026-12-09) are in `GAMEPLAN.md`, `PLAN.md` and `modules
 
 How to add one: date, the decision in plain words, **Why**, and where it's built (version) if it is.
 
+## 2026-12-16
+
+- **Posts use "Post with Claude / Antigravity" to select destinations before approval and schedule browser publishing.** Replaced the quick copy-and-open Instagram/X buttons in Ready for you and the Social calendar with a **Post with Claude / Antigravity** (or Codex) picker where the owner toggles Instagram and/or X before approving. Selected destinations stay visible on the post, **Approve** schedules it for its planned day/time (or now), and `social.publish` runs the connected browser agent (`Claude in Chrome` or `flash_chrome` with `uploadDirs`) to upload media and post the full caption as-is. If Instagram is selected under the browser picker, it posts via the browser agent even when the Instagram API is connected; otherwise Instagram uses the API when connected. **Why:** copy-pasting captions into opened tabs loses clipboard focus and leaves out images/videos, whereas the connected browser agent can schedule and publish media + captions natively on approval. *Built: Social 1.4.1, app 1.17.0.*
+
 ## 2026-12-15
 
 - **SEO's Overview shows the next 5 things Flash will do and when, and the last 5 it finished.** One list whatever the

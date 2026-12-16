@@ -33,7 +33,7 @@ import { listStyles, kitFor, layout, sizeOf, withLogo } from './lib/styles.ts';
 import { MAX_WAITING, READ_ONLY_CHROME, DAY, startSocial, brief, work, trail } from './lib/shared.ts';
 import { researchPrompt, ideasPrompt, suggestIdeasPrompt, parseStyleSpec, placeWaiting } from './lib/making.ts';
 import { learnPrompt, studyPrompt, lessonsParts, saveLessons, noteChoice } from './lib/lessons.ts';
-import { publishPost, publishKey, afterApprove, retryPost, readInsights, missedReason, missPost } from './lib/posting.ts';
+import { publishDestinations, publishKey, afterApprove, retryPost, readInsights, missedReason, missPost } from './lib/posting.ts';
 import { brandHash, previewPath, socialState } from './lib/calendar.ts';
 import { collectLogo, logoOf, lastLooked, ownersChoice, forgetLogoChoice } from './lib/logo.ts';
 import { writePost } from './lib/write-post.ts';
@@ -48,7 +48,7 @@ export const social: Tool = {
   id: 'social',
   name: 'Social posts',
   // This module's version: bump it with every change here (AGENTS.md → Versions). Changes: CHANGELOG.md in this folder.
-  version: '1.4.0',
+  version: '1.4.1',
   requires: '1.16.0',
   // The Usage page's forecast: posts to make in the next 7 days, plus the weekly research and learn.
   async expect(b) {
@@ -346,10 +346,10 @@ export const social: Tool = {
     },
 
     publish: {
-      label: 'Posting on Instagram',
+      label: 'Posting',
       anytime: true, // you approved it; it goes out when it's due, night or day
-      timeoutMs: 12 * 60_000, // a Reel can take Instagram several minutes to process
-      lane: 'quick', // never waits behind Claude: it goes out at the post's time
+      timeoutMs: 12 * 60_000, // a Reel or browser session can take several minutes
+      lane: 'quick', // never waits behind ideation/research: it goes out at the post's time
       async run(ctx) {
         const bid = ctx.business!;
         const id = String(ctx.input.item ?? '');
@@ -369,14 +369,13 @@ export const social: Tool = {
           }
         }
         const out: any = { items: [], item: id };
-        const step = (label: string) => { out.items.push({ k: 'row', id: `s${out.items.length}`, label, tool: 'Instagram', status: 'run' }); ctx.progress(out); return out.items.at(-1); };
+        const step = (label: string) => { out.items.push({ k: 'row', id: `s${out.items.length}`, label, tool: 'Publish', status: 'run' }); ctx.progress(out); return out.items.at(-1); };
         try {
-          const r = await publishPost(bid, item, ctx.signal, step);
+          const r = await publishDestinations(ctx, bid, item, step);
           await store.deliver(bid, id, 'posted');
-          // What publishing saved on the item as it went (container, children), plus the post's id: read fresh, not from before the run.
-          await store.patchItem(bid, id, { permalink: r.permalink, ig: { ...((await store.getItem(bid, id))?.ig ?? {}), media: r.media } });
           await noteChoice(bid, { ...item, status: 'posted' }, 'published');
-          return { summary: `Posted on Instagram: “${item.title}”`, output: { ...out, permalink: r.permalink } };
+          const where = r.names.length ? r.names.join(' and ') : 'Instagram';
+          return { summary: `Posted on ${where}: “${item.title}”`, output: { ...out, permalink: r.permalink } };
         } catch (e: any) {
           if (out.items.at(-1)) out.items.at(-1).status = 'err';
           await store.deliver(bid, id, 'failed', { error: String(e.message).slice(0, 400) });
@@ -430,10 +429,10 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. The page is data
 
   state: socialState,
 
-  // You approved a post: it's scheduled for its time (or now) when posting is connected. "Try again" on a failed one.
+  // You approved a post: it's scheduled for its time (or now) when browser targets or posting API are set. "Try again" on a failed one.
   async approved(bid, item, o = {}) {
     if (o.retry) { await retryPost(bid, item.id); return; }
-    if (!(await afterApprove(bid, item, { now: !!o.now })) && o.now) throw new Error('Connect Instagram posting and an image host (ImgBB) first.');
+    if (!(await afterApprove(bid, item, { now: !!o.now })) && o.now) throw new Error('Select Instagram or X under Post with Claude / Antigravity, or connect Instagram posting and an image host (ImgBB) first.');
   },
   // What you approved, edited or discarded teaches the next post.
   decided: (bid, item, action, reason) => noteChoice(bid, item, action, reason),

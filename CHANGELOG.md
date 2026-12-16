@@ -8,6 +8,10 @@ and [RELEASING.md](RELEASING.md).
 
 The first posts happen in front of the owner (the owner's ask of 2026-12-16: an aha moment right after setting up).
 
+- **Post with Claude / Antigravity destination picker** (`frontend/screens/ready/Ready.tsx`, `frontend/lib/dashboard/actions.ts`, `src/server.ts`):
+  replaces the quick Instagram/X share buttons in Ready for you with **Post with <Agent>** (`Claude`, `Antigravity`,
+  or `Codex` from `/state`) so the owner chooses Instagram and/or X before approving, sees the selected sites on the
+  post, and approves to schedule publishing through the browser agent at the post's time.
 - **Instagram and X buttons on posts** (`frontend/screens/ready/Ready.tsx`, `frontend/lib/dashboard/actions.ts`): Ready
   for you (review bar and drawer) adds **Instagram** and **X** buttons that copy the caption (including unsaved edits
   in `#edit-text`) and open Instagram or X's post composer (`x.com/intent/post`).

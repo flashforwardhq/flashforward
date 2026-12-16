@@ -27,7 +27,8 @@ export const S: any = {
   // Flash's work on the server that this tab is watching (by run id), and files being read right here.
   runs: {} as Record<number, any>, fileRuns: {} as Record<string, any>,
   conns: D.CONNECTIONS.map((c) => ({ ...c, on: false, paused: false })),
-  sel: '', editing: false, slide: 0, fb: '' as '' | 'edit' | 'discard',
+  sel: '', editing: false, slide: 0, fb: '' as '' | 'edit' | 'discard', shareOpen: '',
+  agent: null as null | { id: string; name: string; short: string; browser: string },
   // Ready for you's right drawer (exact changes / the whole post), pages left out of a task, pages opened in it.
   drawer: false, leaveOut: {} as Record<string, boolean>, rdOpen: {} as Record<string, boolean>,
   level: 'normal', ask: 'always', paused: false, dailyLimit: 10, quiet: { on: true, from: '22:00', to: '07:00' }, tz: 'Asia/Kolkata',

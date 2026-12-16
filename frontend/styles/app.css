@@ -1500,3 +1500,25 @@ a.tl-b:hover { background: var(--surface-2); }
 .r-making .fc { background: transparent; border: 0; padding: 0; }
 @media (prefers-reduced-motion: reduce) { .mkg-shimmer, .mkg-t.done .mkg-img { animation: none; } }
 .ic-flip { transform: scaleX(-1); }
+
+/* Post with Claude / Antigravity site picker & selected destinations */
+.r-ww { align-items: baseline; }
+.pw-down { transform: rotate(90deg); transition: transform .15s; }
+.pw-up { transform: rotate(-90deg); transition: transform .15s; }
+.pw-wrap { display: flex; flex-direction: column; gap: 8px; }
+.pw-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.rd-post-to { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+.rd-post-to .rd-l { margin: 0; }
+.pw-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border)); background: var(--accent-soft); color: var(--accent-text); font: inherit; font-size: 12.5px; font-weight: 560; cursor: pointer; }
+.pw-chip:hover { border-color: var(--red-text); background: var(--red-soft); color: var(--red-text); }
+.pw-chip.muted-chip { cursor: default; background: var(--surface-2); color: var(--text-2); border-color: var(--border); }
+.pw-chip.muted-chip:hover { border-color: var(--border); background: var(--surface-2); color: var(--text-2); }
+.pw-pop { border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface-2); padding: 11px 13px; display: flex; flex-direction: column; gap: 8px; }
+.rd-post-to .pw-pop, .sdr .pw-pop { background: var(--surface); }
+.pw-pop-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+.pw-opts { display: flex; flex-wrap: wrap; gap: 8px; }
+.pw-opt { display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-size: 13.5px; font-weight: 550; cursor: pointer; }
+.pw-opt:hover { border-color: var(--border-strong); }
+.pw-opt.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
+.pw-chk { width: 16px; height: 16px; border-radius: 4px; border: 1px solid var(--border-strong); display: inline-flex; align-items: center; justify-content: center; background: var(--surface); flex: none; }
+.pw-opt.on .pw-chk { background: var(--accent); border-color: var(--accent); color: #fff; }

@@ -16,7 +16,8 @@ import { saveLogo, removeLogo, prepareLogo } from './logo.ts';
 import { startFirstPosts } from './first-posts.ts';
 import { LESSONS, DAY, startSocial } from './shared.ts';
 import { lessonsParts, saveLessons, noteChoice } from './lessons.ts';
-import { afterApprove, canPost, reschedulePost } from './posting.ts';
+import { afterApprove, hasPostDestination, reschedulePost } from './posting.ts';
+import { normalizeTargets } from './browser-post.ts';
 import { brandHash } from './calendar.ts';
 
 export const routes: NonNullable<Tool['routes']> = {
@@ -54,7 +55,7 @@ export const routes: NonNullable<Tool['routes']> = {
       if (item) {
         const futureSlot = dateOf(nextDay, at).getTime() > Date.now() + 60_000;
         await store.patchItem(bid, item.id, { when: `Goes up ${DAY(nextDay)}, ${at}`, ...(futureSlot ? { missed: null } : {}) });
-        if (item.status === 'approved' && futureSlot && (await canPost(bid, item))) {
+        if (item.status === 'approved' && futureSlot && (await hasPostDestination(bid, item))) {
           await afterApprove(bid, (await store.getItem(bid, item.id))!);
         }
       }
@@ -293,6 +294,15 @@ export const routes: NonNullable<Tool['routes']> = {
     });
     return { item: await store.getItem(bid, item.id) };
   },
+  /** Save which sites the owner chose to post this post to with their browser agent (Instagram, X). */
+  async targets(bid, body) {
+    const item = await store.getItem(bid, String(body.item ?? ''));
+    if (!item || item.tool !== 'social' || item.kind !== 'post') throw new Error('No such post.');
+    if (['scheduled', 'posted'].includes(item.status)) throw new Error('This post is already scheduled or posted.');
+    const targets = normalizeTargets(body.targets);
+    await store.patchItem(bid, item.id, { targets });
+    return { ok: true, targets, item: await store.getItem(bid, item.id) };
+  },
   /** Why you discarded a post: it goes into the lessons. */
   async reason(bid, body) {
     const item = await store.getItem(bid, String(body.item ?? ''));
@@ -414,7 +424,7 @@ export const routes: NonNullable<Tool['routes']> = {
     const item = await store.getItem(bid, String(body.item ?? ''));
     if (!item || item.tool !== 'social' || item.kind !== 'post') throw new Error('No such post.');
     if (item.status !== 'approved') throw new Error('Only an approved post can be scheduled.');
-    if (!(await canPost(bid, item))) throw new Error('Connect Instagram posting and an image host (ImgBB) first.');
+    if (!(await hasPostDestination(bid, item))) throw new Error('Select Instagram or X under Post with Claude / Antigravity, or connect Instagram posting and an image host (ImgBB) first.');
     await store.patchItem(bid, item.id, { missed: null });
     await afterApprove(bid, (await store.getItem(bid, item.id))!);
     return { item: await store.getItem(bid, item.id) };

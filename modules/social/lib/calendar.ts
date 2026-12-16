@@ -13,6 +13,7 @@ import { canVideo, listMusic } from './reel.ts';
 import { canIgAudio } from './audio.ts';
 import { listStyles, stylesStamp, MAKERS, WAITING, GROUPS } from './styles.ts';
 import { LESSONS } from './shared.ts';
+import { normalizeTargets } from './browser-post.ts';
 import { lessonsBody, lessonsParts } from './lessons.ts';
 
 // ---------------------------------------------------------------- the calendar, for the dashboard
@@ -60,6 +61,7 @@ export async function socialState(bid: number) {
     id: i.id, status: i.status, title: i.title, images: i.images ?? [], permalink: i.permalink ?? '', style: i.style ?? '', styleName: i.styleName ?? '',
     purpose: i.purpose ?? '', ending: i.ending ?? '', format: i.format ?? '', text: i.text ?? '', video: i.video ?? '', seconds: i.seconds ?? null, when: i.when ?? '',
     run_at: i.run_at ?? null, done_at: i.done_at ?? null, error: i.error ?? '', missed: missedOf(i), check: i.check ?? null, slot: i.slot ?? null, igMedia: !!(i.ig as any)?.media,
+    targets: normalizeTargets((i as any).targets), postedTargets: (i as any).postedTargets ?? null,
     audio: (i as any).audio ?? null,
   });
   const cal = slots.map((s) => ({

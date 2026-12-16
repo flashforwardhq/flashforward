@@ -12,7 +12,7 @@ import { simpleKind, sumOf, qLabel } from '../../lib/ready.ts';
 
 // ---------------------------------------------------------------- the words on an approval
 const postWhen = (r: any) => (r.when ? String(r.when).replace(/^Goes up /, '') : 'Not planned yet: Flash gives it a day in the next few minutes');
-const postWhere = (r: any) => { const n = (r.images ?? r.slides ?? []).length; return [r.platform || 'Instagram', r.format === 'reel' ? `${r.seconds ? `${r.seconds}s ` : ''}Reel` : r.format === 'carousel' ? `carousel, ${n} slides` : n === 1 ? 'one picture' : r.format].filter(Boolean).join(' · '); };
+const postFormat = (r: any) => { const n = (r.images ?? r.slides ?? []).length; return r.format === 'reel' ? `${r.seconds ? `${r.seconds}s ` : ''}Reel` : r.format === 'carousel' ? `Carousel, ${n} slides` : n === 1 ? 'Single image' : r.format || 'Post'; };
 function groupApproveLabel(shell: Shell, g: any[]) {
   if (g.length === 1) return shell.approveLabel(g[0]);
   const kept = g.filter((x: any) => !shell.S.leaveOut[x.id]).length;
@@ -53,9 +53,11 @@ function Preview({ shell, r, editing = shell.S.editing }: { shell: Shell; r: any
             : <img src={r.images[i]} alt={`Slide ${i + 1} of ${r.images.length}`} />}
           {!r.video && r.images.length > 1 ? <Slides shell={shell} i={i} n={r.images.length} /> : null}</div>
         <div><Text editing={editing} text={r.text} rows={12} />
-          <p className="muted sm-t">{shell.postOn(r) && shell.igPost(r)
-            ? <><Icon name="send" size={12} /> When you approve it, FlashForward posts it on Instagram{acct ? ` (${acct})` : ''} {r.slot && r.when ? `at its time (${r.when.replace(/^Goes up /, '')}), or at once if that’s passed` : 'within a minute'}.</>
-            : <><Icon name="download" size={12} /> After you approve it, download the {r.video ? 'Reel' : 'slides'} and copy the caption from <a href="#/tool/social/overview">Social posts → Overview</a>.{missing ? <> <Html html={missing} /></> : null}</>}</p></div>
+          <p className="muted sm-t">{shell.willAutoPost(r) && shell.igPost(r)
+            ? <><Icon name="send" size={12} /> When you approve it, {shell.postTargets(r).length
+              ? <>{shell.agentLabel()} posts it in Chrome to {shell.postTargets(r).map((t: string) => (t === 'instagram' ? 'Instagram' : 'X')).join(' and ')}{!shell.postTargets(r).includes('instagram') && shell.postOn(r) ? ' (and Instagram via API)' : ''}</>
+              : <>FlashForward posts it on Instagram{acct ? ` (${acct})` : ''}</>} {r.slot && r.when ? `at its time (${r.when.replace(/^Goes up /, '')}), or at once if that’s passed` : 'within a minute'}.</>
+            : <><Icon name="download" size={12} /> After you approve it, download the {r.video ? 'Reel' : 'slides'} and copy the caption from <a href="#/tool/social/overview">Social posts → Overview</a>, or pick a site under <b>Post with {shell.agentLabel()}</b>.{missing ? <> <Html html={missing} /></> : null}</>}</p></div>
       </div>
     );
   }
@@ -229,12 +231,51 @@ function QueueItem({ shell, x, on }: { shell: Shell; x: any; on: boolean }) {
   return <a className={`q-item ${on ? 'on' : ''}`} href={`#/ready/${x.id}`}><ToolIcon shell={shell} id={x.tool} /><div className="grow"><span>{simple ? qLabel(gx) : x.label}</span><b>{simple ? sumOf(gx).headline : x.title}</b></div></a>;
 }
 
-const ShareButtons = ({ shell, id }: { shell: Shell; id: string }) => (
-  <>
-    <button type="button" className="btn" onClick={shell.on('shareInstagram', id)} title="Copy caption and open Instagram"><Icon name="instagram" size={15} /> Instagram</button>
-    <button type="button" className="btn" onClick={shell.on('shareX', id)} title="Open X with this post and copy caption"><Icon name="xBrand" size={15} /> X</button>
-  </>
-);
+function PostWithAgent({ shell, r }: { shell: Shell; r: any }) {
+  const agent = shell.agentLabel();
+  const targets = shell.postTargets(r);
+  const open = shell.S.shareOpen === r.id;
+  const apiIg = shell.postOn(r) && !targets.includes('instagram');
+  const btnCls = `btn sm${open ? ' on' : ''}`;
+  return (
+    <div className="pw-wrap">
+      <div className="pw-inline">
+        {targets.map((t: string) => (
+          <button key={t} type="button" className="pw-chip" onClick={shell.on('togglePostTarget', `${r.id}|${t}`)} title={`Remove ${t === 'instagram' ? 'Instagram' : 'X'}`}>
+            <Icon name={t === 'instagram' ? 'instagram' : 'xBrand'} size={12} /> {t === 'instagram' ? 'Instagram' : 'X'} <Icon name="x" size={11} />
+          </button>
+        ))}
+        {apiIg ? <span className="pw-chip muted-chip">Instagram (API)</span> : null}
+        {!targets.length && !apiIg ? <span className="muted sm-t">Manual (download &amp; copy)</span> : null}
+        <button type="button" className={btnCls} onClick={shell.on('togglePostPicker', r.id)} aria-expanded={open} title={`Choose sites to post to with ${agent} in Chrome`}>
+          <Mark size={13} /> Post with {agent} <Icon name="chevron" size={11} className={open ? 'pw-up' : 'pw-down'} />
+        </button>
+      </div>
+      {open ? (
+        <div className="pw-pop" role="group" aria-label={`Choose where ${agent} posts this`}>
+          <div className="pw-pop-h">
+            <b>Post with {agent} in Chrome</b>
+            <button type="button" className="icon-btn" onClick={shell.on('togglePostPicker', r.id)} aria-label="Close"><Icon name="x" size={13} /></button>
+          </div>
+          <div className="pw-opts">
+            {([['instagram', 'Instagram', 'instagram'], ['x', 'X', 'xBrand']] as const).map(([id, name, icName]) => {
+              const on = targets.includes(id);
+              return (
+                <button key={id} type="button" className={`pw-opt${on ? ' on' : ''}`} aria-pressed={on} onClick={shell.on('togglePostTarget', `${r.id}|${id}`)}>
+                  <span className="pw-chk">{on ? <Icon name="check" size={12} /> : null}</span>
+                  <Icon name={icName} size={14} />
+                  <span>{name}</span>
+                </button>
+              );
+            })}
+          </div>
+          {!shell.agentReady() ? <p className="muted sm-t">Connect Chrome in <a href="#/agent">Settings → Agent and Chrome</a> before it posts.</p> : null}
+          <p className="muted sm-t">Saved on this post. Tap <b>{shell.approveLabel(r)}</b> when ready.</p>
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 function Review({ shell }: { shell: Shell }) {
   const { S } = shell;
@@ -271,7 +312,11 @@ function Review({ shell }: { shell: Shell }) {
           <span>{r.video ? 'Watch & edit' : imgs.length > 1 ? `1 of ${imgs.length} · See all` : 'See post & edit'}</span></button>
       ) : null;
       body = <>
-        <dl className="r-ww"><dt>When</dt><dd>{postWhen(r)}</dd><dt>Where</dt><dd>{postWhere(r)}</dd></dl>
+        <dl className="r-ww">
+          <dt>When</dt><dd>{postWhen(r)}</dd>
+          <dt>Format</dt><dd>{postFormat(r)}</dd>
+          <dt>Post to</dt><dd><PostWithAgent shell={shell} r={r} /></dd>
+        </dl>
         {s.why ? <><p className="r-lbl">Why this post</p><p className="r-why">{s.why}</p></> : null}{check}
         <button className="r-link" onClick={shell.on('rdShow')}>{r.video ? 'Watch Reel, edit or change style' : 'See all slides, edit or change style'} <Icon name="arrow" size={13} /></button>
       </>;
@@ -301,7 +346,6 @@ function Review({ shell }: { shell: Shell }) {
             {canEdit ? <button className="btn edit-btn" disabled={lockActions} onClick={shell.on('edit')}><Icon name="edit" size={15} /> {r.kind === 'post' ? 'Edit post' : 'Edit'}</button> : null}
             {r.redo ? <button className={`btn${S.fb === 'edit' ? ' on' : ''}`} disabled={lockActions} onClick={shell.on('fbOpen', 'edit')}><Icon name="sparkle" size={15} /> Ask for edits</button> : null}
             <button className={`btn ghost danger${S.fb === 'discard' ? ' on' : ''}`} disabled={lockActions} onClick={shell.on('fbOpen', 'discard')}><Icon name="x" size={15} /> Discard</button>
-            {r.kind === 'post' ? <ShareButtons shell={shell} id={r.id} /> : null}
             <span className="grow" /><button className="btn ghost" onClick={shell.on('askItem')}><Mark size={15} /> Ask Flash</button></>}</div>
         {simple ? null : <Html html={mod?.html ?? ''} />}
         {editing || lockActions || !S.fb ? null : <FeedbackForm shell={shell} r={r} g={g} canEdit={canEdit} />}
@@ -352,10 +396,7 @@ function ReadyDrawer({ shell }: { shell: Shell }) {
   } else {
     body = <>
       <Preview shell={shell} r={r} />
-      {S.editing || (!canEdit && r.kind !== 'post') ? null : <div className="rd-pg-a">
-        {canEdit ? <button className="btn edit-btn" disabled={lockActions} onClick={shell.on('rdEdit', r.id)}><Icon name="edit" size={15} /> {busy ? 'Editing post…' : r.kind === 'post' ? 'Edit post' : 'Edit'}</button> : null}
-        {r.kind === 'post' ? <ShareButtons shell={shell} id={r.id} /> : null}
-      </div>}
+      {!S.editing && r.kind === 'post' ? <div className="rd-post-to"><span className="rd-l">Post to</span><PostWithAgent shell={shell} r={r} /></div> : null}
       <Html html={mod?.html ?? ''} />
       {Array.isArray(r.why) && r.why.length ? <><p className="rd-l">How Flash made it</p><WhyList list={r.why} /></> : null}
     </>;

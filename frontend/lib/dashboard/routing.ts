@@ -20,7 +20,7 @@ export function parse() {
     else if (!selOk(S.sel)) S.sel = firstSel();
   }
 }
-export function resetItem() { S.editing = false; S.slide = 0; S.fb = ''; S.drawer = false; }
+export function resetItem() { S.editing = false; S.slide = 0; S.fb = ''; S.drawer = false; S.shareOpen = ''; }
 export function go(hash: string) { if (location.hash === hash) render(); else location.hash = hash; }
 
 // Which page Flash is looking at, for its suggestions and the dock header.

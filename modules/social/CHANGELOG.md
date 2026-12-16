@@ -4,6 +4,10 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a style, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.4.1 (2026-12-16)
+
+- **Browser-agent posting & scheduling for Instagram and X** (`lib/browser-post.ts`, `lib/posting.ts`, `module.ts`, `lib/routes.ts`, `lib/calendar.ts`, `lib/write-post.ts`, `page.ts`): adds the `social/targets` route and **Post with Claude / Antigravity** site selector in the Calendar drawer; selecting Instagram and/or X saves the destinations on the item so approving schedules `social.publish` at the slot time using `Claude in Chrome` or `flash_chrome` (`upload_file`/`file_upload`) to post media and the full caption as-is (falling back to Instagram API when connected and Instagram isn't selected via browser).
+
 ## 1.4.0 (2026-12-16)
 
 - **Instagram and X buttons on calendar posts** (`page.ts`): adds **Instagram** and **X** buttons to `slotDetail` to copy the post's caption and open Instagram or X's post composer.
