@@ -21,6 +21,10 @@ The first posts happen in front of the owner (the owner's ask of 2026-12-16: an 
 - **Every business is added the same way:** Add a business in the switcher opens the welcome screen the first business
   used (agent check, then name, modules and how much work), with **Back to <business>** to return, instead of a small
   form inside the dropdown. Then the same onboarding chat, ending with the first posts.
+- **After the profile, Find your competitors is next.** The profile's Next up card offered Connect an image maker
+  instead, because the competitor search was still running, which made its task "with Flash" and left it out of the
+  open tasks. `nextTask` (`frontend/lib/dashboard/tasks.ts`) now puts an open competitors task first, running search or
+  not; finishing it starts the first posts, and the connect tasks come after.
 
 ## 1.16.3 (2026-12-16)
 
