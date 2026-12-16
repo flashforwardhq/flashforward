@@ -122,6 +122,12 @@
 .bd-font span { font-size: 26px; line-height: 1; color: var(--text); width: 34px; text-align: center; }
 .bd-font.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: var(--accent-soft); color: var(--text); }
 .bd-f .in { max-width: 260px; }
+.bd-logo { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.bd-lchip { display: inline-flex; align-items: center; justify-content: center; background: #fff; border-radius: 10px; padding: 6px 10px; box-shadow: 0 0 0 1px var(--line, rgba(0,0,0,.08)); }
+.bd-lchip img { display: block; height: 32px; max-width: 140px; object-fit: contain; }
+.bd-mk { position: absolute; top: 8px; right: 8px; display: inline-flex; background: #fff; border-radius: 6px; padding: 3px 5px; line-height: 0; box-shadow: 0 2px 6px rgba(0,0,0,.18); }
+.bd-mk img { height: 16px; max-width: 64px; object-fit: contain; }
+.bd-mk-n { line-height: 1.2; font-size: 9px; font-weight: 700; color: #0F1419; border-radius: 999px; padding: 3px 7px; max-width: 90px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bd-pv { display: flex; gap: 12px; }
 .bd-s { position: relative; width: 196px; aspect-ratio: 4 / 5; border-radius: 10px; padding: 18px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; gap: 10px; overflow: hidden; box-shadow: var(--shadow); }
 .bd-s small { font-size: 10.5px; font-weight: 600; opacity: .78; letter-spacing: .02em; }

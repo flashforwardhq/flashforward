@@ -8,7 +8,7 @@
 // Music: royalty-free tracks you're allowed to use go in data/music/ (mp3, m4a, wav). A Reel picks one; without
 // any, it gets a silent track (posting through the API can't use Instagram's own music library).
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { ROOT } from '../../../src/config.ts';
 import { pathIn } from '../../../src/files.ts';
@@ -17,7 +17,7 @@ export const REEL_W = 1080;
 export const REEL_H = 1920;
 const FPS = 30;
 
-const FFMPEG = process.env.FF_FFMPEG || ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/usr/bin/ffmpeg'].find((p) => existsSync(p)) || '';
+export const FFMPEG = process.env.FF_FFMPEG || ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/usr/bin/ffmpeg'].find((p) => existsSync(p)) || '';
 /** ffmpeg is on this machine, so Reels can be made. */
 export const canVideo = () => !!FFMPEG;
 
@@ -36,6 +36,8 @@ export type Timeline = {
   bg?: string;
   /** A track inside data/music/, '' for silence, or undefined to pick one. */
   music?: string;
+  /** A track by its full path (musicFor()), used instead of `music`. */
+  track?: string;
 };
 
 const MUSIC = join(ROOT, 'data', 'music');
@@ -65,6 +67,62 @@ export function pickMusic(seed: string): string {
   let h = 0;
   for (const c of seed) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return all[h % all.length];
+}
+
+/** A track from data/music/ by its full path, or '' when the owner has none. */
+const ownTrack = (seed: string) => { const m = pickMusic(seed); return m ? join(MUSIC, m) : ''; };
+
+// ---------------------------------------------------------------- the linked music library
+// modules/social/music/index.json (scripts/music-index.ts): CC0 tracks linked from a public GitHub repo, each with a
+// mood. Nothing is downloaded until a Reel uses a track; then it's kept in music/cache/.
+const LIBRARY = join(ROOT, 'modules', 'social', 'music');
+export type LinkedTrack = { file: string; url: string; size?: number; mood: string; title?: string };
+export function linkedMusic(): LinkedTrack[] {
+  try {
+    const j = JSON.parse(readFileSync(join(LIBRARY, 'index.json'), 'utf8'));
+    return (Array.isArray(j.items) ? j.items : []).filter((x: any) => typeof x?.file === 'string' && /^https:\/\//.test(String(x.url)) && /\.(mp3|m4a)$/i.test(x.file) && !x.file.includes('..') && typeof x.mood === 'string');
+  } catch { return []; }
+}
+/** The words Flash writes for a Reel's music ("energetic", "calm"…), as the library's moods. */
+const MOODS: Record<string, string[]> = {
+  upbeat: ['upbeat', 'energetic', 'energy', 'happy', 'fun', 'bright', 'groovy', 'dance', 'party', 'positive', 'lively'],
+  chill: ['chill', 'calm', 'relaxed', 'relaxing', 'lofi', 'lo-fi', 'mellow', 'soft', 'cozy', 'jazz', 'smooth', 'ambient'],
+  warm: ['warm', 'emotional', 'inspiring', 'inspirational', 'heartfelt', 'hopeful', 'romantic', 'sentimental', 'nostalgic', 'gentle', 'piano'],
+  funny: ['funny', 'playful', 'quirky', 'silly', 'comedy', 'comic', 'cheeky', 'whimsical', 'meme'],
+  epic: ['epic', 'dramatic', 'cinematic', 'bold', 'powerful', 'heroic', 'intense', 'triumphant'],
+  festive: ['festive', 'holiday', 'christmas', 'celebration', 'celebratory', 'diwali', 'new year'],
+};
+export const moodOfWords = (words: string) => {
+  const w = ` ${words.toLowerCase().replace(/[^a-z0-9-]+/g, ' ')} `;
+  return Object.keys(MOODS).find((m) => MOODS[m].some((x) => w.includes(` ${x} `))) ?? '';
+};
+const hashOf = (seed: string) => { let h = 0; for (const c of seed) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
+
+/**
+ * The track for a Reel, by its full path ('' = silence): the owner's own tracks in data/music/ first, else a track
+ * from the linked library in this mood (any mood when none fits), downloaded the first time it's used. The same
+ * seed always gets the same track.
+ */
+export async function musicFor(seed: string, mood = '', signal?: AbortSignal): Promise<string> {
+  const own = ownTrack(seed);
+  if (own) return own;
+  const all = linkedMusic();
+  if (!all.length) return '';
+  const m = moodOfWords(mood);
+  const fits = all.filter((t) => t.mood === m);
+  const list = fits.length ? fits : all;
+  const t = list[hashOf(seed) % list.length];
+  const p = join(LIBRARY, 'cache', ...t.file.split('/'));
+  if (existsSync(p)) return p;
+  try {
+    const res = await fetch(t.url, { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(60_000)]) : AbortSignal.timeout(60_000) });
+    if (!res.ok) return '';
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length < 1024 || buf.length > 15_000_000) return '';
+    mkdirSync(dirname(p), { recursive: true });
+    writeFileSync(p, buf);
+    return p;
+  } catch { return ''; }
 }
 
 /** How long a Reel lasts (the fades overlap the scenes). */
@@ -101,7 +159,7 @@ export async function renderReel(bid: number, t: Timeline, outRel: string): Prom
   const args = ['-hide_banner', '-loglevel', 'error', '-y'];
   for (const s of scenes) args.push('-i', pathIn(bid, s.file));
   const music = t.music === undefined ? pickMusic(outRel) : t.music;
-  const track = music && existsSync(join(MUSIC, music)) ? join(MUSIC, music) : '';
+  const track = t.track !== undefined ? (t.track && existsSync(t.track) ? t.track : '') : music && existsSync(join(MUSIC, music)) ? join(MUSIC, music) : '';
   if (track) args.push('-stream_loop', '-1', '-i', track);
   else args.push('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo');
 
@@ -212,6 +270,8 @@ export type MemeCut = {
   box: { x: number; y: number; w: number; h: number };
   /** An end screen (the ending), shown after the clip. */
   end?: string;
+  /** The music for a silent clip, by its full path (musicFor()); without it, one from data/music/. */
+  track?: string;
   maxSeconds?: number;
 };
 
@@ -226,10 +286,10 @@ async function clipTiming(clip: string, maxSeconds: number) {
   return { info, loops, clipS };
 }
 
-function appendAudioMix(args: string[], f: string[], clipInputIdx: number, hasAudio: boolean, clipS: number, total: number, outRel: string) {
-  const music = hasAudio ? '' : pickMusic(outRel);
+function appendAudioMix(args: string[], f: string[], clipInputIdx: number, hasAudio: boolean, clipS: number, total: number, outRel: string, track?: string) {
+  const music = hasAudio ? '' : track !== undefined ? (track && existsSync(track) ? track : '') : ownTrack(outRel);
   const extraIdx = args.filter((x) => x === '-i').length;
-  if (music) args.push('-stream_loop', '-1', '-i', join(MUSIC, music));
+  if (music) args.push('-stream_loop', '-1', '-i', music);
   else args.push('-f', 'lavfi', '-t', total.toFixed(3), '-i', 'anullsrc=r=48000:cl=stereo');
   if (hasAudio) {
     f.push(`[${clipInputIdx}:a]atrim=0:${clipS.toFixed(3)},asetpts=N/SR/TB,aresample=48000,aformat=channel_layouts=stereo,apad,atrim=0:${total.toFixed(3)},afade=t=out:st=${Math.max(0, total - 0.6).toFixed(3)}:d=0.6[aout]`);
@@ -273,7 +333,7 @@ export async function renderMeme(bid: number, m: MemeCut, outRel: string): Promi
   f.push(`[1:v]fps=${FPS},${key ? `chromakey=${key}:0.13:0.06,despill=type=green,` : ''}scale=${fw}:${fh}:flags=lanczos${round},format=yuva420p,setsar=1[fg]`);
   f.push(`[bg][fg]overlay=x=${m.box.x}+(${m.box.w}-w)/2:y=${m.box.y}:shortest=1,format=yuv420p[main]`);
   const v = m.end ? appendEndFade(f, 'main', 2, clipS, endS, fade) : 'main';
-  appendAudioMix(args, f, 1, info.audio, clipS, total, outRel);
+  appendAudioMix(args, f, 1, info.audio, clipS, total, outRel, m.track);
   await writeMp4(args, f, v, 'aout', total, pathIn(bid, outRel));
   return Math.round(total * 10) / 10;
 }
@@ -286,6 +346,8 @@ export type OverlayClip = {
   /** Optional end screen shown after the clip. */
   end?: string;
   maxSeconds?: number;
+  /** The music for a silent clip, by its full path (musicFor()); without it, one from data/music/. */
+  track?: string;
 };
 
 /**
@@ -308,7 +370,7 @@ export async function renderOverlayClip(bid: number, m: OverlayClip, outRel: str
   f.push(`[1:v]scale=${REEL_W}:${REEL_H},format=rgba[ov]`);
   f.push(`[vid][ov]overlay=0:0:shortest=1,format=yuv420p[main]`);
   const v = m.end ? appendEndFade(f, 'main', 2, clipS, endS, fade) : 'main';
-  appendAudioMix(args, f, 0, info.audio, clipS, total, outRel);
+  appendAudioMix(args, f, 0, info.audio, clipS, total, outRel, m.track);
   await writeMp4(args, f, v, 'aout', total, pathIn(bid, outRel));
   return Math.round(total * 10) / 10;
 }

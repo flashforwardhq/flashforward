@@ -9,7 +9,7 @@ import { answerPermit, ask, attach, push, saveDrafts, say, stopReply } from './f
 import { ago, answerDeferred, profTask, readFile, runCtl } from './profile.ts';
 import { addRival, rivalTask, rivalsSearch } from './rivals.ts';
 import { go, isDark, parse, resetItem } from './routing.ts';
-import { goesUp, igPost, modCtx, postMissing, postOn } from './social.ts';
+import { goesUp, igPost, modCtx, postMissing, postOn, postTargets, POST_TARGETS, targetNames, willAutoPost, type PostTarget } from './social.ts';
 import { bizName, chat, conn, firstSel, fuNew, fuSel, gkey, groupHeads, groupOf, newChat, readyItems, render, S, selOk, taskTool, toast, tool, toolMeta, toolOn } from './store.ts';
 import { refresh, saveTask, watchRun } from './tasks.ts';
 import { clock, esc } from './util.ts';
@@ -53,10 +53,22 @@ export function approveItem(id: string, quiet = false) {
   // A post for a network that isn't connected: approving copies the text to post yourself.
   if (r.kind === 'post' && r.copy) { try { navigator.clipboard?.writeText(r.text); } catch { /* clipboard unavailable */ } }
   S.approved.unshift(r);
-  const posting = igPost(r) && postOn(r);
+  const posting = igPost(r) && willAutoPost(r);
+  const targets = postTargets(r);
+  const agent = String(S.agent?.short || 'Claude');
   void api.approve(id, r).then((res: any) => {
     if (res?.item) Object.assign(r, res.item);
-    if (posting) { toast(goesUp(r) ? `Scheduled: “${esc(r.title)}” goes up on Instagram ${esc(goesUp(r))}.` : `Posting “${esc(r.title)}” on Instagram. It shows under Social posts → Results.`, 'send'); void refresh(); }
+    if (posting) {
+      if (targets.length) {
+        const names = targetNames(targets);
+        const dest = !targets.includes('instagram') && postOn(r) ? `Instagram and ${names.join(' and ')}` : names.join(' and ');
+        const via = targets.includes('instagram') ? agent : postOn(r) ? `Instagram API and ${agent}` : agent;
+        toast(goesUp(r) ? `Scheduled: “${esc(r.title)}” posts to ${dest} with ${via} ${esc(goesUp(r))}.` : `Posting “${esc(r.title)}” to ${dest} with ${via}.`, 'send');
+      } else {
+        toast(goesUp(r) ? `Scheduled: “${esc(r.title)}” goes up on Instagram ${esc(goesUp(r))}.` : `Posting “${esc(r.title)}” on Instagram. It shows under Social posts → Results.`, 'send');
+      }
+      void refresh();
+    }
   }).catch((e: any) => toast(`Couldn’t save: ${esc(e.message)}`, 'alert'));
   if (!quiet && !posting) toast((igPost(r) && postMissing(r) ? 'Approved. Not posted yet: connect ImgBB, then tap “Post on Instagram” in Social posts → Calendar.' : r.done ?? 'Approved.') + undoBtn('unapprove', id));
 }
@@ -156,6 +168,39 @@ export async function copyReport() {
   } catch (e: any) { toast(`Couldn’t copy it (${esc(e.message)}). Settings → Help shows the report to copy by hand.`, 'alert'); }
 }
 
+function allSocialItems(id: string): any[] {
+  const slotItems = (S.mods?.social?.slots ?? []).map((s: any) => s.item).filter(Boolean);
+  return [...S.approved, ...S.ready, ...(S.mods?.social?.posts ?? []), ...slotItems].filter((x: any) => x.id === id);
+}
+function postTextOf(id: string): string {
+  if (S.editing && S.sel === id) {
+    const live = (document.getElementById('edit-text') as HTMLTextAreaElement | null)?.value;
+    if (typeof live === 'string') return live;
+  }
+  return String(allSocialItems(id)[0]?.text ?? '');
+}
+function copyText(txt: string, okMsg: string, failMsg: string) {
+  if (!navigator.clipboard?.writeText) { toast(failMsg, 'alert'); return; }
+  navigator.clipboard.writeText(txt).then(() => toast(okMsg, 'copy')).catch(() => toast(failMsg, 'alert'));
+}
+function togglePostTarget(id: string, target: PostTarget) {
+  const items = allSocialItems(id);
+  const cur = postTargets(items[0]);
+  const set = new Set<PostTarget>(cur);
+  if (set.has(target)) set.delete(target); else set.add(target);
+  const next = POST_TARGETS.map((x) => x.id).filter((x) => set.has(x));
+  for (const it of items) it.targets = next;
+  render();
+  void api.toolCall('social', 'targets', { item: id, targets: next }).then((res: any) => {
+    if (res?.item) for (const it of allSocialItems(id)) Object.assign(it, res.item);
+    render();
+  }).catch((e: any) => {
+    for (const it of allSocialItems(id)) it.targets = cur;
+    render();
+    toast(`Couldn’t save posting choice: ${esc(e.message)}`, 'alert');
+  });
+}
+
 export const ACT: Record<string, (arg: string, el: HTMLElement) => void> = {
   // arg: JSON {place, message} (module pages build it with h.problem)
   askError: (a) => { let p: any; try { p = JSON.parse(a); } catch { p = { message: a }; } void askAboutError(String(p?.place ?? ''), String(p?.message ?? '')); },
@@ -186,7 +231,8 @@ export const ACT: Record<string, (arg: string, el: HTMLElement) => void> = {
     // Fresh names and counts (Flash may have renamed a business, or the CLI added one).
     if (S.menu) loadBusinesses().then(() => { if (S.menu) render(); }).catch(() => {});
   },
-  addBiz: () => { S.adding = true; S.addErr = ''; render(); (document.getElementById('ab-name') as HTMLInputElement | null)?.focus(); },
+  // The welcome screen, as for the first business (app/page.tsx): agent check, then name, modules and how much work.
+  addBiz: () => { S.adding = true; S.menu = false; S.addErr = ''; render(); window.scrollTo(0, 0); (document.getElementById('ab-name') as HTMLInputElement | null)?.focus(); },
   addCancel: () => { S.adding = false; S.addErr = ''; render(); },
   switchBiz: (a) => { void switchTo(Number(a)); },
   removeArm: () => { S.removeArm = true; render(); },
@@ -428,12 +474,11 @@ export const ACT: Record<string, (arg: string, el: HTMLElement) => void> = {
   likeIdea: (a) => { const i = S.ideas.find((x: any) => x.id === Number(a)); if (!i) return; i.status = i.status === 'liked' ? 'new' : 'liked'; api.setIdea(i.id, i.status); render(); },
   dropIdea: (a) => { const i = S.ideas.find((x: any) => x.id === Number(a)); if (!i) return; i.status = 'dropped'; api.setIdea(i.id, 'dropped'); toast(`Dropped. Flash won’t write it.${undoBtn('ideaBack', a)}`, 'x'); render(); },
   ideaBack: (a) => { const i = S.ideas.find((x: any) => x.id === Number(a)); if (!i) return; i.status = 'new'; api.setIdea(i.id, 'new'); render(); },
-  copyCaption: (a) => {
-    const slotItems = (S.mods?.social?.slots ?? []).map((s: any) => s.item).filter(Boolean);
-    const r = [...S.approved, ...S.ready, ...(S.mods?.social?.posts ?? []), ...slotItems].find((x: any) => x.id === a);
-    const txt = r?.text ?? '';
-    if (!navigator.clipboard?.writeText) { toast('Couldn’t copy automatically. Select the caption and copy it.', 'alert'); return; }
-    navigator.clipboard.writeText(txt).then(() => toast('Caption copied.', 'copy')).catch(() => toast('Couldn’t copy. Select the caption and copy it.', 'alert'));
+  copyCaption: (a) => copyText(postTextOf(a), 'Caption copied.', 'Couldn’t copy. Select the caption and copy it.'),
+  togglePostPicker: (a) => { S.shareOpen = S.shareOpen === a ? '' : a; render(); },
+  togglePostTarget: (a) => {
+    const [id, t] = String(a).split('|');
+    if (id && (t === 'instagram' || t === 'x')) togglePostTarget(id, t);
   },
   publishPost: (a, el) => {
     const btn = el as HTMLButtonElement; const prev = btn.innerHTML;
@@ -552,6 +597,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && S.stopAsk) { S.stopAsk = null; render(); return; }
   // Esc stops the reply Flash is working on (app 1.16.2), like Workbench's chat.
   if (e.key === 'Escape' && S.fl.typing && (S.route === 'flash' || S.dock)) { stopReply(); return; }
+  if (e.key === 'Escape' && S.shareOpen) { S.shareOpen = ''; render(); return; }
   if (e.key === 'Escape' && S.menu) { S.menu = false; render(); return; }
   if (e.key === 'Escape' && S.dock) { S.dock = false; render(); return; }
   if (e.key === 'Escape' && S.fuOpen) { S.fuOpen = 0; S.fuReply = 0; render(); return; }

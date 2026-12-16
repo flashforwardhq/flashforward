@@ -7,15 +7,24 @@ import { S, conn, needDone, render } from './store.ts';
 import { helpers } from './tasks.ts';
 import { esc } from './util.ts';
 // ---------------------------------------------------------------- Social posts
+export type PostTarget = 'instagram' | 'x';
+export const POST_TARGETS: readonly { id: PostTarget; name: string }[] = [
+  { id: 'instagram', name: 'Instagram' },
+  { id: 'x', name: 'X' },
+];
+export const postTargets = (r?: any): PostTarget[] =>
+  Array.isArray(r?.targets) ? [...new Set<PostTarget>(r.targets.filter((x: unknown): x is PostTarget => x === 'instagram' || x === 'x'))] : [];
 /** Posting is connected for this post: Instagram, and the image host for pictures (a Reel's video goes to Instagram directly). */
 export const postOn = (r?: any) => !!(conn('instagram_api')?.on && (r?.format === 'reel' || conn('imgbb')?.on));
 export const igPost = (r: any) => r?.tool === 'social' && r?.kind === 'post';
+export const willAutoPost = (r?: any) => postOn(r) || postTargets(r).length > 0;
+export const targetNames = (targets: PostTarget[]) => targets.map((t) => (t === 'instagram' ? 'Instagram' : 'X'));
 /** Instagram posting is connected but something else it needs isn't: a line that says what, with a link. */
 export function postMissing(r?: any) {
   if (!conn('instagram_api')?.on || postOn(r)) return '';
   return `Posting for you also needs an image host. <a href="#" data-act="connect" data-arg="imgbb">Connect ImgBB</a> (2 minutes, free).`;
 }
-export const approveLabel = (r: any) => (igPost(r) && postOn(r) ? (r.slot ? 'Approve and schedule' : 'Approve and post') : r.approve ?? 'Approve');
+export const approveLabel = (r: any) => (igPost(r) && willAutoPost(r) ? (r.slot ? 'Approve and schedule' : 'Approve and post') : r.approve ?? 'Approve');
 /** When an approved post goes up: its planned time, or now. */
 export const goesUp = (r: any) => (r?.run_at && new Date(r.run_at).getTime() > Date.now() + 60_000 ? new Date(r.run_at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
 export async function loadDoc(id: number) {

@@ -4,6 +4,47 @@ The app's own changes: the loop, approvals, connectors, the database and the das
 own changelog in its folder (`modules/<id>/CHANGELOG.md`). How versions work: [AGENTS.md → Versions](AGENTS.md#versions)
 and [RELEASING.md](RELEASING.md).
 
+## 1.17.0 (2026-12-16)
+
+The first posts happen in front of the owner (the owner's ask of 2026-12-16: an aha moment right after setting up).
+
+- **Post with Claude / Antigravity destination picker** (`frontend/screens/ready/Ready.tsx`, `frontend/lib/dashboard/actions.ts`, `src/server.ts`):
+  replaces the quick Instagram/X share buttons in Ready for you with **Post with <Agent>** (`Claude`, `Antigravity`,
+  or `Codex` from `/state`) so the owner chooses Instagram and/or X before approving, sees the selected sites on the
+  post, and approves to schedule publishing through the browser agent at the post's time.
+- **Instagram and X buttons on posts** (`frontend/screens/ready/Ready.tsx`, `frontend/lib/dashboard/actions.ts`): Ready
+  for you (review bar and drawer) adds **Instagram** and **X** buttons that copy the caption (including unsaved edits
+  in `#edit-text`) and open Instagram or X's post composer (`x.com/intent/post`).
+- **Antigravity (`agy`) structured output fix** (`src/other-agents.ts`): when `outputSchema` is set, `agyResponseText`
+  prefers `structured_output` over `response` so retried validation attempts concatenated in `response` don't break
+  parsing.
+- **Longer dev proxy timeout** (`frontend/next.config.ts`): raises Next.js dev rewrite `proxyTimeout` to 5 minutes
+  (`300_000` ms) so long agent turns proxied to `:4390` don't hit `ECONNRESET`.
+
+- **`POST /api/b/<id>/onboarded`** (`src/server.ts`): when the owner finishes setting up with Flash (competitors kept or
+  skipped), each tool that has an `onboarded` route starts its first work and returns the runs to show (Social posts:
+  the first 3 posts). A tool route, so it's added to the module contract by convention, not to `types.ts`.
+- **The chat shows them being made** (`frontend/lib/dashboard/first-work.ts`, chat card `{ type: 'making', runs }`):
+  one tile per post with a loader and what Flash is doing now, turning into the post when it's ready
+  (`components/MakingCard.tsx`); a toast when one is ready and you're elsewhere.
+- **Ready for you: To approve comes first**, above Do these with Flash, and starts with **Being made now**: the
+  approvals modules are making right now, as the same tiles. Modules list them with the new optional
+  `Module.making(c)` (`frontend/lib/modules/index.ts`, added to the module contract); `shell.making()` and
+  `shell.follow(run)` read them.
+- **Every business is added the same way:** Add a business in the switcher opens the welcome screen the first business
+  used (agent check, then name, modules and how much work), with **Back to <business>** to return, instead of a small
+  form inside the dropdown. Then the same onboarding chat, ending with the first posts.
+- **After the profile, Find your competitors is next.** The profile's Next up card offered Connect an image maker
+  instead, because the competitor search was still running, which made its task "with Flash" and left it out of the
+  open tasks. `nextTask` (`frontend/lib/dashboard/tasks.ts`) now puts an open competitors task first, running search or
+  not; finishing it starts the first posts, and the connect tasks come after.
+- **Claude Code's effort level, medium by default** (the owner's choice, 2026-12-16): every run now passes
+  `--effort` (`src/brain.ts`), so it no longer depends on the owner's own Claude Code settings or environment
+  (their `effortLevel` in `~/.claude/settings.json`, or `CLAUDE_EFFORT` in the shell that started FlashForward).
+  Settings → Agent and Chrome has an Effort picker under the model (Claude Code only; Codex and Antigravity don't
+  take one), saved with the agent (`setAgentEffort`, `POST /api/agent` `{ action: 'effort' }`). `FF_EFFORT` changes
+  the default.
+
 ## 1.16.3 (2026-12-16)
 
 - **Sending a message in a Flash chat works again.** Since 1.16.2 the composer has a hidden file input (the clip)

@@ -189,7 +189,7 @@ function BizMenu({ shell }: { shell: Shell }) {
             </button>
           ))}
         </div>
-        {S.adding ? <AddForm shell={shell} /> : <button className="bm-add" onClick={shell.on('addBiz')}><Icon name="plus" size={15} /> Add a business</button>}
+        <button className="bm-add" onClick={shell.on('addBiz')}><Icon name="plus" size={15} /> Add a business</button>
       </div>
     </>
   );
@@ -215,21 +215,23 @@ export function Shell({ shell }: { shell: Shell }) {
   );
 }
 
-/** Before there's a business: choose the agent and connect Chrome (or put it off), then add the first business. */
+/** Before there's a business: choose the agent and connect Chrome (or put it off), then add the first business.
+ *  Adding another business (the switcher's Add a business) comes here too, with a way back to the open one. */
 export function Welcome({ shell }: { shell: Shell }) {
   const dark = shell.isDark();
+  const back = shell.S.business ? <button className="btn sm ghost" onClick={shell.on('addCancel')}><Icon name="arrow" size={13} className="ic-flip" /> Back to {shell.S.business.name}</button> : null;
   const agent = useAgent();
   const [editing, setEditing] = useState(false);
   const theme = <button className="icon-btn theme-btn" onClick={shell.on('theme')} aria-label={`Switch to ${dark ? 'light' : 'dark'} mode`} title={`${dark ? 'Light' : 'Dark'} mode`}><Icon name={dark ? 'sun' : 'moon'} size={15} /></button>;
   if (!agent.state) return <div className="welcome"><Mark size={44} /><p className="muted">{agent.error ? `Couldn’t load: ${agent.error}` : 'Loading…'}</p></div>;
   if (needsSetup(agent.state) || editing) {
-    return <div className="welcome welcome-agent"><Mark size={44} /><AgentSetup agent={agent} shell={shell} editing={editing} onDone={() => setEditing(false)} /><div className="welcome-t">{theme}</div></div>;
+    return <div className="welcome welcome-agent"><Mark size={44} /><AgentSetup agent={agent} shell={shell} editing={editing} onDone={() => setEditing(false)} /><div className="welcome-t">{back}{theme}</div></div>;
   }
   return (
     <div className="welcome"><Mark size={44} /><h1>Welcome to Flash<em>Forward</em></h1>
       <p>Add your business. Flash learns it from your website, then writes posts and page fixes for you to approve.</p>
       <div className="card"><AddForm shell={shell} first /></div>
-      <div className="welcome-t"><button className="btn sm ghost" onClick={() => setEditing(true)}>Change or reconnect agent</button>{theme}</div>
+      <div className="welcome-t">{back}<button className="btn sm ghost" onClick={() => setEditing(true)}>Change or reconnect agent</button>{theme}</div>
     </div>
   );
 }

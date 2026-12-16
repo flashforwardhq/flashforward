@@ -1,0 +1,785 @@
+{
+  "source": "https://github.com/swayam1998/CC0-1.0-Music",
+  "licence": "CC0-1.0 (public domain)",
+  "branch": "main",
+  "built": "2026-12-16T10:19:40.682Z",
+  "items": [
+    {
+      "file": "freepd.com/3 am West End.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/3%20am%20West%20End.mp3",
+      "size": 5826013,
+      "mood": "chill",
+      "title": "3 am West End"
+    },
+    {
+      "file": "freepd.com/Action Strike.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Action%20Strike.mp3",
+      "size": 5377644,
+      "mood": "epic",
+      "title": "Action Strike"
+    },
+    {
+      "file": "freepd.com/Adding the Sun.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Adding%20the%20Sun.mp3",
+      "size": 2951782,
+      "mood": "warm",
+      "title": "Adding the Sun"
+    },
+    {
+      "file": "freepd.com/Adventure.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Adventure.mp3",
+      "size": 3716639,
+      "mood": "epic",
+      "title": "Adventure"
+    },
+    {
+      "file": "freepd.com/Advertime.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Advertime.mp3",
+      "size": 5360940,
+      "mood": "upbeat",
+      "title": "Advertime"
+    },
+    {
+      "file": "freepd.com/And Here We Go.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/And%20Here%20We%20Go.mp3",
+      "size": 2421047,
+      "mood": "upbeat",
+      "title": "And Here We Go"
+    },
+    {
+      "file": "freepd.com/Apex.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Apex.mp3",
+      "size": 10103519,
+      "mood": "epic",
+      "title": "Apex"
+    },
+    {
+      "file": "freepd.com/Aquarium.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Aquarium.mp3",
+      "size": 5895241,
+      "mood": "chill",
+      "title": "Aquarium"
+    },
+    {
+      "file": "freepd.com/Backbeat.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Backbeat.mp3",
+      "size": 1922353,
+      "mood": "upbeat",
+      "title": "Backbeat"
+    },
+    {
+      "file": "freepd.com/Bass Meant Jazz.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Bass%20Meant%20Jazz.mp3",
+      "size": 4479938,
+      "mood": "chill",
+      "title": "Bass Meant Jazz"
+    },
+    {
+      "file": "freepd.com/Be Chillin.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Be%20Chillin.mp3",
+      "size": 8104261,
+      "mood": "chill",
+      "title": "Be Chillin"
+    },
+    {
+      "file": "freepd.com/Be Jammin.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Be%20Jammin.mp3",
+      "size": 6684244,
+      "mood": "upbeat",
+      "title": "Be Jammin"
+    },
+    {
+      "file": "freepd.com/Beat One.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Beat%20One.mp3",
+      "size": 5835821,
+      "mood": "upbeat",
+      "title": "Beat One"
+    },
+    {
+      "file": "freepd.com/Big Eyes.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Big%20Eyes.mp3",
+      "size": 5963233,
+      "mood": "funny",
+      "title": "Big Eyes"
+    },
+    {
+      "file": "freepd.com/Bollywood Groove.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Bollywood%20Groove.mp3",
+      "size": 6005067,
+      "mood": "upbeat",
+      "title": "Bollywood Groove"
+    },
+    {
+      "file": "freepd.com/Breaking Bollywood.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Breaking%20Bollywood.mp3",
+      "size": 8996612,
+      "mood": "upbeat",
+      "title": "Breaking Bollywood"
+    },
+    {
+      "file": "freepd.com/Busybody.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Busybody.mp3",
+      "size": 1730266,
+      "mood": "upbeat",
+      "title": "Busybody"
+    },
+    {
+      "file": "freepd.com/Celebration.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Celebration.mp3",
+      "size": 5210589,
+      "mood": "festive",
+      "title": "Celebration"
+    },
+    {
+      "file": "freepd.com/City Run.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/City%20Run.mp3",
+      "size": 1484800,
+      "mood": "upbeat",
+      "title": "City Run"
+    },
+    {
+      "file": "freepd.com/City Sunshine.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/City%20Sunshine.mp3",
+      "size": 7402093,
+      "mood": "upbeat",
+      "title": "City Sunshine"
+    },
+    {
+      "file": "freepd.com/Comic Game Loop - Mischief.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Comic%20Game%20Loop%20-%20Mischief.mp3",
+      "size": 1713549,
+      "mood": "funny",
+      "title": "Comic Game Loop   Mischief"
+    },
+    {
+      "file": "freepd.com/Compy Jazz.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Compy%20Jazz.mp3",
+      "size": 9895100,
+      "mood": "chill",
+      "title": "Compy Jazz"
+    },
+    {
+      "file": "freepd.com/Connecting Rainbows.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Connecting%20Rainbows.mp3",
+      "size": 4646578,
+      "mood": "warm",
+      "title": "Connecting Rainbows"
+    },
+    {
+      "file": "freepd.com/Coy Koi.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Coy%20Koi.mp3",
+      "size": 1540208,
+      "mood": "chill",
+      "title": "Coy Koi"
+    },
+    {
+      "file": "freepd.com/Dance of the Tuba Plum Fairy.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Dance%20of%20the%20Tuba%20Plum%20Fairy.mp3",
+      "size": 1277502,
+      "mood": "funny",
+      "title": "Dance of the Tuba Plum Fairy"
+    },
+    {
+      "file": "freepd.com/Deck the Halls.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Deck%20the%20Halls.mp3",
+      "size": 4262652,
+      "mood": "festive",
+      "title": "Deck the Halls"
+    },
+    {
+      "file": "freepd.com/Downtown Boogie.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Downtown%20Boogie.mp3",
+      "size": 2949473,
+      "mood": "upbeat",
+      "title": "Downtown Boogie"
+    },
+    {
+      "file": "freepd.com/Elevate Inspirate.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Elevate%20Inspirate.mp3",
+      "size": 1291679,
+      "mood": "warm",
+      "title": "Elevate Inspirate"
+    },
+    {
+      "file": "freepd.com/Emotional Blockbuster 2.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Emotional%20Blockbuster%202.mp3",
+      "size": 5598069,
+      "mood": "epic",
+      "title": "Emotional Blockbuster 2"
+    },
+    {
+      "file": "freepd.com/Energizing.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Energizing.mp3",
+      "size": 3040798,
+      "mood": "upbeat",
+      "title": "Energizing"
+    },
+    {
+      "file": "freepd.com/Epic Blockbuster 2.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Epic%20Blockbuster%202.mp3",
+      "size": 6706793,
+      "mood": "epic",
+      "title": "Epic Blockbuster 2"
+    },
+    {
+      "file": "freepd.com/Fake It Til You Fake It.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Fake%20It%20Til%20You%20Fake%20It.mp3",
+      "size": 6949533,
+      "mood": "funny",
+      "title": "Fake It Til You Fake It"
+    },
+    {
+      "file": "freepd.com/Fancy Family.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Fancy%20Family.mp3",
+      "size": 3025511,
+      "mood": "funny",
+      "title": "Fancy Family"
+    },
+    {
+      "file": "freepd.com/Fanfare X.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Fanfare%20X.mp3",
+      "size": 1618953,
+      "mood": "epic",
+      "title": "Fanfare X"
+    },
+    {
+      "file": "freepd.com/Finally See The Light.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Finally%20See%20The%20Light.mp3",
+      "size": 4014599,
+      "mood": "warm",
+      "title": "Finally See The Light"
+    },
+    {
+      "file": "freepd.com/Fireworks.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Fireworks.mp3",
+      "size": 6201834,
+      "mood": "festive",
+      "title": "Fireworks"
+    },
+    {
+      "file": "freepd.com/Flutey Jazz.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Flutey%20Jazz.mp3",
+      "size": 9895100,
+      "mood": "chill",
+      "title": "Flutey Jazz"
+    },
+    {
+      "file": "freepd.com/Foam Rubber.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Foam%20Rubber.mp3",
+      "size": 4720375,
+      "mood": "funny",
+      "title": "Foam Rubber"
+    },
+    {
+      "file": "freepd.com/Frogs Legs Rag.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Frogs%20Legs%20Rag.mp3",
+      "size": 6924465,
+      "mood": "funny",
+      "title": "Frogs Legs Rag"
+    },
+    {
+      "file": "freepd.com/Funkeriffic.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Funkeriffic.mp3",
+      "size": 5045938,
+      "mood": "upbeat",
+      "title": "Funkeriffic"
+    },
+    {
+      "file": "freepd.com/Funky Energy Loop.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Funky%20Energy%20Loop.mp3",
+      "size": 8102178,
+      "mood": "upbeat",
+      "title": "Funky Energy Loop"
+    },
+    {
+      "file": "freepd.com/Funshine.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Funshine.mp3",
+      "size": 6756665,
+      "mood": "upbeat",
+      "title": "Funshine"
+    },
+    {
+      "file": "freepd.com/Going Bananas.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Going%20Bananas.mp3",
+      "size": 2814091,
+      "mood": "funny",
+      "title": "Going Bananas"
+    },
+    {
+      "file": "freepd.com/Gotta Keep On Movin.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Gotta%20Keep%20On%20Movin.mp3",
+      "size": 2883238,
+      "mood": "upbeat",
+      "title": "Gotta Keep On Movin"
+    },
+    {
+      "file": "freepd.com/Groovin.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Groovin.mp3",
+      "size": 4803592,
+      "mood": "upbeat",
+      "title": "Groovin"
+    },
+    {
+      "file": "freepd.com/Happy Whistling Ukulele.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Happy%20Whistling%20Ukulele.mp3",
+      "size": 4932877,
+      "mood": "upbeat",
+      "title": "Happy Whistling Ukulele"
+    },
+    {
+      "file": "freepd.com/Heroic Adventure.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Heroic%20Adventure.mp3",
+      "size": 5721778,
+      "mood": "epic",
+      "title": "Heroic Adventure"
+    },
+    {
+      "file": "freepd.com/Hillbilly Swing.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Hillbilly%20Swing.mp3",
+      "size": 6824174,
+      "mood": "funny",
+      "title": "Hillbilly Swing"
+    },
+    {
+      "file": "freepd.com/Hippety Hop.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Hippety%20Hop.mp3",
+      "size": 4668638,
+      "mood": "upbeat",
+      "title": "Hippety Hop"
+    },
+    {
+      "file": "freepd.com/Hold Me, Love Me.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Hold%20Me%2C%20Love%20Me.mp3",
+      "size": 5475449,
+      "mood": "warm",
+      "title": "Hold Me, Love Me"
+    },
+    {
+      "file": "freepd.com/Hold on a Sec.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Hold%20on%20a%20Sec.mp3",
+      "size": 2512598,
+      "mood": "funny",
+      "title": "Hold on a Sec"
+    },
+    {
+      "file": "freepd.com/Holiday Weasel.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Holiday%20Weasel.mp3",
+      "size": 3534858,
+      "mood": "festive",
+      "title": "Holiday Weasel"
+    },
+    {
+      "file": "freepd.com/Hopeful.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Hopeful.mp3",
+      "size": 4552733,
+      "mood": "warm",
+      "title": "Hopeful"
+    },
+    {
+      "file": "freepd.com/Horizon Flare.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Horizon%20Flare.mp3",
+      "size": 2735200,
+      "mood": "epic",
+      "title": "Horizon Flare"
+    },
+    {
+      "file": "freepd.com/Improved Ice Cream Truck.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Improved%20Ice%20Cream%20Truck.mp3",
+      "size": 813554,
+      "mood": "funny",
+      "title": "Improved Ice Cream Truck"
+    },
+    {
+      "file": "freepd.com/Infinite Peace.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Infinite%20Peace.mp3",
+      "size": 2436321,
+      "mood": "warm",
+      "title": "Infinite Peace"
+    },
+    {
+      "file": "freepd.com/Infinite Wonder.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Infinite%20Wonder.mp3",
+      "size": 7606774,
+      "mood": "warm",
+      "title": "Infinite Wonder"
+    },
+    {
+      "file": "freepd.com/Inspiration.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Inspiration.mp3",
+      "size": 5530068,
+      "mood": "warm",
+      "title": "Inspiration"
+    },
+    {
+      "file": "freepd.com/Inventing Flight.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Inventing%20Flight.mp3",
+      "size": 2840034,
+      "mood": "epic",
+      "title": "Inventing Flight"
+    },
+    {
+      "file": "freepd.com/Joey's Song.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Joey's%20Song.mp3",
+      "size": 8285229,
+      "mood": "warm",
+      "title": "Joey's Song"
+    },
+    {
+      "file": "freepd.com/Journey of Hope.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Journey%20of%20Hope.mp3",
+      "size": 11374647,
+      "mood": "warm",
+      "title": "Journey of Hope"
+    },
+    {
+      "file": "freepd.com/Kings Trailer.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Kings%20Trailer.mp3",
+      "size": 6523298,
+      "mood": "epic",
+      "title": "Kings Trailer"
+    },
+    {
+      "file": "freepd.com/Le Baguette.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Le%20Baguette.mp3",
+      "size": 1931390,
+      "mood": "funny",
+      "title": "Le Baguette"
+    },
+    {
+      "file": "freepd.com/Llama in Pajama.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Llama%20in%20Pajama.mp3",
+      "size": 3899680,
+      "mood": "funny",
+      "title": "Llama in Pajama"
+    },
+    {
+      "file": "freepd.com/Lovely Piano Song.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Lovely%20Piano%20Song.mp3",
+      "size": 3831480,
+      "mood": "warm",
+      "title": "Lovely Piano Song"
+    },
+    {
+      "file": "freepd.com/Lucky Break.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Lucky%20Break.mp3",
+      "size": 11446774,
+      "mood": "upbeat",
+      "title": "Lucky Break"
+    },
+    {
+      "file": "freepd.com/Lukewarm Banjo.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Lukewarm%20Banjo.mp3",
+      "size": 1027798,
+      "mood": "funny",
+      "title": "Lukewarm Banjo"
+    },
+    {
+      "file": "freepd.com/Managing Mischief.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Managing%20Mischief.mp3",
+      "size": 3283555,
+      "mood": "funny",
+      "title": "Managing Mischief"
+    },
+    {
+      "file": "freepd.com/Maple Leaf Rag.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Maple%20Leaf%20Rag.mp3",
+      "size": 7313167,
+      "mood": "funny",
+      "title": "Maple Leaf Rag"
+    },
+    {
+      "file": "freepd.com/Martini Sunset.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Martini%20Sunset.mp3",
+      "size": 5571850,
+      "mood": "chill",
+      "title": "Martini Sunset"
+    },
+    {
+      "file": "freepd.com/Meditating Beat.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Meditating%20Beat.mp3",
+      "size": 6291368,
+      "mood": "chill",
+      "title": "Meditating Beat"
+    },
+    {
+      "file": "freepd.com/Midnight in the Green House.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Midnight%20in%20the%20Green%20House.mp3",
+      "size": 8486578,
+      "mood": "chill",
+      "title": "Midnight in the Green House"
+    },
+    {
+      "file": "freepd.com/My Giant Bunny Friend.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/My%20Giant%20Bunny%20Friend.mp3",
+      "size": 3303719,
+      "mood": "funny",
+      "title": "My Giant Bunny Friend"
+    },
+    {
+      "file": "freepd.com/New Hero in Town.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/New%20Hero%20in%20Town.mp3",
+      "size": 2399032,
+      "mood": "epic",
+      "title": "New Hero in Town"
+    },
+    {
+      "file": "freepd.com/Nostalgic Piano.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Nostalgic%20Piano.mp3",
+      "size": 7853453,
+      "mood": "warm",
+      "title": "Nostalgic Piano"
+    },
+    {
+      "file": "freepd.com/One Step Closer.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/One%20Step%20Closer.mp3",
+      "size": 3727275,
+      "mood": "warm",
+      "title": "One Step Closer"
+    },
+    {
+      "file": "freepd.com/Opener Comedy.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Opener%20Comedy.mp3",
+      "size": 652988,
+      "mood": "funny",
+      "title": "Opener Comedy"
+    },
+    {
+      "file": "freepd.com/Patience Party.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Patience%20Party.mp3",
+      "size": 9726872,
+      "mood": "upbeat",
+      "title": "Patience Party"
+    },
+    {
+      "file": "freepd.com/Pickled Pink.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Pickled%20Pink.mp3",
+      "size": 7164179,
+      "mood": "funny",
+      "title": "Pickled Pink"
+    },
+    {
+      "file": "freepd.com/Pina Colada.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Pina%20Colada.mp3",
+      "size": 6718912,
+      "mood": "chill",
+      "title": "Pina Colada"
+    },
+    {
+      "file": "freepd.com/Pond.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Pond.mp3",
+      "size": 6090696,
+      "mood": "chill",
+      "title": "Pond"
+    },
+    {
+      "file": "freepd.com/Pump up your Graduation.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Pump%20up%20your%20Graduation.mp3",
+      "size": 11737265,
+      "mood": "upbeat",
+      "title": "Pump up your Graduation"
+    },
+    {
+      "file": "freepd.com/Relaxing Ballad.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Relaxing%20Ballad.mp3",
+      "size": 8486879,
+      "mood": "warm",
+      "title": "Relaxing Ballad"
+    },
+    {
+      "file": "freepd.com/River Meditation.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/River%20Meditation.mp3",
+      "size": 2677213,
+      "mood": "chill",
+      "title": "River Meditation"
+    },
+    {
+      "file": "freepd.com/Romantic Inspiration.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Romantic%20Inspiration.mp3",
+      "size": 5989355,
+      "mood": "warm",
+      "title": "Romantic Inspiration"
+    },
+    {
+      "file": "freepd.com/Rush.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Rush.mp3",
+      "size": 5345698,
+      "mood": "upbeat",
+      "title": "Rush"
+    },
+    {
+      "file": "freepd.com/Screen Saver.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Screen%20Saver.mp3",
+      "size": 7417751,
+      "mood": "chill",
+      "title": "Screen Saver"
+    },
+    {
+      "file": "freepd.com/Shenzhen Nightlife.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Shenzhen%20Nightlife.mp3",
+      "size": 10659995,
+      "mood": "upbeat",
+      "title": "Shenzhen Nightlife"
+    },
+    {
+      "file": "freepd.com/Shining Stars.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Shining%20Stars.mp3",
+      "size": 5603148,
+      "mood": "warm",
+      "title": "Shining Stars"
+    },
+    {
+      "file": "freepd.com/Silly Boy.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Silly%20Boy.mp3",
+      "size": 3823394,
+      "mood": "funny",
+      "title": "Silly Boy"
+    },
+    {
+      "file": "freepd.com/Silly Intro.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Silly%20Intro.mp3",
+      "size": 893217,
+      "mood": "funny",
+      "title": "Silly Intro"
+    },
+    {
+      "file": "freepd.com/Slice of Life.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Slice%20of%20Life.mp3",
+      "size": 2817471,
+      "mood": "chill",
+      "title": "Slice of Life"
+    },
+    {
+      "file": "freepd.com/Spring Chicken.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Spring%20Chicken.mp3",
+      "size": 3341632,
+      "mood": "funny",
+      "title": "Spring Chicken"
+    },
+    {
+      "file": "freepd.com/Strength of the Titans.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Strength%20of%20the%20Titans.mp3",
+      "size": 2612191,
+      "mood": "epic",
+      "title": "Strength of the Titans"
+    },
+    {
+      "file": "freepd.com/Study and Relax.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Study%20and%20Relax.mp3",
+      "size": 9070686,
+      "mood": "chill",
+      "title": "Study and Relax"
+    },
+    {
+      "file": "freepd.com/Sunday Dub.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Sunday%20Dub.mp3",
+      "size": 3355628,
+      "mood": "chill",
+      "title": "Sunday Dub"
+    },
+    {
+      "file": "freepd.com/Sunny Rasta.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Sunny%20Rasta.mp3",
+      "size": 5752381,
+      "mood": "upbeat",
+      "title": "Sunny Rasta"
+    },
+    {
+      "file": "freepd.com/Take the Ride.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Take%20the%20Ride.mp3",
+      "size": 5242764,
+      "mood": "upbeat",
+      "title": "Take the Ride"
+    },
+    {
+      "file": "freepd.com/Take the Sting Out - Jazz Fi.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Take%20the%20Sting%20Out%20-%20Jazz%20Fi.mp3",
+      "size": 9070796,
+      "mood": "chill",
+      "title": "Take the Sting Out   Jazz Fi"
+    },
+    {
+      "file": "freepd.com/The Entertainer.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/The%20Entertainer.mp3",
+      "size": 7870098,
+      "mood": "funny",
+      "title": "The Entertainer"
+    },
+    {
+      "file": "freepd.com/Ukulele Song.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Ukulele%20Song.mp3",
+      "size": 5547793,
+      "mood": "upbeat",
+      "title": "Ukulele Song"
+    },
+    {
+      "file": "freepd.com/Video Game Blockbuster.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Video%20Game%20Blockbuster.mp3",
+      "size": 5702009,
+      "mood": "epic",
+      "title": "Video Game Blockbuster"
+    },
+    {
+      "file": "freepd.com/Vintage Party.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Vintage%20Party.mp3",
+      "size": 3008262,
+      "mood": "upbeat",
+      "title": "Vintage Party"
+    },
+    {
+      "file": "freepd.com/Wakka Wakka.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Wakka%20Wakka.mp3",
+      "size": 2434429,
+      "mood": "funny",
+      "title": "Wakka Wakka"
+    },
+    {
+      "file": "freepd.com/We Wish You a Merry Christmas.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/We%20Wish%20You%20a%20Merry%20Christmas.mp3",
+      "size": 3485916,
+      "mood": "festive",
+      "title": "We Wish You a Merry Christmas"
+    },
+    {
+      "file": "freepd.com/Wisdom in the Sun.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/freepd.com/Wisdom%20in%20the%20Sun.mp3",
+      "size": 4953366,
+      "mood": "warm",
+      "title": "Wisdom in the Sun"
+    },
+    {
+      "file": "pixbay.com/a-french-christmas-patapan-intro-125325.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/pixbay.com/a-french-christmas-patapan-intro-125325.mp3",
+      "size": 1930971,
+      "mood": "festive",
+      "title": "a french christmas patapan intro"
+    },
+    {
+      "file": "pixbay.com/christmas-intro-o-little-town-of-bethlehem-125582.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/pixbay.com/christmas-intro-o-little-town-of-bethlehem-125582.mp3",
+      "size": 1653446,
+      "mood": "festive",
+      "title": "christmas intro o little town of bethlehem"
+    },
+    {
+      "file": "pixbay.com/green-sky-125179.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/pixbay.com/green-sky-125179.mp3",
+      "size": 2852989,
+      "mood": "chill",
+      "title": "green sky"
+    },
+    {
+      "file": "pixbay.com/guitar-mellow-beat-20221122-128596.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/pixbay.com/guitar-mellow-beat-20221122-128596.mp3",
+      "size": 6648894,
+      "mood": "chill",
+      "title": "guitar mellow beat 20221122"
+    },
+    {
+      "file": "pixbay.com/happy-thanksgiving-148908.mp3",
+      "url": "https://raw.githubusercontent.com/swayam1998/CC0-1.0-Music/main/pixbay.com/happy-thanksgiving-148908.mp3",
+      "size": 5458547,
+      "mood": "festive",
+      "title": "happy thanksgiving"
+    }
+  ]
+}

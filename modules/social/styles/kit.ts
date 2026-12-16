@@ -29,6 +29,12 @@ export type Kit = {
   overlay?: boolean;
   /** Optional text scale factor applied on redraw (0.75..1.5, default 1). */
   textScale?: number;
+  /** The business's logo file, by name (like "brand-logo.png"), when it has one (lib/logo.ts). */
+  logo?: string;
+  /** 'light' for a white logo: it goes on a dark chip. */
+  logoTone?: 'light' | 'dark';
+  /** The logo fills its square with its own background (an app icon): shown with rounded corners, no chip. */
+  logoSolid?: boolean;
 };
 
 /** The brand's palette for this post (the `paper` look swaps in a light page and dark text). */
@@ -127,17 +133,46 @@ export function endSlide(k: Kit, e: Ending, look: 'brand' | 'light' | 'card' = '
     ? `.e{position:absolute;inset:0;padding:88px;display:flex;align-items:center;justify-content:center}
 .ec{width:100%;background:#fff;color:#0F1419;border-radius:44px;padding:72px 64px;display:flex;flex-direction:column;gap:40px;box-shadow:0 30px 80px rgba(0,0,0,.25),0 0 0 1px rgba(15,20,25,.06)}`
     : `.e{position:absolute;inset:0;padding:${pad};display:flex;flex-direction:column;justify-content:center;gap:42px;${bgCss};${align}}`;
-  const inner = `<div class="eb">${esc(k.name)}</div>
+  const inner = `${k.logo ? `<div class="elg">${reel ? logoBare(k, 200) : logoChip(k, 128)}</div>` : `<div class="eb">${esc(k.name)}</div>`}
     <div class="l" style="font-size:${fit(e.line, [[40, 100], [70, 84], [110, 70], [160, 58]])}px">${lines(e.line)}</div>
     ${e.cta ? `<div class="c">${esc(e.cta)}</div>` : ''}
     ${k.handle ? `<div class="h">@${esc(k.handle)}</div>` : ''}`;
   return slide(k, `
 ${wrapCss}
+.elg{line-height:0}
 .eb{font-size:28px;font-weight:750;letter-spacing:5px;text-transform:uppercase;color:${ebColor};opacity:.9}
 .l{font-family:var(--display);line-height:1.08;font-weight:${serif ? 400 : 800};letter-spacing:-.02em}
 .c{align-self:${ctaAlign};background:var(--accent);color:var(--on-accent);font-size:${reel ? 44 : 38}px;font-weight:760;padding:22px 42px;border-radius:999px;box-shadow:0 12px 30px rgba(0,0,0,.16)}
 .h{font-size:${reel ? 36 : 32}px;font-weight:600;opacity:.65}`,
   `<div class="e">${card ? `<div class="ec">${inner}</div>` : inner}</div>`, h);
+}
+
+/** The logo by itself, with no chip (a Reel's ending): its own shape with a soft shadow so it reads on the brand
+ *  colour; a solid square logo (an app icon) gets rounded corners. */
+export function logoBare(k: Kit, h: number) {
+  if (!k.logo || !/^[\w.-]+\.(png|jpe?g|webp|svg)$/i.test(k.logo)) return '';
+  return `<img src="${esc(k.logo)}" alt="" style="display:block;height:${h}px;max-width:${Math.round(h * 3.4)}px;object-fit:contain;${k.logoSolid ? `border-radius:${Math.round(h * 0.22)}px;` : ''}filter:drop-shadow(0 8px 22px rgba(0,0,0,.3))">`;
+}
+
+/** The logo as an <img> in a white rounded chip (so a dark, light or square logo reads on any background). */
+export function logoChip(k: Kit, h: number, extra = '') {
+  if (!k.logo || !/^[\w.-]+\.(png|jpe?g|webp|svg)$/i.test(k.logo)) return '';
+  const pad = Math.round(h * 0.16);
+  return `<span style="display:inline-flex;align-items:center;justify-content:center;background:${k.logoTone === 'light' ? '#0F1419' : '#fff'};border-radius:${Math.round(h * 0.26)}px;padding:${pad}px ${Math.round(pad * 1.3)}px;box-shadow:0 6px 18px rgba(0,0,0,.18);${extra}"><img src="${esc(k.logo)}" alt="" style="display:block;height:${h - pad * 2}px;max-width:${Math.round(h * 3.4)}px;object-fit:contain"></span>`;
+}
+
+/**
+ * The brand mark on a post's first slide (or a Reel's first screen): the logo in the top-right corner, or, without
+ * a logo, the business name in the headline font when the slide doesn't already show it. Added by layout()
+ * (lib/styles.ts) to every style whose style.json doesn't say "mark": false.
+ */
+export function brandMark(k: Kit, reel: boolean, html = '') {
+  const top = reel ? 300 : 56; // a Reel's top ~220 px is under Instagram's buttons (and progress bars)
+  const right = reel ? 64 : 56;
+  if (k.logo) return `<div class="ff-mark" style="position:absolute;top:${top}px;right:${right}px;z-index:50;line-height:0">${logoChip(k, reel ? 96 : 84)}</div>`;
+  const name = esc(k.name);
+  if (!name || html.includes(name)) return '';
+  return `<div class="ff-mark" style="position:absolute;top:${top}px;right:${right}px;z-index:50;max-width:420px;padding:12px 22px;border-radius:999px;background:rgba(255,255,255,.92);color:#0F1419;font-family:${k.display};font-size:${reel ? 34 : 30}px;font-weight:${k.display.includes('Instrument') ? 400 : 750};letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 6px 18px rgba(0,0,0,.18)">${name}</div>`;
 }
 
 /** "1 / 5" in a corner. */

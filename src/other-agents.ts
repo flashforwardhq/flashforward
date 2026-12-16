@@ -12,6 +12,16 @@ import { chromeTools } from './chrome-session.ts';
 import { config } from './config.ts';
 import { recordUse } from './usage.ts';
 
+/** Extract the final text from an Antigravity (`agy --output-format json`) envelope.
+ *  When `--json-schema` is used and `finish` retries after validation errors, `e.response` concatenates every attempt
+ *  separated by newlines while `e.structured_output` holds the valid final object. */
+export function agyResponseText(e: { response?: unknown; structured_output?: unknown }, hasSchema: boolean): string {
+  if (hasSchema && e.structured_output !== undefined && e.structured_output !== null) {
+    return typeof e.structured_output === 'string' ? e.structured_output : JSON.stringify(e.structured_output);
+  }
+  return String(e.response ?? '');
+}
+
 export async function thinkWithCli(id: Exclude<AgentId, 'claude'>, o: ThinkOptions): Promise<ThinkResult> {
   const cwd = mkdtempSync(join(tmpdir(), 'flash-'));
   const t0 = Date.now();
@@ -152,7 +162,7 @@ export async function thinkWithCli(id: Exclude<AgentId, 'claude'>, o: ThinkOptio
             const e = JSON.parse(stdout);
             completed = e.status === 'SUCCESS';
             error = String(e.error?.message ?? e.error ?? error);
-            text = String(e.response ?? '');
+            text = agyResponseText(e, !!o.outputSchema);
             if (text) o.onEvent?.({ t: 'text', text });
             if (e.usage) used = { input: e.usage.input_tokens ?? 0, output: e.usage.output_tokens ?? 0, cacheRead: e.usage.cache_read_tokens ?? 0, cacheWrite: 0, turns: e.num_turns ?? 1, usd: 0 };
           } catch { /* The CLI can exit before printing its response envelope. */ }

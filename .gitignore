@@ -12,3 +12,5 @@ modules/social/styles/coming-previews.json
 .playwright-cli/
 # Hosted UGC clips downloaded on first use
 modules/social/ugc/cache/
+# Linked CC0 music downloaded on first use
+modules/social/music/cache/

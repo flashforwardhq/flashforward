@@ -117,7 +117,12 @@ export type Module = {
   cards?: Record<string, (card: any, c: FlowCtx) => string>;
   /** How one of the tool's own kinds of approval looks in Ready for you, by item kind (the item is the item). */
   previews?: Record<string, (item: any, c: FlowCtx) => string>;
+  /** Approvals being made right now (its live runs that end in one), shown with a loader at the top of Ready for you
+   *  → To approve. `title`: what it is ("Your first posts: GIF Reel"). Since app 1.17. */
+  making?: (c: FlowCtx) => Making[];
 };
+/** One approval being made: the run that makes it. When the run is done, its `output.item` is the approval. */
+export type Making = { run: number; title: string };
 
 export const MODULES: Record<string, Module> = {};
 export const register = (id: string, m: Module) => { MODULES[id] = m; };

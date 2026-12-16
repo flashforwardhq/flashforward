@@ -7,6 +7,7 @@ import * as store from '../../../src/store.ts';
 import * as conn from '../../../src/connectors.ts';
 import { pathIn, writeFile, writeDoc, exists, mediaUrl, slug } from '../../../src/files.ts';
 import { makeImage, imageMaker, listPhotos, canRender, noRenderMessage } from '../../../src/media.ts';
+import { logoOf } from './logo.ts';
 import { PURPOSE, planOf } from './plan.ts';
 import * as data from './data.ts';
 import { clipStill } from './reel.ts';
@@ -37,11 +38,16 @@ export const writePost: Step = {
     const files: Record<string, Buffer> = {};
     for (const ph of lib) try { files[basename(ph.file)] = readFileSync(pathIn(bid, ph.file)); } catch { /* gone */ }
     const ai = !!(await imageMaker(bid));
-    const recent = (await store.listItems(bid)).filter((i) => i.tool === 'social' && i.styleName).slice(-3).map((i) => String(i.styleName));
+    const mine = (await store.listItems(bid)).filter((i) => i.tool === 'social' && i.styleName && i.status !== 'discarded');
+    const recent = mine.slice(-3).map((i) => String(i.styleName));
+    // A real photo is due when the library has some and the last 2 posts showed none (or the first-posts batch asks).
+    const lastTwo = mine.slice(-2);
+    const showedPhoto = (i: any) => ((i.assets as string[] | undefined) ?? []).some((a) => String(a).startsWith('library/'));
+    const photoDue = lib.length > 0 && (!!ctx.input.photo || (lastTwo.length === 2 && !lastTwo.some(showedPhoto)));
     const again = ctx.input.replace ? `\n\nThe owner asked for this post again ${ctx.input.style ? `in the style “${m.styles[0]?.name}”` : 'with another ending'}: same idea, made fresh. It replaces the earlier version, so it isn't a repeat.` : '';
     // A follow-up on the owner's comment (src/followup.ts) passes what the new version must do differently.
     const direction = ctx.input.direction ? `\n\nThe owner commented on the last version of this post, and Flash decided the new one must: “${String(ctx.input.direction).slice(0, 800)}”. Follow it.` : '';
-    const r = await work(ctx, { prompt: (await makePrompt(text, m, lib.map((x) => ({ name: basename(x.file), title: x.title })), ai, recent, brandLine(p))) + again + direction, tools: 'Read', files }, () => {}, out);
+    const r = await work(ctx, { prompt: (await makePrompt(text, m, lib.map((x) => ({ name: basename(x.file), title: x.title })), ai, recent, brandLine(p), { photoDue, logo: !!logoOf(bid) })) + again + direction, tools: 'Read', files }, () => {}, out);
     const post = lastJson(r.text);
     if (!post?.content || !post?.caption) throw new Error(r.error || 'Claude didn’t write a post this time.');
     const style = m.styles.find((s) => s.id === post.style) ?? (m.styles.length === 1 ? m.styles[0] : null);
@@ -226,7 +232,7 @@ export const writePost: Step = {
     let audio: IgAudioTrack | null = null;
     if (style.kind === 'reel') {
       out.stage = 'video'; out.items.push({ k: 'row', id: 'video', label: `Making the Reel from ${drawn.length} screens`, tool: 'Video', status: 'run' }); ctx.progress(out);
-      try { reel = await drawReel(bid, style, finalContent, kit, drawn, `${dir}/reel.mp4`); } catch (e: any) { out.items.at(-1).status = 'err'; ctx.progress(out); throw e; }
+      try { reel = await drawReel(bid, style, finalContent, kit, drawn, `${dir}/reel.mp4`, { mood: String(post.music_mood ?? ''), signal: ctx.signal }); } catch (e: any) { out.items.at(-1).status = 'err'; ctx.progress(out); throw e; }
       dryVideo = reel.video;
       const mood = String(post.music_mood ?? '').trim() || 'upbeat';
       const picked = ctx.input.audio?.audio_id ? ctx.input.audio as IgAudioTrack
@@ -250,12 +256,15 @@ export const writePost: Step = {
     writeFile(bid, `${dir}/post.json`, JSON.stringify({ idea, purpose: m.purpose, ending: m.ending, slot: m.slot, style: style.id, ...post, content: finalContent, caption, check, ...(reel ? { reel } : {}), ...(audio ? { audio } : {}) }, null, 2));
     const title = String(post.title || idea?.title || 'Post').slice(0, 120);
     const clip = (x: any, n: number) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+    const replaceOld = ctx.input.replace ? await store.getItem(bid, String(ctx.input.replace)) : null;
+    const savedTargets = Array.isArray((replaceOld as any)?.targets) ? (replaceOld as any).targets : undefined;
     await store.putItem(bid, {
       id, tool: 'social', kind: 'post', platform: 'Instagram', title,
       label: `${style.name} · ${PURPOSE[m.purpose].name}${m.ending ? ` + ${PURPOSE[m.ending].name}` : ''}`, format: reel ? 'reel' : drawn.length > 1 ? 'carousel' : 'single',
       text: caption, images: (reel?.frames ?? drawn).map((f) => mediaUrl(bid, f)), files: reel ? [reel.video] : drawn, folder: dir, idea: idea?.id ?? null, hook: idea?.title ?? title,
       ...(reel ? { video: mediaUrl(bid, reel.video), dryVideo, seconds: reel.length, hasClipAudio: reel.hasAudio } : {}),
       ...(audio ? { audio } : {}),
+      ...(savedTargets?.length ? { targets: savedTargets } : {}),
       ai: !!out.ai, approve: 'Approve', why: Array.isArray(post.why) ? post.why.slice(0, 4) : [],
       warn: [...out.warn, ...(check.ok === false && !check.fixed ? check.problems : [])].join(' ') || undefined,
       purpose: m.purpose, ending: m.ending, slot: m.slot?.id ?? null, style: style.id, styleName: style.name, content: finalContent, assets, check, redo: true,
@@ -267,9 +276,9 @@ export const writePost: Step = {
     if (idea) await store.setIdea(bid, idea.id, { status: 'used', item_id: id });
     if (m.slot) await data.setSlot(bid, m.slot.id, { state: 'made', item_id: id, ...(idea ? { idea_id: idea.id } : {}) });
     // "Try another style / ending": the earlier version leaves Ready for you.
-    if (ctx.input.replace) {
-      const old = await store.getItem(bid, String(ctx.input.replace));
-      if (old?.status === 'ready') { await store.moveItem(bid, old.id, 'discard'); await noteChoice(bid, old, 'restyle', ctx.input.style ? `wanted ${getStyle(String(ctx.input.style))?.name ?? 'another style'}` : ctx.input.ending !== undefined ? `wanted ${ctx.input.ending ? `a ${ctx.input.ending} ending` : 'no ending'}` : ''); }
+    if (replaceOld?.status === 'ready') {
+      await store.moveItem(bid, replaceOld.id, 'discard');
+      await noteChoice(bid, replaceOld, 'restyle', ctx.input.style ? `wanted ${getStyle(String(ctx.input.style))?.name ?? 'another style'}` : ctx.input.ending !== undefined ? `wanted ${ctx.input.ending ? `a ${ctx.input.ending} ending` : 'no ending'}` : '');
     }
     await writeDoc(bid, { module: 'social', kind: 'post', path: `${dir}/README.md`, run: ctx.run, title: `Post: ${title}`, summary: caption.split('\n')[0].slice(0, 200),
       body: [`# ${title}`, '', `**${PURPOSE[m.purpose].name}**${m.ending ? `, ending with ${PURPOSE[m.ending].name}` : ''} · style **${style.name}**${m.slot ? ` · for ${DAY(m.slot.day)} ${m.slot.at}` : ''}`, '',

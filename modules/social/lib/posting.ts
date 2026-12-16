@@ -13,10 +13,13 @@ import * as data from './data.ts';
 import { findPlace, moveIdea } from './making.ts';
 import { bakeReelAudio } from './audio.ts';
 import { DAY } from './shared.ts';
+import { normalizeTargets, publishBrowserTargets, resolvePublishPlan, TARGET_META } from './browser-post.ts';
 
-// ---------------------------------------------------------------- posting on Instagram
+// ---------------------------------------------------------------- posting on Instagram & browser destinations
 /** The connectors posting needs: Instagram, and for pictures an image host (a Reel's video is uploaded to Instagram directly). */
 export const canPost = async (bid: number, item?: store.Item) => (await conn.isOn(bid, ['instagram_api'])) && (item?.format === 'reel' || (await conn.isOn(bid, ['imgbb'])));
+/** Whether a post has any automatic publishing destination (browser agent targets or Instagram API). */
+export const hasPostDestination = async (bid: number, item?: store.Item) => normalizeTargets((item as any)?.targets).length > 0 || (await canPost(bid, item));
 
 /** `base` is graph.facebook.com (Unified login: system-user token) or graph.instagram.com (Instagram login, older apps). */
 export async function ig(method: 'GET' | 'POST', path: string, token: { key: string; base: string }, params: Record<string, string> = {}, signal?: AbortSignal) {
@@ -206,7 +209,7 @@ export async function postTime(bid: number, item: store.Item) {
 }
 /** Why a scheduled post should wait for you instead of firing late, or null when it should publish now. */
 export function missedReason(item: store.Item, settings: Record<string, any> = {}, now = new Date()): string | null {
-  if (!item.run_at || (item.ig as any)?.container || (item.ig as any)?.media) return null;
+  if (!item.run_at || (item.ig as any)?.container || (item.ig as any)?.media || Object.keys((item as any).postedTargets ?? {}).length > 0) return null;
   const scheduledAt = new Date(item.run_at as any).getTime();
   if (!Number.isFinite(scheduledAt)) return null;
   const lateMs = now.getTime() - scheduledAt;
@@ -222,9 +225,9 @@ export async function missPost(bid: number, item: store.Item, reason: string) {
   await store.patchItem(bid, item.id, { missed: isFuture ? null : { at: item.run_at ? new Date(item.run_at as any).toISOString() : new Date().toISOString(), reason } });
   return true;
 }
-/** You approved a post: if posting is connected, it's scheduled for its day and time (or now) and the loop posts it. */
+/** You approved a post: if browser targets or API posting are set, it's scheduled for its day and time (or now) and the loop posts it. */
 export async function afterApprove(bid: number, item: store.Item, { now = false } = {}) {
-  if (item.tool !== 'social' || item.kind !== 'post' || !(await canPost(bid, item))) return false;
+  if (item.tool !== 'social' || item.kind !== 'post' || !(await hasPostDestination(bid, item))) return false;
   const at = now ? undefined : await postTime(bid, item);
   if (!(await store.deliver(bid, item.id, 'scheduled', { at }))) return false;
   await q(`UPDATE runs SET status = 'skipped', summary = 'Replaced by a newer schedule', ended_at = now()
@@ -280,7 +283,7 @@ export async function reschedulePost(bid: number, id: string) {
   await data.setSlot(bid, slot.id, { state: 'made', item_id: item.id, ...(ideaId ? { idea_id: ideaId } : {}) });
   await store.patchItem(bid, item.id, { slot: slot.id, when: `Goes up ${DAY(slot.day)}, ${slot.at}`, missed: null });
   const fresh = (await store.getItem(bid, item.id))!;
-  if (await canPost(bid, fresh)) await afterApprove(bid, fresh);
+  if (await hasPostDestination(bid, fresh)) await afterApprove(bid, fresh);
   else if (fresh.status === 'failed') await store.deliver(bid, fresh.id, 'approved');
   return { item: (await store.getItem(bid, item.id))!, slot };
 }
@@ -311,4 +314,52 @@ export async function readInsights(bid: number, media: string, signal: AbortSign
   }
   if (!f && out.error) throw new Error(out.error);
   return out;
+}
+
+/** Publish all selected destinations for an item: browser targets when selected (Instagram via browser if selected,
+ *  else Instagram API automatically when connected) plus any other browser targets like X. */
+export async function publishDestinations(
+  ctx: Parameters<typeof publishBrowserTargets>[0],
+  bid: number,
+  item: store.Item,
+  step: (label: string) => any,
+) {
+  const apiReady = await canPost(bid, item);
+  const plan = resolvePublishPlan(item as any, apiReady);
+  if (!plan.apiNeeded && !plan.browserTargets.length) {
+    const hasDone = !!(item.ig as any)?.media || Object.keys((item as any).postedTargets ?? {}).length > 0;
+    if (!hasDone) throw new Error('No posting destination is configured. Select Instagram or X, or connect Instagram posting.');
+  }
+
+  let igMedia = String((item.ig as any)?.media ?? '');
+  let permalink = String((item as any).permalink ?? '');
+  const postedTargets: Record<string, any> = { ...((item as any).postedTargets ?? {}) };
+
+  if (plan.apiNeeded) {
+    const r = await publishPost(bid, item, ctx.signal, step);
+    igMedia = r.media;
+    if (r.permalink) permalink = r.permalink;
+    postedTargets.instagram = { ok: true, method: 'api', ...(r.permalink ? { url: r.permalink } : {}), at: new Date().toISOString() };
+    await store.patchItem(bid, item.id, {
+      ...(permalink ? { permalink } : {}),
+      ig: { ...((await store.getItem(bid, item.id))?.ig ?? {}), media: igMedia },
+      postedTargets,
+    });
+  }
+
+  if (plan.browserTargets.length) {
+    const fresh = (await store.getItem(bid, item.id)) ?? item;
+    const { posted } = await publishBrowserTargets(ctx, bid, fresh, plan.browserTargets, step);
+    Object.assign(postedTargets, posted);
+    if (!permalink) {
+      permalink = postedTargets.instagram?.url || postedTargets.x?.url || '';
+    }
+    if (permalink) await store.patchItem(bid, item.id, { permalink });
+  }
+
+  const names = [
+    ...(postedTargets.instagram?.ok ? [TARGET_META.instagram.name] : []),
+    ...(postedTargets.x?.ok ? [TARGET_META.x.name] : []),
+  ];
+  return { media: igMedia, permalink, postedTargets, names };
 }

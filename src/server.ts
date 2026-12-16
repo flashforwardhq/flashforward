@@ -9,8 +9,8 @@ import { config, ROOT } from './config.ts';
 import { connect, close, q } from './db.ts';
 import * as store from './store.ts';
 import * as heartbeat from './heartbeat.ts';
-import { defaultAgent, resolvedModel, savedAgent, versionOf } from './agents.ts';
-import { agentSetupState, browserChallenge, chooseBrowser, chromeAction, configureBrowser, connectAgent, isDownloadChallenge, setAgentModel } from './agent-setup.ts';
+import { AGENTS, defaultAgent, resolvedModel, savedAgent, versionOf } from './agents.ts';
+import { agentSetupState, browserChallenge, chooseBrowser, chromeAction, configureBrowser, connectAgent, isDownloadChallenge, setAgentEffort, setAgentModel } from './agent-setup.ts';
 import { agentChrome } from './chrome.ts';
 import { profileTurn } from './profile.ts';
 import { APP_VERSION, MODULES } from './version.ts';
@@ -139,6 +139,7 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
         if (b.action === 'browser') return json(res, 200, await chooseBrowser(b.browser));
         if (b.action === 'connect') await connectAgent(b.id, ctl.signal, b.model);
         else if (b.action === 'model') await setAgentModel(b.model, b.revision);
+        else if (b.action === 'effort') await setAgentEffort(b.effort, b.revision);
         else await configureBrowser(String(b.action ?? ''), b.revision, ctl.signal);
         return json(res, 200, await agentSetupState());
       } catch (e: any) { return json(res, 400, { error: e.message }); }
@@ -196,7 +197,9 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
     for (const t of TOOLS) if (t.state) { try { mods[t.id] = await t.state(bid); } catch (e: any) { console.error(`[state] ${t.id}: ${e.message}`); } }
     // A task's check that was a job and has ended: its result goes on the task and in its chat (app 1.6.0).
     await ready.settleChecks(bid).catch((e: any) => console.error(`[state] checks: ${e.message}`));
-    return json(res, 200, { ...(await store.state(bid)), dailyCap: await dailyCap(bid).catch(() => null), connDefs: conn.publicDefs(), mods, version: APP_VERSION, modules: MODULES, browser: browserWords() });
+    const ag = await savedAgent();
+    const agent = ag ? { id: ag.id, name: AGENTS[ag.id].name, short: ag.id === 'claude' ? 'Claude' : AGENTS[ag.id].name, browser: ag.browser } : null;
+    return json(res, 200, { ...(await store.state(bid)), dailyCap: await dailyCap(bid).catch(() => null), connDefs: conn.publicDefs(), mods, version: APP_VERSION, modules: MODULES, browser: browserWords(), agent });
   }
   // Settings → Loop: this business's loop settings, what's running and why each job waits.
   if (m === 'GET' && what === 'loop') return json(res, 200, await heartbeat.loopState(bid));
@@ -430,6 +433,18 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
       if (!row || row.status === 'off') return json(res, 409, { error: 'Connect it first.' });
     }
     await store.setConnector(bid, id, { status: b.status }); return json(res, 200, { ok: true });
+  }
+  // The owner finished setting up with Flash (profile, competitors): each tool that has an `onboarded` route starts its
+  // first work now (Social posts: the first 3 posts), so they see it happen. Returns the runs to show in the chat.
+  if (what === 'onboarded') {
+    const row = await store.getBusinessRow(bid);
+    const runs: any[] = [];
+    for (const t of TOOLS) {
+      if (row?.settings?.tools?.[t.id] === false || !t.routes?.onboarded) continue;
+      try { runs.push(...(((await t.routes.onboarded(bid, {})) as any)?.runs ?? []).map((r: any) => ({ tool: t.id, ...r }))); }
+      catch (e: any) { console.error(`[onboarded] ${t.id}: ${e.message}`); }
+    }
+    return json(res, 200, { runs });
   }
   // Any tool: start a step marked `manual`, or call one of the tool's own routes.
   if (what === 'tools' && id) {

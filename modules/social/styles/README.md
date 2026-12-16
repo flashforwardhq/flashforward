@@ -21,6 +21,13 @@ post also gets a background, picked from its content so redrawing keeps it: `mes
 a little grain (`plain` and `paper` only when set as `kit.look`). `slide()` paints it; a layout doesn't need its own.
 Never blend the accent into the background (navy and orange mix to brown): use `--lift`, `--deep` or the shades above.
 
+**The brand mark** (`brandMark()` and `logoChip()` in `kit.ts`, added by `layout()`). The business's logo
+(`kit.logo`, found on its website or uploaded: `lib/logo.ts`) goes in a chip in the top-right corner of the first slide,
+white for a dark logo and dark for a white one (`kit.logoTone`). Without a logo, the business name goes there instead,
+unless the slide already shows it. `endSlide()` puts the logo above the ending's line. A style whose first slide has
+no room in that corner says `"mark": false` in `style.json` (POV); a UGC clip never gets one. Layouts don't draw the
+logo themselves, and the logo never goes to the image model.
+
 **Makers** are the shared engines that turn a style into a post. Today:
 
 - `page`: the style's layout, drawn by headless Chrome (offline: only local fonts and the post's pictures).

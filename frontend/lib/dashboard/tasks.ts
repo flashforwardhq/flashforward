@@ -63,6 +63,10 @@ export function doneTask(t: any, note: string, text: string, card?: any) {
 }
 /** The task to do next, after one closes (app 1.16.2): one that unblocks other work first, then the oldest. */
 export function nextTask(skip?: string) {
+  // Onboarding order (app 1.17.0): right after the profile comes Find your competitors, even while its web search is
+  // still running (that makes it "with Flash", so openTasks leaves it out); finishing it starts the first posts.
+  const rivals = S.tasks.find((x: any) => x.flow === 'competitors' && x.id !== skip && x.status !== 'done' && !(x.later && new Date(x.later).getTime() > Date.now()));
+  if (rivals) return rivals;
   const open = openTasks().filter((x: any) => x.id !== skip);
   return open.find((x: any) => x.unblocks) ?? open[0] ?? null;
 }
@@ -208,7 +212,7 @@ export async function refresh() {
     if (st.business.id !== S.business?.id) return;
     S.business = st.business; S.biz = st.biz; S.rivals = st.rivals; S.activity = st.activity; S.agentLimit = st.agentLimit ?? null; S.dailyCap = st.dailyCap ?? null;
     S.ready = st.ready; S.laterItems = st.laterItems ?? []; takeLive(st); S.approved = st.approved; S.discarded = st.discarded;
-    S.ideas = st.ideas ?? []; S.docs = st.docs ?? []; S.rivalPosts = st.rivalPosts ?? []; S.followups = st.followups ?? []; S.connDefs = st.connDefs ?? S.connDefs; S.mods = st.mods ?? {}; S.version = st.version ?? ''; setOwnerBrowser(st.browser); S.modules = st.modules ?? [];
+    S.ideas = st.ideas ?? []; S.docs = st.docs ?? []; S.rivalPosts = st.rivalPosts ?? []; S.followups = st.followups ?? []; S.connDefs = st.connDefs ?? S.connDefs; S.mods = st.mods ?? {}; S.version = st.version ?? ''; setOwnerBrowser(st.browser); S.modules = st.modules ?? []; S.agent = st.agent ?? S.agent;
     S.conns = connsFrom(st);
     mergeTasks(st.tasks);
     mergeServerMsgs(st.chats); // what Flash wrote into chats by itself (a report, a check's result)

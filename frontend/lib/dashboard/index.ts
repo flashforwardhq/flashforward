@@ -10,10 +10,10 @@ import { facts, profChat, profTask } from './profile.ts';
 import { rivalTask } from './rivals.ts';
 import { isDark, nowText, pageName, parse } from './routing.ts';
 import { profPanel } from './runs.ts';
-import { approveLabel, igPost, modCtx, postMissing, postOn } from './social.ts';
+import { approveLabel, igPost, modCtx, postMissing, postOn, postTargets, willAutoPost } from './social.ts';
 import { bizName, busyFollowUps, chat, conn, down, drawn, firstSel, fuNew, fuSel, gkey, groupHeads, groupOf, isSoon, laterTasks, listeners, mergeServerMsgs, needDone, needsYou, openTasks, readyItems, render, S, sameRound, selOk, setDown, state, takeLive, taskTool, toApprove, toast, tool, toolMeta, toolOn } from './store.ts';
 import { dayName, subjectOf } from './ready-chat.ts';
-import { helpers, mergeTasks, watchRun } from './tasks.ts';
+import { helpers, mergeTasks, refresh, watchRun } from './tasks.ts';
 import { rich } from './util.ts';
 import '../modules/all.ts';
 // ---------------------------------------------------------------- what React reads
@@ -34,11 +34,18 @@ export const shell = {
   subscribe: (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
   needsYou: () => needsYou(), toolState: (t: any) => state(t), tool: (id: string) => tool(id), isSoon: (id: string) => isSoon(id), taskTool: (t: any) => taskTool(t), toolMeta: (id?: string) => toolMeta(id), toolOn: (id?: string) => toolOn(id), readyItems: () => readyItems(), sameRound: (card: any, t: any) => sameRound(card, t),
   nowText: () => nowText(), bizName: () => bizName(), isDark: () => isDark(),
-  watchRun: (id: number) => watchRun(id), profTask: () => profTask(), rivalTask: () => rivalTask(),
+  watchRun: (id: number) => watchRun(id),
+  /** Watch a run that ends in an approval; when it's done, reload so the approval shows. */
+  follow: (id: number) => watchRun(id, () => void refresh()),
+  /** Approvals being made right now, from every module that's on (Module.making). */
+  making: () => Object.entries(MODULES).flatMap(([id, m]) => (m.making && toolOn(id) ? m.making({ S, data: S.mods[id], h: helpers() }).map((x) => ({ tool: id, ...x })) : [])),
+  profTask: () => profTask(), rivalTask: () => rivalTask(),
   toApprove: () => toApprove(), openTasks: () => openTasks(), laterTasks: () => laterTasks(), busyFollowUps: () => busyFollowUps(), dayName: (d: string) => dayName(d), needDone: (n: any) => needDone(n), conn: (id: string) => conn(id),
   // Ready for you
   fuNew: () => fuNew(), fuSel: () => fuSel(), groupHeads: () => groupHeads(), groupOf: (r: any) => groupOf(r), gkey: (r: any) => gkey(r),
   current: () => current(), approveLabel: (r: any) => approveLabel(r), postOn: (r: any) => postOn(r), igPost: (r: any) => igPost(r), postMissing: (r: any) => postMissing(r),
+  postTargets: (r: any) => postTargets(r), willAutoPost: (r: any) => willAutoPost(r),
+  agentLabel: () => String(S.agent?.short || 'Claude'), agentReady: () => S.agent?.browser === 'connected',
   /** A module's own preview of an item (HTML), by kind (default: the item's), or null. */
   modPreview: (r: any, kind = r.kind): string | null => { const own = MODULES[r.tool]?.previews?.[kind]; return own ? own(r, { S, data: S.mods[r.tool], h: helpers() }) : null; },
   /** A module's page for a tab: its React screen (`ui`), or the HTML of its view; null when the tool has no module. */
@@ -77,12 +84,12 @@ setInterval(async () => {
   try {
     const st = await api.loadState();
     if (st.business.id !== S.business.id) return;
-    const sig = (x: any) => JSON.stringify([x.ready.map((r: any) => r.id), x.approved.map((r: any) => `${r.id}${r.status}`), x.tasks.map((t: any) => `${t.id}${t.status === 'done'}${t.flash_note?.at ?? ''}${t.with_flash ?? ''}`), x.activity[0]?.id, x.activity[0]?.status,
-      x.activity.filter((r: any) => r.status === 'queued').length, x.rivals.map((r: any) => `${r.id}${r.status}`), x.ideas.map((i: any) => `${i.id}${i.status}`), x.docs.length, x.live, x.mods, (x.followups ?? []).map((f: any) => `${f.id}${f.status}${f.seen}${f.title}${!!f.undone_at}`), x.busy ?? [], (x.withFlashItems ?? []).map((r: any) => r.id), (x.checking ?? []).map((c: any) => c.run), x.agentLimit?.until ?? '', x.agentLimit?.jobs ?? 0, x.dailyCap?.waiting ?? 0, x.dailyCap?.limit ?? 0]);
+    const sig = (x: any) => JSON.stringify([x.ready.map((r: any) => `${r.id}:${(r.targets ?? []).join(',')}`), x.approved.map((r: any) => `${r.id}${r.status}`), x.tasks.map((t: any) => `${t.id}${t.status === 'done'}${t.flash_note?.at ?? ''}${t.with_flash ?? ''}`), x.activity[0]?.id, x.activity[0]?.status,
+      x.activity.filter((r: any) => r.status === 'queued').length, x.rivals.map((r: any) => `${r.id}${r.status}`), x.ideas.map((i: any) => `${i.id}${i.status}`), x.docs.length, x.live, x.mods, (x.followups ?? []).map((f: any) => `${f.id}${f.status}${f.seen}${f.title}${!!f.undone_at}`), x.busy ?? [], (x.withFlashItems ?? []).map((r: any) => r.id), (x.checking ?? []).map((c: any) => c.run), x.agentLimit?.until ?? '', x.agentLimit?.jobs ?? 0, x.dailyCap?.waiting ?? 0, x.dailyCap?.limit ?? 0, x.agent?.id ?? '', x.agent?.browser ?? '']);
     const live = (conns: any[]) => conns.filter((c: any) => c.status === 'on' || c.status === 'paused').map((c: any) => c.id).sort().join();
     if (sig({ ...st, live: live(st.conns) }) !== sig({ ...S, live: live(S.conns.filter((c: any) => c.on).map((c: any) => ({ id: c.id, status: 'on' }))) })) {
       S.activity = st.activity; S.agentLimit = st.agentLimit ?? null; S.dailyCap = st.dailyCap ?? null; S.ready = st.ready; S.laterItems = st.laterItems ?? []; takeLive(st); S.approved = st.approved; S.discarded = st.discarded; S.rivals = st.rivals;
-      S.ideas = st.ideas ?? []; S.docs = st.docs ?? []; S.rivalPosts = st.rivalPosts ?? []; S.followups = st.followups ?? []; S.conns = connsFrom(st); S.mods = st.mods ?? {};
+      S.ideas = st.ideas ?? []; S.docs = st.docs ?? []; S.rivalPosts = st.rivalPosts ?? []; S.followups = st.followups ?? []; S.conns = connsFrom(st); S.mods = st.mods ?? {}; S.agent = st.agent ?? S.agent;
       mergeTasks(st.tasks);
       if (!selOk(S.sel)) S.sel = firstSel();
       render();

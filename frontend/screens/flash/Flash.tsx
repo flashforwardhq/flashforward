@@ -10,6 +10,7 @@ import * as api from '../../lib/api.ts';
 import { Icon, Mark } from '../../components/icons.tsx';
 import { Html, KindIcon, ToolIcon } from '../../components/ui.tsx';
 import { RunCard } from '../../components/RunCard.tsx';
+import { MakingCard } from '../../components/MakingCard.tsx';
 import { RivalRow } from '../../components/RivalRow.tsx';
 import { ChromeTaskCard } from '../../components/ChromeChain.tsx';
 import type { Shell } from '../../lib/use-shell.ts';
@@ -108,6 +109,7 @@ function Card({ shell, c }: { shell: Shell; c: any }) {
         {t.status === 'done' || earlier ? <span className="chip c-green">{earlier && t.status !== 'done' ? 'Done · it came back' : 'Done'}</span> : !on ? <span className="chip c-gray">Off</span> : null}</a>
     );
   }
+  if (c.type === 'making' && Array.isArray(c.runs)) return <MakingCard shell={shell} runs={c.runs} />;
   if (c.type === 'run' && c.run) return <RunCard shell={shell} run={c.run} kind={c.kind} title={c.title ?? 'Working'} />;
   if (c.type === 'rivals') {
     return <div className="fc rivals">{S.rivals.length ? S.rivals.map((r: any) => <RivalRow key={r.id} shell={shell} r={r} where="card" />) : <div className="rn-note">None yet.</div>}

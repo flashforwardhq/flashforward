@@ -17,6 +17,10 @@ export default (phase: string): NextConfig => {
     outputFileTracingRoot: ROOT,
     images: { unoptimized: true },
     devIndicators: false,
-    ...(dev ? { async rewrites() { return ['/api/:path*', '/media/:path*', '/file', '/health'].map((source) => ({ source, destination: `${API}${source}` })); } } : {}),
+    // In dev mode, raise Next's default 30s rewrite proxyTimeout so long agent turns (e.g. profile_chat) don't ECONNRESET.
+    ...(dev ? {
+      experimental: { proxyTimeout: 300_000 },
+      async rewrites() { return ['/api/:path*', '/media/:path*', '/file', '/health'].map((source) => ({ source, destination: `${API}${source}` })); },
+    } : {}),
   };
 };

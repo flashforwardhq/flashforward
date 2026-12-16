@@ -6,6 +6,7 @@ import { S, bizName, chat, render, toast } from './store.ts';
 import type { Msg } from './store.ts';
 import { doneTask, refresh, saveTask, tpush, watchRun } from './tasks.ts';
 import { clock, esc } from './util.ts';
+import { startFirstWork } from './first-work.ts';
 // ---------------------------------------------------------------- task: Find your competitors
 // Starts once the profile exists. Flash searches the web (step business.find_competitors) and saves each
 // competitor as it finds one; you remove the wrong ones, add any it missed, and tap Done to keep the list.
@@ -54,6 +55,7 @@ export async function rivalsKeep(t: any) {
   doneTask(t, `${n} competitor${n === 1 ? '' : 's'}.`, `Saved **${n} competitor${n === 1 ? '' : 's'}**. Once Social posts is ready, Flash studies what they post and what works for them, and learns from it without copying.`,
     { type: 'link', href: '#/competitors', label: 'Open Competitors' });
   render();
+  void startFirstWork(t);
 }
 
 /** Add a competitor from a name, a website or an @handle. */
@@ -83,7 +85,7 @@ export function rivalsStep(t: any, raw: string) {
   // be added at once, and "done…" or "skip…" anywhere at the start acted.
   const s = raw.trim();
   if (s === 'Done') { void rivalsKeep(t); return; }
-  if (s === 'Skip for now') { doneTask(t, 'Skipped.', 'Skipped. My suggestions stay on the Competitors page, so you can review them any time.', { type: 'link', href: '#/competitors', label: 'Open Competitors' }); return; }
+  if (s === 'Skip for now') { doneTask(t, 'Skipped.', 'Skipped. My suggestions stay on the Competitors page, so you can review them any time.', { type: 'link', href: '#/competitors', label: 'Open Competitors' }); void startFirstWork(t); return; }
   if (s === 'Search again') { void rivalsSearch(t); return; }
   void ask(chat());
 }

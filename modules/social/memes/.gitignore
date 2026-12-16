@@ -1,4 +1,6 @@
-# Meme clips are never committed: each one belongs to whoever made it, and its licence decides who may use it.
+# Clips you add here yourself, and the linked clips downloaded on first use (cache/), stay on your computer.
+# index.json is committed: it links the GIFs in swayam1998/animated-gifs-1, which its owner made for public use.
 *
 !.gitignore
 !README.md
+!index.json

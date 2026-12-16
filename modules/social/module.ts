@@ -12,7 +12,8 @@
 //   measure      plain code: how it did, from Instagram, 48 hours and 7 days after                when due
 //   learn        Claude: lessons and nudges to the mix of purposes, from results and your choices weekly (Sun)
 //
-//   photos, study, previews, refresh_token, check_instagram: the library, competitors, style previews, upkeep.
+//   photos, logo, study, previews, refresh_token, check_instagram: the library (product photos, the logo for the
+//   brand mark), competitors, style previews, upkeep.
 //
 // Everything Flash writes lands in data/businesses/<id>/social/ (and competitors/), indexed in `documents`.
 //
@@ -28,12 +29,13 @@ import { collectPhotos, canRender, noRenderMessage, renderSlides } from '../../s
 import { type Tool, type Planned } from '../../src/tools/types.ts';
 import { PURPOSES, PURPOSE, planOf, mergePlan, weekCounts, ymd, dateOf, addDays, type Purpose } from './lib/plan.ts';
 import * as data from './lib/data.ts';
-import { listStyles, kitFor, layout, sizeOf } from './lib/styles.ts';
+import { listStyles, kitFor, layout, sizeOf, withLogo } from './lib/styles.ts';
 import { MAX_WAITING, READ_ONLY_CHROME, DAY, startSocial, brief, work, trail } from './lib/shared.ts';
 import { researchPrompt, ideasPrompt, suggestIdeasPrompt, parseStyleSpec, placeWaiting } from './lib/making.ts';
 import { learnPrompt, studyPrompt, lessonsParts, saveLessons, noteChoice } from './lib/lessons.ts';
-import { publishPost, publishKey, afterApprove, retryPost, readInsights, missedReason, missPost } from './lib/posting.ts';
+import { publishDestinations, publishKey, afterApprove, retryPost, readInsights, missedReason, missPost } from './lib/posting.ts';
 import { brandHash, previewPath, socialState } from './lib/calendar.ts';
+import { collectLogo, logoOf, lastLooked, ownersChoice, forgetLogoChoice } from './lib/logo.ts';
 import { writePost } from './lib/write-post.ts';
 import { routes } from './lib/routes.ts';
 
@@ -46,7 +48,7 @@ export const social: Tool = {
   id: 'social',
   name: 'Social posts',
   // This module's version: bump it with every change here (AGENTS.md → Versions). Changes: CHANGELOG.md in this folder.
-  version: '1.3.2',
+  version: '1.4.1',
   requires: '1.16.0',
   // The Usage page's forecast: posts to make in the next 7 days, plus the weekly research and learn.
   async expect(b) {
@@ -82,6 +84,21 @@ export const social: Tool = {
       },
     },
 
+    logo: {
+      label: 'Finding your logo',
+      manual: true,
+      timeoutMs: 2 * 60_000,
+      async run({ business: bid, signal, input }) {
+        if (!bid) throw new Error('No business.');
+        const b = (await store.getBusinessRow(bid))!;
+        if (!b.site) throw new Error('No website to find the logo on.');
+        // Asked from the dashboard ("Find on my website"): look again, even over a logo the owner uploaded or removed.
+        if (input.again) forgetLogoChoice(bid);
+        const l = await collectLogo(bid, b.site, signal);
+        return { summary: l ? (l.from === 'you' ? 'Kept the logo you uploaded' : `Found your logo on ${store.hostOf(b.site)}`) : `Found no logo on ${store.hostOf(b.site)}: posts show your name instead. Upload one in Social posts → Styles.`, output: { logo: l?.file ?? '' } };
+      },
+    },
+
     research: {
       label: 'Researching for next week’s posts',
       thinks: true,
@@ -91,10 +108,10 @@ export const social: Tool = {
         const bid = ctx.business!;
         const { text } = await brief(bid);
         const week = isoWeek();
-        const [known, rivalPosts] = await Promise.all([data.usefulNotes(bid, today(), 40), store.listCompetitorPosts(bid, 30)]);
+        const [known, rivalPosts, rivals] = await Promise.all([data.usefulNotes(bid, today(), 40), store.listCompetitorPosts(bid, 30), store.listCompetitors(bid)]);
         const out: any = { items: [], findings: [] as any[] };
         const saving: Promise<unknown>[] = [];
-        const r = await work(ctx, { prompt: researchPrompt(text, known, rivalPosts, new Date().toDateString()), tools: 'WebSearch,WebFetch' }, (k, o) => {
+        const r = await work(ctx, { prompt: researchPrompt(text, known, rivalPosts, new Date().toDateString(), rivals.filter((r) => r.status !== 'dropped')), tools: 'WebSearch,WebFetch' }, (k, o) => {
           if (k !== 'FINDING' || !o.text || out.findings.length >= 16) return;
           out.findings.push({ kind: o.kind, text: o.text, purpose: o.purpose, day: o.day });
           saving.push(data.addNote(bid, { kind: o.kind, text: o.text, evidence: o.evidence, purpose: o.purpose, day: o.day, week, run: ctx.run }).catch(() => null));
@@ -206,13 +223,13 @@ export const social: Tool = {
         let n = 0;
         for (const s of listStyles().filter((x) => x.usable && x.sample)) {
           try {
-            const kit = kitFor(b.name, p, handle, [], s.sample?.ending ? 'sell' : '');
+            const { kit, assets } = withLogo(bid, kitFor(b.name, p, handle, [], s.sample?.ending ? 'sell' : ''));
             const html = await layout(s, s.sample, kit);
-            await renderSlides(bid, [html[0]], [], () => previewPath(s.id), sizeOf(s));
+            await renderSlides(bid, [html[0]], assets, () => previewPath(s.id), sizeOf(s));
             n++;
           } catch (e: any) { ctx.log(`preview ${s.id}: ${e.message}`); }
         }
-        writeFile(bid, 'social/styles/key.txt', brandHash(p, b.name));
+        writeFile(bid, 'social/styles/key.txt', brandHash(p, b.name, bid));
         return { summary: `Drew ${n} style previews in your brand` };
       },
     },
@@ -329,10 +346,10 @@ export const social: Tool = {
     },
 
     publish: {
-      label: 'Posting on Instagram',
+      label: 'Posting',
       anytime: true, // you approved it; it goes out when it's due, night or day
-      timeoutMs: 12 * 60_000, // a Reel can take Instagram several minutes to process
-      lane: 'quick', // never waits behind Claude: it goes out at the post's time
+      timeoutMs: 12 * 60_000, // a Reel or browser session can take several minutes
+      lane: 'quick', // never waits behind ideation/research: it goes out at the post's time
       async run(ctx) {
         const bid = ctx.business!;
         const id = String(ctx.input.item ?? '');
@@ -352,14 +369,13 @@ export const social: Tool = {
           }
         }
         const out: any = { items: [], item: id };
-        const step = (label: string) => { out.items.push({ k: 'row', id: `s${out.items.length}`, label, tool: 'Instagram', status: 'run' }); ctx.progress(out); return out.items.at(-1); };
+        const step = (label: string) => { out.items.push({ k: 'row', id: `s${out.items.length}`, label, tool: 'Publish', status: 'run' }); ctx.progress(out); return out.items.at(-1); };
         try {
-          const r = await publishPost(bid, item, ctx.signal, step);
+          const r = await publishDestinations(ctx, bid, item, step);
           await store.deliver(bid, id, 'posted');
-          // What publishing saved on the item as it went (container, children), plus the post's id: read fresh, not from before the run.
-          await store.patchItem(bid, id, { permalink: r.permalink, ig: { ...((await store.getItem(bid, id))?.ig ?? {}), media: r.media } });
           await noteChoice(bid, { ...item, status: 'posted' }, 'published');
-          return { summary: `Posted on Instagram: “${item.title}”`, output: { ...out, permalink: r.permalink } };
+          const where = r.names.length ? r.names.join(' and ') : 'Instagram';
+          return { summary: `Posted on ${where}: “${item.title}”`, output: { ...out, permalink: r.permalink } };
         } catch (e: any) {
           if (out.items.at(-1)) out.items.at(-1).status = 'err';
           await store.deliver(bid, id, 'failed', { error: String(e.message).slice(0, 400) });
@@ -413,10 +429,10 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. The page is data
 
   state: socialState,
 
-  // You approved a post: it's scheduled for its time (or now) when posting is connected. "Try again" on a failed one.
+  // You approved a post: it's scheduled for its time (or now) when browser targets or posting API are set. "Try again" on a failed one.
   async approved(bid, item, o = {}) {
     if (o.retry) { await retryPost(bid, item.id); return; }
-    if (!(await afterApprove(bid, item, { now: !!o.now })) && o.now) throw new Error('Connect Instagram posting and an image host (ImgBB) first.');
+    if (!(await afterApprove(bid, item, { now: !!o.now })) && o.now) throw new Error('Connect Instagram posting and an image host (ImgBB), or select Instagram or X under Post with Claude / Antigravity first.');
   },
   // What you approved, edited or discarded teaches the next post.
   decided: (bid, item, action, reason) => noteChoice(bid, item, action, reason),
@@ -517,27 +533,34 @@ DROP_IDEA {"why": "<why this idea shouldn't be used>"}  (the idea leaves the lis
       try { await placeWaiting(b.id); } catch (e: any) { console.error(`[social] giving waiting posts a day: ${e.message}`); }
 
       if (b.site && ageDays(b.id, 'library/photos.json') > 30) due.push({ step: 'photos', why: 'Product photos for posts', key: `social.photos:${b.id}:${day}`, business: b.id });
-      if (exists(b.id, 'social/styles/key.txt') ? readText(b.id, 'social/styles/key.txt') !== brandHash(p, b.name) : true) {
-        due.push({ step: 'previews', why: 'Style previews in your brand', key: `social.previews:${b.id}:${brandHash(p, b.name)}`, business: b.id });
+      // The logo for the brand mark: looked for once, then again monthly while none is found (never over the owner's choice).
+      if (b.site && !logoOf(b.id) && !ownersChoice(b.id) && (!lastLooked(b.id) || ageDays(b.id, 'library/logo.json') > 30)) due.push({ step: 'logo', why: 'Your logo for posts', key: `social.logo:${b.id}:${day}`, business: b.id });
+      if (exists(b.id, 'social/styles/key.txt') ? readText(b.id, 'social/styles/key.txt') !== brandHash(p, b.name, b.id) : true) {
+        due.push({ step: 'previews', why: 'Style previews in your brand', key: `social.previews:${b.id}:${brandHash(p, b.name, b.id)}`, business: b.id });
       }
 
       // Research: once a week from Thursday, so next week's ideas are fresh (and at once the first time).
-      const [{ notes, done }] = await q(`SELECT (SELECT count(*)::int FROM social_notes WHERE business_id = $1) AS notes,
-          (SELECT count(*)::int FROM runs WHERE dedupe_key = $2 AND status IN ('done', 'failed')) AS done`, [b.id, `social.research:${b.id}:${week}`]);
+      const [{ notes, done, ended }] = await q(`SELECT (SELECT count(*)::int FROM social_notes WHERE business_id = $1) AS notes,
+          (SELECT count(*)::int FROM runs WHERE dedupe_key = $2 AND status IN ('done', 'failed')) AS done,
+          (SELECT count(*)::int FROM runs WHERE dedupe_key = $2 AND status IN ('done', 'failed', 'skipped')) AS ended`, [b.id, `social.research:${b.id}:${week}`]);
       const researchDue = !done && (dow >= 3 || !notes);
       if (researchDue) due.push({ step: 'research', why: notes ? 'Weekly research for next week’s posts' : 'First research for your posts', key: `social.research:${b.id}:${week}`, business: b.id });
+      // A new business: its first ideas and posts wait for its first research (a close day doesn't jump the queue),
+      // so the first posts are built on findings. Research that failed or was stopped doesn't hold them.
+      const firstResearch = !notes && !ended;
 
       // Ideas: for days in the next 9 that have none. Waits for this week's research unless a day is close.
       const slots = await data.listSlots(b.id, day, ymd(addDays(now, 9)));
       const open = slots.filter((s) => s.state === 'open' && !s.item_id && s.day > day);
       const urgent = open.some((s) => s.day <= ymd(addDays(now, 2)));
-      if (open.length && (!researchDue || urgent)) due.push({ step: 'ideas', why: `${open.length} day${open.length === 1 ? '' : 's'} need${open.length === 1 ? 's' : ''} an idea`, key: `social.ideas:${b.id}:${day}`, business: b.id });
+      if (open.length && !firstResearch && (!researchDue || urgent)) due.push({ step: 'ideas', why: `${open.length} day${open.length === 1 ? '' : 's'} need${open.length === 1 ? 's' : ''} an idea`, key: `social.ideas:${b.id}:${day}`, business: b.id });
 
       // Making: the day before (or earlier today for a post later today).
       const items = (await store.listItems(b.id)).filter((i) => i.tool === 'social');
       const waiting = items.filter((i) => i.status === 'ready').length;
       const tomorrow = ymd(addDays(now, 1));
       for (const s of slots) {
+        if (firstResearch) break;
         if (waiting >= MAX_WAITING || !['open', 'idea'].includes(s.state) || s.item_id) continue;
         const soonToday = s.day === day && dateOf(s.day, s.at).getTime() - now.getTime() > 3 * 3600_000;
         if (s.day !== tomorrow && !soonToday) continue;

@@ -206,8 +206,30 @@ const stamp = (t: string | null) => (t ? new Date(t).toLocaleString('en-GB', { w
 const live = () => (C.S.activity ?? []).filter((r: any) => r.tool === T && LIVE.includes(r.status));
 const busy = (step: string) => live().some((r: any) => r.step === step);
 const posts = (st?: string) => [...(C.S.ready ?? []), ...(C.S.approved ?? [])].filter((r: any) => r.tool === T && r.kind === 'post' && (!st || r.status === st));
-/** Posting is connected for this post: Instagram, and the image host for pictures (a Reel's video goes to Instagram directly). */
+/** Posting is connected for this post: Instagram API + image host (or direct video for Reels). */
 const postOn = (r?: any) => !!(C.h.conn('instagram_api')?.on && (r?.format === 'reel' || C.h.conn('imgbb')?.on));
+const postTargets = (r?: any): ('instagram' | 'x')[] => Array.isArray(r?.targets) ? r.targets.filter((x: unknown): x is 'instagram' | 'x' => x === 'instagram' || x === 'x') : [];
+const willAutoPost = (r?: any) => postOn(r) || postTargets(r).length > 0;
+const agentShort = () => String(C.S?.agent?.short || 'Claude');
+const agentReady = () => C.S?.agent?.browser === 'connected';
+function postTargetRow(it: any) {
+  if (!it || ['scheduled', 'posted'].includes(it.status)) return '';
+  const agent = agentShort();
+  const targets = postTargets(it);
+  const open = C.S?.shareOpen === it.id;
+  const apiIg = postOn(it) && !targets.includes('instagram');
+  const chips = [
+    ...targets.map((t) => `<button type="button" class="pw-chip" data-act="togglePostTarget" data-arg="${e(`${it.id}|${t}`)}" title="Remove ${t === 'instagram' ? 'Instagram' : 'X'}">${ic(t === 'instagram' ? 'instagram' : 'xBrand', 12)} ${t === 'instagram' ? 'Instagram' : 'X'} ${ic('x', 11)}</button>`),
+    ...(apiIg ? ['<span class="pw-chip muted-chip">Instagram (API)</span>'] : []),
+    ...(!targets.length && !apiIg ? ['<span class="muted sm-t">Manual (download &amp; copy)</span>'] : []),
+  ].join('');
+  const pop = open ? `<div class="pw-pop" role="group" aria-label="Choose where ${e(agent)} posts this"><div class="pw-pop-h"><b>Post with ${e(agent)} in Chrome</b><button type="button" class="icon-btn" data-act="togglePostPicker" data-arg="${e(it.id)}" aria-label="Close">${ic('x', 13)}</button></div><div class="pw-opts">${(['instagram', 'x'] as const).map((id) => {
+    const on = targets.includes(id);
+    const name = id === 'instagram' ? 'Instagram' : 'X';
+    return `<button type="button" class="pw-opt${on ? ' on' : ''}" aria-pressed="${on}" data-act="togglePostTarget" data-arg="${e(`${it.id}|${id}`)}"><span class="pw-chk">${on ? ic('check', 12) : ''}</span>${ic(id === 'instagram' ? 'instagram' : 'xBrand', 14)}<span>${name}</span></button>`;
+  }).join('')}</div>${!agentReady() ? '<p class="muted sm-t">Connect Chrome in <a href="#/agent">Settings → Agent and Chrome</a> before it posts.</p>' : ''}<p class="muted sm-t">Saved on this post. Approve to schedule it.</p></div>` : '';
+  return `<p class="rd-l">Post to</p><div class="pw-wrap"><div class="pw-inline">${chips}<button type="button" class="btn sm${open ? ' on' : ''}" data-act="togglePostPicker" data-arg="${e(it.id)}" aria-expanded="${open}">${ic('sparkle', 13)} Post with ${e(agent)} ${ic('chevron', 11, open ? 'pw-up' : 'pw-down')}</button></div>${pop}</div>`;
+}
 const noProfile = () => !(C.S.biz ?? []).some((s: any) => s.facts?.length);
 const num = (n: number | null | undefined) => (n == null ? '–' : n >= 10000 ? `${Math.round(n / 1000)}k` : n.toLocaleString());
 
@@ -448,8 +470,8 @@ function postKit(r: any) {
   const back = ['approved', 'scheduled', 'failed'].includes(r.status) ? takeBackBtn(r.id) : '';
   const missed = isMissed(r);
   const futureSlot = !missed ? slotFutureAt(r) : null;
-  const state = r.status === 'scheduled' ? `<span class="chip c-blue">${ic('clock', 12)} ${r.run_at && new Date(r.run_at).getTime() > Date.now() ? `Goes up ${e(stamp(r.run_at))}` : 'Posting on Instagram…'}</span>${back}`
-    : r.status === 'approved' && postOn(r) ? `<button class="btn sm primary" data-act="publishPost" data-arg="${e(r.id)}">${ic('send')} Post on Instagram now</button>${missed ? `<button class="btn sm" data-act="socReschedule" data-arg="${e(r.id)}">${ic('clock')} Move to next open day</button>` : futureSlot ? `<button class="btn sm" data-act="socSchedule" data-arg="${e(r.id)}">${ic('clock')} Schedule for ${e(dayLabel(futureSlot.day))}, ${e(futureSlot.at)}</button>` : ''}<button class="btn sm" data-act="markPosted" data-arg="${e(r.id)}">${ic('check')} I posted it</button>${back}`
+  const state = r.status === 'scheduled' ? `<span class="chip c-blue">${ic('clock', 12)} ${r.run_at && new Date(r.run_at).getTime() > Date.now() ? `Goes up ${e(stamp(r.run_at))}` : 'Posting…'}</span>${back}`
+    : r.status === 'approved' && willAutoPost(r) ? `<button class="btn sm primary" data-act="publishPost" data-arg="${e(r.id)}">${ic('send')} ${postTargets(r).length ? 'Post now' : 'Post on Instagram now'}</button>${missed ? `<button class="btn sm" data-act="socReschedule" data-arg="${e(r.id)}">${ic('clock')} Move to next open day</button>` : futureSlot ? `<button class="btn sm" data-act="socSchedule" data-arg="${e(r.id)}">${ic('clock')} Schedule for ${e(dayLabel(futureSlot.day))}, ${e(futureSlot.at)}</button>` : ''}<button class="btn sm" data-act="markPosted" data-arg="${e(r.id)}">${ic('check')} I posted it</button>${back}`
     : r.status === 'failed' ? `<button class="btn sm primary" data-act="retryPost" data-arg="${e(r.id)}">${ic('refresh')} Try again</button>${mine}${back}`
     : r.status === 'posted' ? `<span class="chip c-green">Posted</span>${r.permalink ? `<a class="btn sm" href="${e(r.permalink)}" target="_blank" rel="noopener">Open on Instagram</a>` : ''}` : `${mine}${back}`;
   const reel = r.video ? `<a class="kit-i" href="${e(`${r.video}?download=${encodeURIComponent(`${(r.title || 'reel').toLowerCase().replace(/[^\w]+/g, '-').slice(0, 40)}.mp4`)}`)}" download title="Download the Reel"><img src="${e(r.images?.[0] ?? '')}" alt="The Reel" loading="lazy"><span>${ic('download', 12)} ${r.seconds ? `${r.seconds}s ` : ''}Reel</span></a>` : '';
@@ -462,8 +484,8 @@ function overview() {
   const approved = posts('approved');
   const off = noProfile() ? 'Create the business profile first' : '';
   const measuredN = (C.data.posts ?? []).filter((p: any) => p.status === 'posted' && (p.metrics?.['7d'] || p.metrics?.['48h'])).length;
-  const anyAuto = approved.some((r: any) => postOn(r));
-  const anyManual = approved.some((r: any) => !postOn(r));
+  const anyAuto = approved.some((r: any) => willAutoPost(r));
+  const anyManual = approved.some((r: any) => !willAutoPost(r));
   const appHead = anyAuto && !anyManual ? 'Approved: ready to post on Instagram' : anyAuto ? 'Approved: post now or download' : 'Approved: post these yourself';
   const appHelp = anyAuto && !anyManual
     ? 'Tap “Post on Instagram now” to send it immediately, or download the files to post from your phone and tap “I posted it”.'
@@ -515,13 +537,14 @@ function slotDetail(s: any) {
       : postThumb(null, s);
 
   const [st, col] = slotStatus(s);
+  const canAuto = willAutoPost(it);
   const acts = [
     it?.status === 'ready' ? `<a class="btn primary" href="#/ready/${e(it.id)}">Review</a>` : '',
-    it?.status === 'approved' && postOn(it) ? `<button class="btn primary" data-act="publishPost" data-arg="${e(it.id)}">${ic('send')} Post on Instagram</button>` : '',
-    missed && postOn(it) ? `<button class="btn" data-act="socReschedule" data-arg="${e(it.id)}">${ic('clock')} Move to next open day</button>` : !missed && it?.status === 'approved' && slotFutureAt(it) && postOn(it) ? `<button class="btn" data-act="socSchedule" data-arg="${e(it.id)}">${ic('clock')} Schedule for this time</button>` : '',
+    it?.status === 'approved' && canAuto ? `<button class="btn primary" data-act="publishPost" data-arg="${e(it.id)}">${ic('send')} Post now</button>` : '',
+    missed && canAuto ? `<button class="btn" data-act="socReschedule" data-arg="${e(it.id)}">${ic('clock')} Move to next open day</button>` : !missed && it?.status === 'approved' && slotFutureAt(it) && canAuto ? `<button class="btn" data-act="socSchedule" data-arg="${e(it.id)}">${ic('clock')} Schedule for this time</button>` : '',
     it?.status === 'failed' ? `<button class="btn primary" data-act="retryPost" data-arg="${e(it.id)}">${ic('refresh')} Try again</button>` : '',
     ['approved', 'failed'].includes(it?.status) ? `<button class="btn" data-act="markPosted" data-arg="${e(it.id)}">${ic('check')} I posted it</button>` : '',
-    it?.permalink ? `<a class="btn" href="${e(it.permalink)}" target="_blank" rel="noopener">Open on Instagram</a>` : '',
+    it?.permalink ? `<a class="btn" href="${e(it.permalink)}" target="_blank" rel="noopener">${it?.postedTargets?.x?.ok && !it?.postedTargets?.instagram?.ok ? 'Open post' : 'Open on Instagram'}</a>` : '',
     !it && editable ? (s.making ? (s.held ? `<button class="btn" disabled>${ic(({ quiet: 'moon', paused: 'pause' } as any)[s.held.kind] ?? 'chart')} ${e(s.held.reason)}</button>` : `<button class="btn" disabled><i class="rn-spin"></i> Making…</button>`) : `<button class="btn primary" data-act="socMake" data-arg="${s.id}">${ic('edit')} Make it now</button>`) : '',
     future && skipped ? `<button class="btn primary" data-act="socSkip" data-arg="${s.id}:0">Bring it back</button>` : '',
   ].filter(Boolean);
@@ -551,6 +574,7 @@ function slotDetail(s: any) {
       ${it?.status === 'failed' && it.error ? `<p class="err-t">${ic('alert', 12)} ${e(it.error)}</p>` : ''}
       ${missed ? `<p class="muted sm-t">${ic('clock', 12)} Missed ${e(stamp(it.missed.at))}${it.missed.reason ? ` — ${e(it.missed.reason)}` : ''}</p>` : ''}
       ${it?.text ? `<p class="rd-l">Caption</p><div class="sd-idea"><span class="caption sm">${e(it.text).replace(/\n/g, '<br>')}</span></div>` : ''}
+      ${postTargetRow(it)}
       ${made ? '' : `<p class="rd-l">The idea</p><div class="sd-idea">${s.idea ? `<b>${e(s.idea.title)}</b>${s.idea.angle ? `<span>${e(s.idea.angle)}</span>` : ''}${s.idea.why ? `<span class="muted sm-t">${ic('sparkle', 11)} ${e(s.idea.why)}</span>` : ''}`
         : '<span class="muted sm-t">No idea yet. Flash writes one a few days before, from this week’s research. Or give it yours:</span>'}
         ${editable ? `<form class="rv-add" data-form="socIdea"><input type="hidden" name="slot" value="${s.id}"><input class="in" name="title" placeholder="${s.idea ? 'Use your own idea instead' : 'Your idea for this day'}" autocomplete="off" aria-label="Your idea"><button class="btn sm" type="submit">${ic('plus')} Use</button></form>` : ''}</div>`}
@@ -785,9 +809,11 @@ function brand() {
   const low = ratio < 4.5;
   const head = b.font === 'serif' ? "'Instrument Serif', serif" : 'inherit';
   const handle = b.handle || C.h.conn('instagram')?.account || '@yourbrand';
+  const logo = C.data.logo as { url: string; from: string; src: string; tone: string } | null;
+  const chipBg = logo?.tone === 'light' ? ' style="background:#0F1419"' : '';
   const sw = (k: 'bg' | 'ink' | 'accent', label: string) => `<label class="bd-c"><span class="bd-sw"><input type="color" value="${e(b[k])}" data-change="socBrand" data-arg="${k}" aria-label="${label} colour"></span><span class="bd-cl"><b>${label}</b><code>${e(b[k].toUpperCase())}</code></span></label>`;
   const same = (x: typeof PALETTES[number]) => x.bg.toLowerCase() === b.bg.toLowerCase() && x.ink.toLowerCase() === b.ink.toLowerCase() && x.accent.toLowerCase() === b.accent.toLowerCase();
-  return `<section class="card bd"><div class="sec-h"><div><h3>Your brand on the slides</h3><p class="muted sm-t">Every picture post Flash draws uses these colours, this headline font and your handle.</p></div>
+  return `<section class="card bd"><div class="sec-h"><div><h3>Your brand on the slides</h3><p class="muted sm-t">Every post Flash draws uses these colours, this headline font, your logo and your handle.</p></div>
       ${changed ? `<div class="row"><button class="btn sm ghost" data-act="socBrandReset" ${ui.savingPlan ? 'disabled' : ''}>Discard</button><button class="btn sm primary" data-act="socBrandSave" ${ui.savingPlan ? 'disabled' : ''}>${ui.savingPlan ? '<i class="rn-spin"></i> Saving…' : `${ic('check')} Save and redraw previews`}</button></div>` : ''}</div>
     <div class="bd-wrap">
       <div class="bd-form">
@@ -799,11 +825,17 @@ function brand() {
             : `Easy to read: ${ratio.toFixed(1)}:1 contrast.`}</span></p></div>
         <div class="bd-f"><span class="bd-lab">Headline font</span>
           <div class="bd-fonts">${(['sans', 'serif'] as const).map((f) => `<button class="bd-font${b.font === f ? ' on' : ''}" data-act="socBrandFont" data-arg="${f}"><span style="font-family:${f === 'serif' ? "'Instrument Serif', serif" : 'inherit'}">Aa</span>${f === 'serif' ? 'Serif · Instrument Serif' : 'Sans · Inter'}</button>`).join('')}</div></div>
+        <div class="bd-f"><span class="bd-lab">Logo</span>
+          <div class="bd-logo">${logo ? `<span class="bd-lchip"${chipBg}><img src="${e(logo.url)}" alt="Your logo"></span><span class="muted sm-t">${logo.from === 'you' ? 'Uploaded by you' : 'Found on your website'}</span>` : `<span class="muted sm-t">${busy('logo') ? 'Looking on your website…' : 'No logo yet: posts show your name instead.'}</span>`}</div>
+          <div class="row"><label class="btn sm ph-up">${ic('upload', 13)} ${logo ? 'Replace' : 'Upload logo'}<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" data-change="socUploadLogo"></label>
+            ${C.S.business?.site ? runBtn('logo', 'Find on my website', 'search') : ''}
+            ${logo ? `<button class="btn sm ghost" data-act="socDelLogo">${ic('x', 12)} Remove</button>` : ''}</div>
+          <p class="muted sm-t">On the first slide of every post and on the last screen. Flash adds it on top; it never goes into AI pictures.</p></div>
         <div class="bd-f"><label class="bd-lab" for="bd-h">Handle on the slides</label><input id="bd-h" class="in" value="${e(b.handle)}" placeholder="${e(C.h.conn('instagram')?.account || '@yourhandle')}" data-change="socBrand" data-arg="handle"></div>
       </div>
       <div class="bd-pv">
         <div class="bd-s" style="background:${e(backdropCss(pal, 'mesh'))};color:${e(pal.ink)}">
-          <small>${e(handle)}</small><b style="font-family:${head}">5 things nobody tells you</b><span class="bd-pill" style="background:${e(pal.accent)};color:${e(pal.onAccent)}">Swipe ›</span><em>Cover</em></div>
+          ${logo ? `<span class="bd-mk"${chipBg}><img src="${e(logo.url)}" alt=""></span>` : `<span class="bd-mk bd-mk-n" style="font-family:${head}">${e(C.S.business?.name ?? '')}</span>`}<small>${e(handle)}</small><b style="font-family:${head}">5 things nobody tells you</b><span class="bd-pill" style="background:${e(pal.accent)};color:${e(pal.onAccent)}">Swipe ›</span><em>Cover</em></div>
         <div class="bd-s" style="background:${e(backdropCss(pal, 'plain'))};color:${e(pal.ink)}">
           <span class="bd-n" style="color:${e(pal.accent)};font-family:${head}">2</span><b style="font-family:${head}">Start small.</b><span class="bd-t">One clear line on each slide, in your colours.</span>
           <span class="bd-pill" style="background:${e(pal.accent)};color:${e(pal.onAccent)}">Link in bio</span><em>Inside</em></div>
@@ -1137,11 +1169,17 @@ function postPreview(r: any, c: FlowCtx) {
     ? `<div class="rv-fh"><b>Caption</b><span class="char-c${capCount > 2100 ? ' warn' : ''}">${capCount} / 2200</span></div><textarea class="ta" id="edit-text" data-input="socEditCaption" rows="10">${e(capVal)}</textarea>`
     : `<div class="caption">${e(r.text ?? '').replace(/\n/g, '<br>')}</div>`;
   const posting = postOn(r);
+  const targets = postTargets(r);
+  const auto = posting || targets.length > 0;
   const thumbs = imgs.length > 1 ? `<div class="pv-thumbs">${imgs.map((u: string, idx: number) => `<button class="pv-th${idx === i ? ' on' : ''}" data-act="socSlide" data-arg="${idx}" aria-label="Show slide ${idx + 1}"><img src="${e(u)}" alt=""></button>`).join('')}</div>` : '';
   const audio = r.audio?.audio_id ? r.audio : null;
   const legacySync = !!(audio?.download_url && !audio?.baked);
   const audioNote = r.video ? `<div class="reel-badge">${ic('play', 12)} ${r.seconds ? `${r.seconds}s Reel` : 'Reel'} · ${audio ? `♪ ${e(audio.title)}${audio.display_artist ? ` — ${e(audio.display_artist)}` : ''}` : c.data?.music || r.style === 'green-screen-meme-reel' || r.style === 'tweet-reaction-reel' ? 'Audio included (unmute player to listen)' : 'Silent track (pick Instagram music or upload audio in Setup)'}</div>` : '';
   const redrawBanner = ui.rewriteBusy === r.id ? `<div class="pl-dirty" style="margin-bottom:10px"><i class="rn-spin"></i><div class="grow"><b>Redrawing slides with your words…</b> <span class="muted sm-t">Takes a few seconds.</span></div></div>` : '';
+  const whenTxt = r.slot && r.when ? `at its time (${e(r.when.replace(/^Goes up /, ''))}), or at once if that’s passed` : 'within a minute';
+  const targetTxt = targets.length
+    ? `${e(agentShort())} posts it in Chrome to ${targets.map((t) => (t === 'instagram' ? 'Instagram' : 'X')).join(' and ')}${!targets.includes('instagram') && posting ? ' (and Instagram via API)' : ''}`
+    : `FlashForward posts it on Instagram${c.h.conn('instagram_api')?.account ? ` (${e(c.h.conn('instagram_api').account)})` : ''}`;
 
   return `${redrawBanner}<div class="post-ig">
     <div>
@@ -1149,8 +1187,8 @@ function postPreview(r: any, c: FlowCtx) {
         ${!r.video && imgs.length > 1 ? `<div class="slide-n"><button data-act="slide" data-arg="-1" aria-label="Previous slide">${ic('chevron', 14, 'flip')}</button><span>${i + 1} / ${imgs.length}</span><button data-act="slide" data-arg="1" aria-label="Next slide">${ic('chevron', 14)}</button></div>` : ''}</div>
       ${thumbs}${audioNote}${legacySync ? `<div class="mus-bar"><button class="btn sm ghost" data-act="socPreviewAudioToggle">${ic('play', 12)} Play / pause with music</button><span class="muted sm-t">${fmtDur(audio.duration_in_ms || 0)}</span></div>` : ''}
     </div>
-    <div>${text}<p class="muted sm-t">${posting ? `${ic('send', 12)} When you approve it, FlashForward posts it on Instagram${c.h.conn('instagram_api')?.account ? ` (${e(c.h.conn('instagram_api').account)})` : ''} ${r.slot && r.when ? `at its time (${e(r.when.replace(/^Goes up /, ''))}), or at once if that’s passed` : 'within a minute'}.`
-      : `${ic('download', 12)} After you approve it, download the ${r.video ? 'Reel' : 'slides'} and copy the caption from <a href="#/tool/social/overview">Social posts → Overview</a>.${c.h.conn('instagram_api')?.on && !posting ? ` Posting also needs <a href="#" data-act="connect" data-arg="imgbb">ImgBB</a>.` : ''}`}</p></div></div>`;
+    <div>${text}<p class="muted sm-t">${auto ? `${ic('send', 12)} When you approve it, ${targetTxt} ${whenTxt}.`
+      : `${ic('download', 12)} After you approve it, download the ${r.video ? 'Reel' : 'slides'} and copy the caption from <a href="#/tool/social/overview">Social posts → Overview</a>, or pick a site under <b>Post with ${e(agentShort())}</b>.${c.h.conn('instagram_api')?.on && !posting ? ` Auto-posting via API also needs <a href="#" data-act="connect" data-arg="imgbb">ImgBB</a>.` : ''}`}</p></div></div>`;
 }
 
 /** The words on the slides, as fields: every text in the content except picture names. */
@@ -1525,8 +1563,11 @@ register(T, {
   view,
   review,
   previews: { post: postPreview },
+  // Posts being made right now (each write_post run ends in a post to approve): tiles with a loader in Ready for you.
+  making: (c) => (c.S.activity ?? []).filter((r: any) => r.tool === T && r.step === 'write_post' && LIVE.includes(r.status))
+    .sort((a: any, b: any) => a.id - b.id).map((r: any) => ({ run: r.id, title: String(r.why || 'A post') })),
   actions: {
-    socStart: (a) => { void (a === 'make' ? start('make', {}, (r) => { if (r.status === 'done') C.h.toast(`${e(r.summary)}${r.output?.item ? ` <a href="#/ready/${e(r.output.item)}">Review it</a>` : ''}`, 'edit'); else if (r.status === 'failed') C.h.toast(`Didn’t work: ${e(r.error)}`, 'alert'); }) : start(a, a === 'ideas' ? { now: true } : {})); },
+    socStart: (a) => { void (a === 'make' ? start('make', {}, (r) => { if (r.status === 'done') C.h.toast(`${e(r.summary)}${r.output?.item ? ` <a href="#/ready/${e(r.output.item)}">Review it</a>` : ''}`, 'edit'); else if (r.status === 'failed') C.h.toast(`Didn’t work: ${e(r.error)}`, 'alert'); }) : start(a, a === 'ideas' ? { now: true } : a === 'logo' ? { again: true } : {})); },
     socMake: (a) => { void start('make', { slot: Number(a) }, (r) => { if (r.status === 'done') C.h.toast(`${e(r.summary)}${r.output?.item ? ` <a href="#/ready/${e(r.output.item)}">Review it</a>` : ''}`, 'edit'); else C.h.toast(`Didn’t work: ${e(r.error)}`, 'alert'); }); },
     socMakeIdea: (a) => { void start('make', { idea: Number(a) }, (r) => { if (r.status === 'done') C.h.toast(`${e(r.summary)}${r.output?.item ? ` <a href="#/ready/${e(r.output.item)}">Review it</a>` : ''}`, 'edit'); else C.h.toast(`Didn’t work: ${e(r.error)}`, 'alert'); }); },
     socView: (a) => { ui.view = a as any; renderNow(); },
@@ -1905,6 +1946,15 @@ register(T, {
       };
       reader.readAsDataURL(file);
     },
+    socUploadLogo: (_a, el) => {
+      const inp = el as HTMLInputElement;
+      const file = inp.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => { void call('uploadLogo', { dataUrl: String(reader.result ?? '') }, 'Logo saved. Previews are redrawing with it.'); inp.value = ''; };
+      reader.readAsDataURL(file);
+    },
+    socDelLogo: () => { void call('deleteLogo', {}, 'Logo removed. Posts show your name instead.'); },
     socDelPhoto: (a) => { void call('deletePhoto', { file: a }, 'Photo removed.'); },
     socUploadMusic: (_a, el) => {
       const inp = el as HTMLInputElement;
