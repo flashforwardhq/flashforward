@@ -499,7 +499,7 @@ export function submitForm(f: HTMLFormElement, name = f.dataset.form ?? ''): boo
   const mf = Object.values(MODULES).find((m) => m.forms?.[name])?.forms?.[name];
   if (mf) { mf(f); return true; }
   const val = (name: string) => (f.elements.namedItem(name) as HTMLInputElement | null)?.value.trim() ?? '';
-  if (name === 'flash') { say((f.querySelector('textarea, input') as HTMLTextAreaElement).value); }
+  if (name === 'flash') { say((f.querySelector('textarea.in, input.in') as HTMLTextAreaElement | null)?.value ?? ''); } // the message box, not the clip's hidden file input before it
   if (name.startsWith('mod:')) {
     const act = name.slice(4);
     Object.values(MODULES).find((m) => m.actions?.[act])?.actions?.[act](f.dataset.arg ?? '', f);
