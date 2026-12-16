@@ -4,6 +4,13 @@ The app's own changes: the loop, approvals, connectors, the database and the das
 own changelog in its folder (`modules/<id>/CHANGELOG.md`). How versions work: [AGENTS.md → Versions](AGENTS.md#versions)
 and [RELEASING.md](RELEASING.md).
 
+## 1.16.3 (2026-12-16)
+
+- **Sending a message in a Flash chat works again.** Since 1.16.2 the composer has a hidden file input (the clip)
+  before the message box, and sending read the first `textarea` or `input` in the form, so it took the file input's
+  empty value and dropped the message without a word, in every chat, the business profile interview included. It now
+  reads the message box itself (`submitForm` in `frontend/lib/dashboard/actions.ts`).
+
 ## 1.16.2 (2026-12-15)
 
 - **Flash acts through tools, then replies (the chat engine).** A chat turn used to answer once with the changes it
