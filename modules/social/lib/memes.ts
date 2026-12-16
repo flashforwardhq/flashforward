@@ -1,5 +1,5 @@
-// Meme clips for the clip styles: files you put in modules/social/memes/, and clips listed by link in
-// memes/index.json (built by scripts/meme-index.ts). Both are local only, never committed. A linked clip is
+// Meme clips for the clip styles: files you put in modules/social/memes/ (local only), and clips listed by link in
+// memes/index.json (built by scripts/meme-index.ts; committed, linking GIFs made for public use). A linked clip is
 // downloaded the first time a post uses it and kept in memes/cache/. Flash picks a clip by its mood and name.
 import { clipLibrary } from './clips.ts';
 

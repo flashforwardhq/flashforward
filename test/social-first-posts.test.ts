@@ -48,6 +48,10 @@ test('the first 3 posts start at once: a Teach Tweet card, then a UGC hook and a
   assert.deepEqual(rows.map((r: any) => r.input.style), F.KINDS.map(pick));
   assert.equal(rows[0].input.style, 'tweet', 'the Teach post is always a Tweet card');
   assert.notEqual(rows[2].input.style, 'ugc-hook-reel', 'the GIF Reel never becomes a second UGC hook');
+  // Every install has the linked GIFs (memes/index.json), so with ffmpeg the GIF Reel is a real meme Reel.
+  const { memeFiles } = await import('../modules/social/lib/memes.ts');
+  assert.ok(memeFiles().length >= 500, 'the committed GIF index is there');
+  if ((await import('../modules/social/lib/reel.ts')).canVideo()) assert.equal(rows[2].input.style, 'green-screen-meme-reel');
   const slots = rows.map((r: any) => Number(r.input.slot));
   assert.equal(new Set(slots).size, 3, 'three different days');
   const days = await q(`SELECT id, purpose, style FROM social_slots WHERE id = ANY($1)`, [slots]);

@@ -1,6 +1,7 @@
-// Build the local meme index (modules/social/memes/index.json, git-ignored) from folders of a public GitHub repo.
-// Nothing is downloaded here: the index holds links, and a clip is fetched (and kept in memes/cache/) only when a
-// post uses it. Whether a clip may be posted is up to you: check its licence.
+// Build the meme index (modules/social/memes/index.json) from folders of a public GitHub repo. Nothing is downloaded
+// here: the index holds links, and a clip is fetched (and kept in memes/cache/) only when a post uses it. The
+// committed index links swayam1998/animated-gifs-1 (GIFs made by its owner for public use); for any other repo,
+// whether a clip may be posted is up to you: check its licence.
 //
 //   node scripts/meme-index.ts <owner/repo> <folder,folder,…> [--branch master] [--skip "<regex>"]
 import { writeFileSync } from 'node:fs';
