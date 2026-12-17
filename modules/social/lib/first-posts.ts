@@ -57,8 +57,9 @@ export async function startFirstPosts(bid: number): Promise<{ runs: (FirstPost &
     const s = open.find((x) => !taken.has(x.id) && x.purpose === k.purpose) ?? open.find((x) => !taken.has(x.id)) ?? null;
     if (s) {
       taken.add(s.id);
-      await data.setSlot(bid, s.id, { purpose: k.purpose, ...(style.startsWith('@') ? {} : { style }) });
+      await data.setSlot(bid, s.id, { purpose: k.purpose, ending: '', ...(style.startsWith('@') ? {} : { style }) });
       s.purpose = k.purpose;
+      s.ending = '';
     }
     const input: Record<string, unknown> = { style, first: true, ...(s ? { slot: s.id } : { noSlot: true, purpose: k.purpose }) };
     const run = await startSocial(bid, 'write_post', input, `Your first posts: ${k.label}`);

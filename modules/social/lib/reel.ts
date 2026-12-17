@@ -339,8 +339,10 @@ export async function renderMeme(bid: number, m: MemeCut, outRel: string): Promi
 }
 
 export type OverlayClip = {
-  /** Transparent 1080×1920 PNG drawn by the style, overlaid on top of the full-bleed clip. */
+  /** Transparent 1080×1920 PNG drawn by the style for Beat 1 (0 → ~3.5s), overlaid on top of the full-bleed clip. */
   screen: string;
+  /** Optional second transparent PNG for Beat 2 (~3.5s → end), for timed Setup → Payoff reveals. */
+  screen2?: string;
   /** The UGC clip: an absolute path. */
   clip: string;
   /** Optional end screen shown after the clip. */
@@ -363,13 +365,23 @@ export async function renderOverlayClip(bid: number, m: OverlayClip, outRel: str
   const args = ['-hide_banner', '-loglevel', 'error', '-y',
     ...(loops ? ['-stream_loop', String(loops)] : []), '-t', clipS.toFixed(3), '-i', m.clip,
     '-loop', '1', '-framerate', String(FPS), '-t', clipS.toFixed(3), '-i', pathIn(bid, m.screen)];
+  if (m.screen2) args.push('-loop', '1', '-framerate', String(FPS), '-t', clipS.toFixed(3), '-i', pathIn(bid, m.screen2));
   if (m.end) args.push('-loop', '1', '-framerate', String(FPS), '-t', String(endS), '-i', pathIn(bid, m.end));
 
   const f: string[] = [];
   f.push(`[0:v]fps=${FPS},scale=${REEL_W}:${REEL_H}:force_original_aspect_ratio=increase,crop=${REEL_W}:${REEL_H},setsar=1,format=yuv420p[vid]`);
-  f.push(`[1:v]scale=${REEL_W}:${REEL_H},format=rgba[ov]`);
-  f.push(`[vid][ov]overlay=0:0:shortest=1,format=yuv420p[main]`);
-  const v = m.end ? appendEndFade(f, 'main', 2, clipS, endS, fade) : 'main';
+  if (m.screen2) {
+    const split = Math.min(3.5, Math.max(2.0, clipS * 0.45));
+    f.push(`[1:v]scale=${REEL_W}:${REEL_H},format=rgba[ov1]`);
+    f.push(`[2:v]scale=${REEL_W}:${REEL_H},format=rgba[ov2]`);
+    f.push(`[vid][ov1]overlay=0:0:enable='lt(t,${split.toFixed(2)})':shortest=1[v1]`);
+    f.push(`[v1][ov2]overlay=0:0:enable='gte(t,${split.toFixed(2)})':shortest=1,format=yuv420p[main]`);
+  } else {
+    f.push(`[1:v]scale=${REEL_W}:${REEL_H},format=rgba[ov]`);
+    f.push(`[vid][ov]overlay=0:0:shortest=1,format=yuv420p[main]`);
+  }
+  const endIdx = m.screen2 ? 3 : 2;
+  const v = m.end ? appendEndFade(f, 'main', endIdx, clipS, endS, fade) : 'main';
   appendAudioMix(args, f, 0, info.audio, clipS, total, outRel, m.track);
   await writeMp4(args, f, v, 'aout', total, pathIn(bid, outRel));
   return Math.round(total * 10) / 10;

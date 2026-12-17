@@ -6,6 +6,12 @@ How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEA
 
 ## 1.4.1 (2026-12-16)
 
+- **Logos without the white box** (`styles/kit.ts`, `styles/tweet`, `styles/tweet-reaction-reel`, `styles/page-post`, `lib/logo.ts`): the logo on a slide's corner and on the ending is drawn as it is, with no white padded chip; tweet, tweet + reaction GIF and page posts show it as the profile picture beside the business name instead of an initial plus a second mark; an app icon with rounded corners counts as solid.
+- **Fonts per style** (`styles/wall`, `styles/pov`, `styles/list`, `styles/concern`, `styles/slideshow-reel`, `styles/apology`, `styles/designed/write.md`): `wall` uses the brand's display font, `pov` a meme font (Impact / Arial Black), and numbers and small labels use `JetBrains Mono`.
+- **UGC clips: real descriptions and no repeats** (`ugc/index.json`, `lib/clips.ts`, `lib/styles.ts`, `lib/making.ts`, `lib/write-post.ts`): every one of the 49 clips says who is in it and where; clips the last 10 posts used go to the back of the list and each day gets its own order, so Flash stops picking the first clip every time.
+- **UGC hook: an optional second line** (`styles/ugc-hook-reel`, `lib/reel.ts`, `lib/styles.ts`): `payoff` replaces the hook about 3.5 seconds into the clip.
+- **Entertain posts end on the joke** (`lib/plan.ts`): the week's plan no longer adds a Connect question to Entertain posts; the first 3 posts' days have their ending cleared (`lib/first-posts.ts`).
+- **Style previews for the GIF Reels** (`lib/styles.ts` `previewSample`, `module.ts`, `lib/routes.ts`): GIF Reel and Tweet + reaction GIF previews were never drawn because their sample has no clip; the preview now uses one.
 - **Browser-agent posting & scheduling for Instagram and X** (`lib/browser-post.ts`, `lib/posting.ts`, `module.ts`, `lib/routes.ts`, `lib/calendar.ts`, `lib/write-post.ts`, `page.ts`): adds the `social/targets` route and **Post with Claude / Antigravity** site selector in the Calendar drawer; selecting Instagram and/or X saves the destinations on the item so approving schedules `social.publish` at the slot time using `Claude in Chrome` or `flash_chrome` (`upload_file`/`file_upload`) to post media and the full caption as-is (falling back to Instagram API when connected and Instagram isn't selected via browser).
 
 ## 1.4.0 (2026-12-16)

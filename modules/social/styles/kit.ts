@@ -52,6 +52,8 @@ export const W = 1080;
 export const H = 1350;
 export const SANS = `Inter, -apple-system, 'Helvetica Neue', Arial, 'Noto Sans Devanagari', 'Noto Sans Tamil', sans-serif`;
 export const SERIF = `'Instrument Serif', Georgia, 'Noto Serif Devanagari', serif`;
+export const MONO = `'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace`;
+export const MEME = `'Impact', 'Arial Black', ${SANS}`;
 
 export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 /** Escaped text with line breaks kept. */
@@ -133,7 +135,8 @@ export function endSlide(k: Kit, e: Ending, look: 'brand' | 'light' | 'card' = '
     ? `.e{position:absolute;inset:0;padding:88px;display:flex;align-items:center;justify-content:center}
 .ec{width:100%;background:#fff;color:#0F1419;border-radius:44px;padding:72px 64px;display:flex;flex-direction:column;gap:40px;box-shadow:0 30px 80px rgba(0,0,0,.25),0 0 0 1px rgba(15,20,25,.06)}`
     : `.e{position:absolute;inset:0;padding:${pad};display:flex;flex-direction:column;justify-content:center;gap:42px;${bgCss};${align}}`;
-  const inner = `${k.logo ? `<div class="elg">${reel ? logoBare(k, 200) : logoChip(k, 128)}</div>` : `<div class="eb">${esc(k.name)}</div>`}
+  const endLogo = k.logo ? (!reel && k.logoTone === 'light' && !k.logoSolid && (light || card) ? logoChip(k, 128) : logoBare(k, reel ? 200 : 128)) : '';
+  const inner = `${endLogo ? `<div class="elg">${endLogo}</div>` : `<div class="eb">${esc(k.name)}</div>`}
     <div class="l" style="font-size:${fit(e.line, [[40, 100], [70, 84], [110, 70], [160, 58]])}px">${lines(e.line)}</div>
     ${e.cta ? `<div class="c">${esc(e.cta)}</div>` : ''}
     ${k.handle ? `<div class="h">@${esc(k.handle)}</div>` : ''}`;
@@ -162,18 +165,21 @@ export function logoChip(k: Kit, h: number, extra = '') {
 }
 
 /**
- * The brand mark on a post's first slide (or a Reel's first screen): the logo in the top-right corner, or, without
- * a logo, the business name in the headline font when the slide doesn't already show it. Added by layout()
- * (lib/styles.ts) to every style whose style.json doesn't say "mark": false.
+ * The brand mark on a post's first slide (or a Reel's first screen): the logo in the top-right corner without a white
+ * box, or, without a logo, the business name in the headline font. Skipped when the slide already displays the logo
+ * (e.g. a Tweet or Page post avatar) or name. Added by layout() (lib/styles.ts) unless style.json says "mark": false.
  */
 export function brandMark(k: Kit, reel: boolean, html = '') {
   const top = reel ? 300 : 56; // a Reel's top ~220 px is under Instagram's buttons (and progress bars)
   const right = reel ? 64 : 56;
-  if (k.logo) return `<div class="ff-mark" style="position:absolute;top:${top}px;right:${right}px;z-index:50;line-height:0">${logoChip(k, reel ? 96 : 84)}</div>`;
+  if (k.logo) {
+    if (html.includes(esc(k.logo))) return '';
+    return `<div class="ff-mark" style="position:absolute;top:${top}px;right:${right}px;z-index:50;line-height:0">${logoBare(k, reel ? 96 : 84)}</div>`;
+  }
   const name = esc(k.name);
   if (!name || html.includes(name)) return '';
   return `<div class="ff-mark" style="position:absolute;top:${top}px;right:${right}px;z-index:50;max-width:420px;padding:12px 22px;border-radius:999px;background:rgba(255,255,255,.92);color:#0F1419;font-family:${k.display};font-size:${reel ? 34 : 30}px;font-weight:${k.display.includes('Instrument') ? 400 : 750};letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 6px 18px rgba(0,0,0,.18)">${name}</div>`;
 }
 
 /** "1 / 5" in a corner. */
-export const pageNo = (i: number, n: number) => (n > 1 ? `<div style="position:absolute;right:64px;bottom:56px;font-size:30px;font-weight:600;opacity:.6">${i + 1} / ${n}</div>` : '');
+export const pageNo = (i: number, n: number) => (n > 1 ? `<div style="position:absolute;right:64px;bottom:56px;font-family:${MONO};font-size:28px;font-weight:600;opacity:.6">${i + 1} / ${n}</div>` : '');

@@ -1,4 +1,4 @@
-import { type Kit, slide, endSlide, endingOf, esc, lines, fit, list, str, need, picture, pageNo } from '../kit.ts';
+import { type Kit, slide, endSlide, endingOf, esc, lines, fit, list, str, need, picture, pageNo, MONO } from '../kit.ts';
 
 export default function render(c: any, k: Kit): string[] {
   const hook = str(c.hook, 120);
@@ -16,7 +16,7 @@ export default function render(c: any, k: Kit): string[] {
 .mid{display:flex;flex-direction:column;gap:28px;align-items:center;text-align:center}
 .t{color:var(--ink);font-weight:760;line-height:1.15;letter-spacing:-.015em}
 .t.cover{font-family:var(--display);font-weight:${serif ? 400 : 850};line-height:1.08}
-.badge{display:inline-flex;align-items:center;gap:10px;background:var(--accent);color:var(--on-accent);font-size:32px;font-weight:800;letter-spacing:2px;padding:12px 28px;border-radius:999px;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.badge{display:inline-flex;align-items:center;gap:10px;background:var(--accent);color:var(--on-accent);font-family:${MONO};font-size:30px;font-weight:600;letter-spacing:2px;padding:12px 28px;border-radius:999px;box-shadow:0 8px 24px rgba(0,0,0,.18)}
 .foot{display:flex;justify-content:center;align-items:center}
 .go{display:inline-flex;align-items:center;gap:10px;padding:16px 34px;border-radius:999px;border:2px solid currentColor;font-size:32px;font-weight:700;color:var(--ink);opacity:.9}
 .pic .go{background:rgba(0,0,0,.28);border-color:rgba(255,255,255,.55)}

@@ -1,4 +1,4 @@
-import { type Kit, slide, endingOf, lines, fit, str, need, esc, picture, REEL_H } from '../kit.ts';
+import { type Kit, slide, endingOf, lines, fit, str, need, esc, picture, REEL_H, MONO } from '../kit.ts';
 
 type Beat = { text: string; picture: unknown };
 function read(c: any) {
@@ -32,7 +32,7 @@ export default function render(c: any, k: Kit): string[] {
 .on-pic .eb{color:rgba(255,255,255,.85)}
 .hook{font-family:var(--display);font-weight:${serif ? 400 : 850};line-height:1.08}
 .beat{font-weight:760}
-.num{display:inline-block;background:var(--accent);color:var(--on-accent);font-size:32px;font-weight:800;letter-spacing:2px;padding:12px 28px;border-radius:999px;text-shadow:none;box-shadow:0 8px 24px rgba(0,0,0,.22)}
+.num{display:inline-block;background:var(--accent);color:var(--on-accent);font-family:${MONO};font-size:30px;font-weight:600;letter-spacing:2px;padding:12px 28px;border-radius:999px;text-shadow:none;box-shadow:0 8px 24px rgba(0,0,0,.22)}
 .cta{align-self:center;background:var(--accent);color:var(--on-accent);font-size:44px;font-weight:760;padding:24px 44px;border-radius:999px;text-shadow:none;box-shadow:0 12px 30px rgba(0,0,0,.22)}
 .h{font-size:36px;font-weight:600;opacity:.75}`;
   const bar = (i: number) => `<div class="bar">${Array.from({ length: n }, (_, j) => `<i class="${j <= i ? 'on' : ''}"></i>`).join('')}</div>`;

@@ -11,7 +11,7 @@ import * as data from './data.ts';
 import { listMusic, saveMusic, deleteMusic } from './reel.ts';
 import { canIgAudio, parseIgAudio, searchIgAudio, bakeReelAudio, type IgAudioTrack } from './audio.ts';
 import { parseStyleSpec, nowHM } from './making.ts';
-import { getStyle, clipCatalogFor, clampTextScale, kitFor, layout, draw, drawReel, sizeOf, withLogo } from './styles.ts';
+import { getStyle, clipCatalogFor, clampTextScale, kitFor, layout, previewSample, draw, drawReel, sizeOf, withLogo } from './styles.ts';
 import { saveLogo, removeLogo, prepareLogo } from './logo.ts';
 import { startFirstPosts } from './first-posts.ts';
 import { LESSONS, DAY, startSocial } from './shared.ts';
@@ -399,7 +399,7 @@ export const routes: NonNullable<Tool['routes']> = {
     if (!canRender()) throw new Error(noRenderMessage('previews'));
     const handle = (await conn.secretOf(bid, 'instagram_api'))?.data?.username ?? '';
     const { kit, assets } = withLogo(bid, kitFor(b.name, p, handle, [], s.sample?.ending ? 'sell' : ''));
-    const html = await layout(s, s.sample, kit);
+    const html = await layout(s, previewSample(s), kit);
     const files = await renderSlides(bid, html, assets, (i) => `${dir}/slide-${i + 1}.png`, sizeOf(s));
     return { images: files.map((f) => mediaUrl(bid, f)) };
   },

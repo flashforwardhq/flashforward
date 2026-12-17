@@ -98,8 +98,14 @@ test('the brand mark: the logo on the first slide and the ending; the name when 
   const list = S.getStyle('list')!;
   const html = await S.layout(list, list.sample, kit);
   assert.match(html[0], /class="ff-mark"[\s\S]*brand-logo\.svg/);
+  assert.doesNotMatch(html[0], /ff-mark[^]*background:#fff/, 'no white box behind the top-right logo');
   assert.doesNotMatch(html[1], /ff-mark/, 'only the first slide');
   assert.match(html.at(-1)!, /class="elg"[\s\S]*brand-logo\.svg/, 'the ending shows the logo');
+  // Tweet and Page post put the logo in their left avatar instead of adding a duplicate top-right mark.
+  const tweet = S.getStyle('tweet')!;
+  const tweetHtml = await S.layout(tweet, tweet.sample, kit);
+  assert.match(tweetHtml[0], /class="av[^"]*"[\s\S]*brand-logo\.svg/);
+  assert.doesNotMatch(tweetHtml[0], /ff-mark/, 'no duplicate top-right mark when avatar shows the logo');
   // pov opts out (its headline fills the top); a UGC clip stays a creator's clip.
   const pov = S.getStyle('pov')!;
   assert.equal(pov.mark, false);
@@ -136,14 +142,21 @@ test('a flat white background around a logo is cut out; white inside the logo an
   const icon = Buffer.alloc(w * h * 4);
   for (let i = 0; i < w * h; i++) icon.set([40, 10, 10, 255], i * 4);
   assert.deepEqual(cutLightBackground(icon, w, h), { cut: false, solid: true });
+  // An app icon with pre-rounded transparent corners (~15% clear) and a solid center is still marked solid.
+  const rounded = png(20, 20, (x, y) => ((x < 2 || x >= 18) && (y < 2 || y >= 18) ? [0, 0, 0, 0] : [40, 10, 10, 255]));
+  assert.deepEqual(cutLightBackground(rounded, 20, 20), { cut: false, solid: true });
   // Already see-through: left alone.
   assert.deepEqual(cutLightBackground(Buffer.alloc(w * h * 4), w, h), { cut: false, solid: false });
 });
 
-test('a Reel ending shows the logo by itself, with no chip; a post ending keeps the chip', async () => {
+test('endSlide shows the logo bare without a white chip (dark chip only for white logos on light cards)', async () => {
   const kit = { ...S.kitFor('Chai Co', planOf({}), 'chaico', [], 'sell'), logo: 'brand-logo.png', logoSolid: true };
   const reel = K.endSlide(kit, { line: 'Come say hi' }, 'brand', K.REEL_H);
   assert.match(reel, /<img src="brand-logo.png"[^>]*border-radius/);
   assert.doesNotMatch(reel, /display:inline-flex[^"]*background:#fff/);
-  assert.match(K.endSlide(kit, { line: 'Come say hi' }, 'brand'), /display:inline-flex[^"]*background:#fff/);
+  const postCard = K.endSlide(kit, { line: 'Come say hi' }, 'card');
+  assert.match(postCard, /<img src="brand-logo.png"[^>]*border-radius/);
+  assert.doesNotMatch(postCard, /display:inline-flex[^"]*background:#fff/);
+  const lightLogoCard = K.endSlide({ ...kit, logoSolid: false, logoTone: 'light' }, { line: 'Come say hi' }, 'card');
+  assert.match(lightLogoCard, /display:inline-flex[^"]*background:#0F1419/);
 });

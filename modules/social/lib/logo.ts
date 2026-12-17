@@ -220,7 +220,21 @@ export function cutLightBackground(px: Buffer, w: number, h: number): { cut: boo
   let seeThrough = 0;
   for (let i = 0; i < n; i++) if (px[i * 4 + 3] < 250) seeThrough++;
   const opaque = seeThrough < n * 0.01;
-  if (!opaque || w < 8 || h < 8) return { cut: false, solid: false };
+  if (w < 8 || h < 8) return { cut: false, solid: false };
+  if (!opaque) {
+    // A pre-rounded app icon has transparent corners (~5–25%) but a solid opaque interior.
+    if (seeThrough < n * 0.35) {
+      let mid = 0, midClear = 0;
+      for (let y = Math.floor(h * 0.25); y < Math.ceil(h * 0.75); y++) {
+        for (let x = Math.floor(w * 0.25); x < Math.ceil(w * 0.75); x++) {
+          mid++;
+          if (px[(y * w + x) * 4 + 3] < 250) midClear++;
+        }
+      }
+      if (mid > 0 && midClear <= mid * 0.05) return { cut: false, solid: true };
+    }
+    return { cut: false, solid: false };
+  }
   const edge: number[] = [];
   for (let x = 0; x < w; x++) edge.push(x, (h - 1) * w + x);
   for (let y = 1; y < h - 1; y++) edge.push(y * w, y * w + w - 1);

@@ -129,12 +129,13 @@ export function clipCatalogFor(maker: string) {
 }
 
 /** The style's skill: how to write for it (and, for an ad-picture style, how to brief its picture; for a clip style, the clips). */
-export async function writeGuide(id: string) {
+export async function writeGuide(id: string, opts: { excludeClips?: string[]; seed?: string } = {}) {
   const maker = getStyle(id)?.maker;
+  const clipOpts = { exclude: opts.excludeClips, seed: opts.seed };
   const clips = maker === 'clip'
-    ? `Meme clips you can use, by mood (pick one by its file name; you can't watch them, so go by the mood and the name. Flash's check sees a still of the one you pick):\n${memeList()}`
+    ? `Meme clips you can use, by mood (pick one by its file name; you can't watch them, so go by the mood and the name. Flash's check sees a still of the one you pick):\n${memeList(clipOpts)}`
     : maker === 'ugc-clip'
-      ? `UGC creator clips you can use, by vibe (pick one by its file name; you can't watch them, so go by the mood and description. Flash's check sees a still of the one you pick):\n${ugcList()}`
+      ? `UGC creator clips you can use, by vibe (pick one by its file name and description—match the creator look and setting to the post's audience. Flash's check sees a still of the one you pick):\n${ugcList(clipOpts)}`
       : '';
   return [read(id, 'write.md'), read(id, 'picture.md'), clips].filter(Boolean).join('\n\n');
 }
@@ -196,6 +197,15 @@ export function kitFor(name: string, p: PlanSettings, handle: string, pictures: 
 }
 
 /** Content → slide HTML. Throws a plain message when the content doesn't fit the style. */
+/** A style's sample for its preview. Clip styles' samples leave `clip` empty (it's picked per post), and their layouts
+ *  require one: the preview only draws the slides, never the clip, so any clip name on this computer (or a stand-in) will do. */
+export function previewSample(style: Style): any {
+  const s = style.sample;
+  if (!s || typeof s !== 'object' || (style.maker !== 'clip' && style.maker !== 'ugc-clip') || String(s.clip ?? '').trim()) return s;
+  const files: string[] = style.maker === 'clip' ? memeFiles() : ugcFiles();
+  return { ...s, clip: files[0] ?? 'preview' };
+}
+
 export async function layout(style: Style, content: any, kit: Kit): Promise<string[]> {
   if (!style.usable) throw new Error(`The style “${style.name}” can’t be made yet.`);
   if (!content || typeof content !== 'object') throw new Error('The content must be a JSON object.');
@@ -241,11 +251,14 @@ export async function drawReel(bid: number, style: Style, content: any, kit: Kit
     const clip = await clipPathFor(style.maker, String(content?.clip ?? ''));
     if (!clip) throw new Error(`The content names a clip that isn’t in the list (“${String(content?.clip ?? '').slice(0, 60)}”).`);
     const hasAudio = await probe(clip).then((i) => i.audio).catch(() => false);
+    const hasPayoff = style.maker === 'ugc-clip' && typeof content?.payoff === 'string' && !!content.payoff.trim();
+    const hasEnd = Boolean(content?.ending && typeof content.ending === 'object' && String(content.ending.line ?? '').trim());
+    const endScreen = hasEnd ? screens[screens.length - 1] : undefined;
     const length = style.maker === 'ugc-clip'
-      ? await renderOverlayClip(bid, { screen: screens[0], clip, end: screens[1], ...(hasAudio ? {} : { track: await music() }) }, outRel)
-      : await renderMeme(bid, { screen: screens[0], clip, end: screens[1], box: style.box!, ...(hasAudio ? {} : { track: await music() }) }, outRel);
+      ? await renderOverlayClip(bid, { screen: screens[0], ...(hasPayoff ? { screen2: screens[1] } : {}), clip, end: endScreen, ...(hasAudio ? {} : { track: await music() }) }, outRel)
+      : await renderMeme(bid, { screen: screens[0], clip, end: endScreen, box: style.box!, ...(hasAudio ? {} : { track: await music() }) }, outRel);
     const poster = await posterOf(bid, outRel, outRel.replace(/\.mp4$/i, '-poster.png'), Math.min(1.5, length / 3));
-    return { video: outRel, length, frames: [poster, ...screens.slice(1)], hasAudio };
+    return { video: outRel, length, frames: [poster, ...(endScreen ? [endScreen] : [])], hasAudio };
   }
   const { seconds } = await renderer(style.id);
   const want = seconds ? seconds(content) : [];

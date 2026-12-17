@@ -30,3 +30,10 @@ test('posts a week is capped at two a day on the chosen days, and bad days are d
   assert.deepEqual(planOf({ social: { days: [] } }).days, [0, 1, 2, 3, 4, 5, 6]);
   assert.deepEqual(mergePlan({}, { days: [6, 0] }).days, [0, 6]);
 });
+
+test('weekPattern leaves entertain posts clean without auto-attaching connect endings', () => {
+  const p = planOf({ social: { perWeek: 5, by: 'me', counts: { entertain: 2, connect: 1, show: 1, prove: 1, teach: 0, sell: 0 }, endings: { sell: 0, show: 0 } } });
+  const w = weekPattern(p);
+  assert.deepEqual(w.filter((x) => x.purpose === 'entertain').map((x) => x.ending), ['', '']);
+  assert.deepEqual(w.filter((x) => x.purpose === 'prove').map((x) => x.ending), ['connect']);
+});

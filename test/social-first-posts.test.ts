@@ -54,9 +54,10 @@ test('the first 3 posts start at once: a Teach Tweet card, then a UGC hook and a
   if ((await import('../modules/social/lib/reel.ts')).canVideo()) assert.equal(rows[2].input.style, 'green-screen-meme-reel');
   const slots = rows.map((r: any) => Number(r.input.slot));
   assert.equal(new Set(slots).size, 3, 'three different days');
-  const days = await q(`SELECT id, purpose, style FROM social_slots WHERE id = ANY($1)`, [slots]);
+  const days = await q(`SELECT id, purpose, ending, style FROM social_slots WHERE id = ANY($1)`, [slots]);
   const by = new Map(days.map((d: any) => [d.id, d]));
   assert.deepEqual(slots.map((id) => by.get(id).purpose), ['teach', 'entertain', 'entertain']);
+  assert.deepEqual(slots.map((id) => by.get(id).ending), ['', '', '']);
   assert.equal(by.get(slots[0]).style, 'tweet');
 });
 

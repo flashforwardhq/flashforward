@@ -29,7 +29,7 @@ import { collectPhotos, canRender, noRenderMessage, renderSlides } from '../../s
 import { type Tool, type Planned } from '../../src/tools/types.ts';
 import { PURPOSES, PURPOSE, planOf, mergePlan, weekCounts, ymd, dateOf, addDays, type Purpose } from './lib/plan.ts';
 import * as data from './lib/data.ts';
-import { listStyles, kitFor, layout, sizeOf, withLogo } from './lib/styles.ts';
+import { listStyles, kitFor, layout, previewSample, sizeOf, withLogo } from './lib/styles.ts';
 import { MAX_WAITING, READ_ONLY_CHROME, DAY, startSocial, brief, work, trail } from './lib/shared.ts';
 import { researchPrompt, ideasPrompt, suggestIdeasPrompt, parseStyleSpec, placeWaiting } from './lib/making.ts';
 import { learnPrompt, studyPrompt, lessonsParts, saveLessons, noteChoice } from './lib/lessons.ts';
@@ -224,7 +224,7 @@ export const social: Tool = {
         for (const s of listStyles().filter((x) => x.usable && x.sample)) {
           try {
             const { kit, assets } = withLogo(bid, kitFor(b.name, p, handle, [], s.sample?.ending ? 'sell' : ''));
-            const html = await layout(s, s.sample, kit);
+            const html = await layout(s, previewSample(s), kit);
             await renderSlides(bid, [html[0]], assets, () => previewPath(s.id), sizeOf(s));
             n++;
           } catch (e: any) { ctx.log(`preview ${s.id}: ${e.message}`); }

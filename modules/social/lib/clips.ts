@@ -47,17 +47,36 @@ export function clipLibrary(folder: string, label: string) {
     return p;
   }
 
-  function list(): string {
+  function list(opts: { exclude?: string[]; seed?: string } = {}): string {
     const meta = new Map(index().map((x) => [x.file, x]));
+    const skip = new Set((opts.exclude ?? []).map((x) => String(x).trim()).filter(Boolean));
+    const seedStr = String(opts.seed ?? '');
+    const rank = (s: string) => {
+      let h = 2166136261;
+      for (const ch of `${seedStr}|${s}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+      return h >>> 0;
+    };
     const by = new Map<string, string[]>();
     for (const f of files()) {
       const x = meta.get(f);
       const m = moodOf(f, x?.mood);
       if (!by.has(m)) by.set(m, []);
-      const d = x?.desc ? String(x.desc).trim() : '';
-      by.get(m)!.push(d ? `\`${f}\` (${d})` : `\`${f}\``);
+      by.get(m)!.push(f);
     }
-    return [...by].map(([m, fs]) => `- ${m}: ${fs.join(', ')}`).join('\n') || '(none)';
+    const out: string[] = [];
+    for (const [m, all] of by) {
+      const fresh = all.filter((f) => !skip.has(f));
+      const pool = fresh.length ? fresh : all;
+      const ordered = seedStr ? [...pool].sort((a, b) => rank(a) - rank(b)) : pool;
+      const fmt = ordered.map((f) => {
+        const d = meta.get(f)?.desc ? String(meta.get(f)!.desc).trim() : '';
+        const used = !fresh.length && skip.has(f) ? 'used recently' : '';
+        const note = [d, used].filter(Boolean).join('; ');
+        return note ? `\`${f}\` (${note})` : `\`${f}\``;
+      });
+      out.push(`- ${m}: ${fmt.join(', ')}`);
+    }
+    return out.join('\n') || '(none)';
   }
 
   function catalog(): Array<{ file: string; url: string; mood: string; desc: string }> {

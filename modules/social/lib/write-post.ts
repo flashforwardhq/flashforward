@@ -40,6 +40,9 @@ export const writePost: Step = {
     const ai = !!(await imageMaker(bid));
     const mine = (await store.listItems(bid)).filter((i) => i.tool === 'social' && i.styleName && i.status !== 'discarded');
     const recent = mine.slice(-3).map((i) => String(i.styleName));
+    // Clips the last 10 posts used go to the back of the list, and each day gets its own order, so Flash doesn't pick the same clip every time.
+    const usedClips = [...new Set(mine.slice(-10).map((i) => String((i.content as any)?.clip ?? '').trim()).filter(Boolean))];
+    const clipSeed = `${bid}-${m.slot?.id ?? Date.now()}`;
     // A real photo is due when the library has some and the last 2 posts showed none (or the first-posts batch asks).
     const lastTwo = mine.slice(-2);
     const showedPhoto = (i: any) => ((i.assets as string[] | undefined) ?? []).some((a) => String(a).startsWith('library/'));
@@ -47,7 +50,7 @@ export const writePost: Step = {
     const again = ctx.input.replace ? `\n\nThe owner asked for this post again ${ctx.input.style ? `in the style “${m.styles[0]?.name}”` : 'with another ending'}: same idea, made fresh. It replaces the earlier version, so it isn't a repeat.` : '';
     // A follow-up on the owner's comment (src/followup.ts) passes what the new version must do differently.
     const direction = ctx.input.direction ? `\n\nThe owner commented on the last version of this post, and Flash decided the new one must: “${String(ctx.input.direction).slice(0, 800)}”. Follow it.` : '';
-    const r = await work(ctx, { prompt: (await makePrompt(text, m, lib.map((x) => ({ name: basename(x.file), title: x.title })), ai, recent, brandLine(p), { photoDue, logo: !!logoOf(bid) })) + again + direction, tools: 'Read', files }, () => {}, out);
+    const r = await work(ctx, { prompt: (await makePrompt(text, m, lib.map((x) => ({ name: basename(x.file), title: x.title })), ai, recent, brandLine(p), { photoDue, logo: !!logoOf(bid), usedClips, clipSeed })) + again + direction, tools: 'Read', files }, () => {}, out);
     const post = lastJson(r.text);
     if (!post?.content || !post?.caption) throw new Error(r.error || 'Claude didn’t write a post this time.');
     const style = m.styles.find((s) => s.id === post.style) ?? (m.styles.length === 1 ? m.styles[0] : null);
@@ -135,7 +138,7 @@ export const writePost: Step = {
     let finalContent = content;
     try { await layout(style, finalContent, kit); } catch (e: any) {
       out.items.push({ k: 'note', text: `Fixing the content: ${e.message}` }); ctx.progress(out);
-      const fix = await ctx.think({ prompt: `${await makePrompt(text, { ...m, styles: [style] }, [], false, [], brandLine(p))}\n\nYou wrote this content for the style "${style.id}":\n${JSON.stringify(finalContent)}\n\nIt didn't fit: ${e.message}\nAnswer with the corrected JSON block (same shape as above, same pictures).` });
+      const fix = await ctx.think({ prompt: `${await makePrompt(text, { ...m, styles: [style] }, [], false, [], brandLine(p), { usedClips, clipSeed })}\n\nYou wrote this content for the style "${style.id}":\n${JSON.stringify(finalContent)}\n\nIt didn't fit: ${e.message}\nAnswer with the corrected JSON block (same shape as above, same pictures).` });
       const fixed = lastJson(fix.text);
       if (!fixed?.content) throw new Error(`The content didn’t fit the style: ${e.message}`);
       await keepAd(finalContent, fixed.content);
@@ -159,7 +162,7 @@ export const writePost: Step = {
           if (clip) { still = await clipStill(bid, clip, `${dir}/clip-still${stillSuffix}.png`); slideFiles[basename(still)] = readFileSync(pathIn(bid, still)); }
         } catch (e: any) { out.warn.push(`Flash couldn’t look at the clip (${String(e.message).slice(0, 100)}).`); }
       }
-      const cr = await ctx.think({ prompt: await checkPrompt(text, { purpose: m.purpose, ending: m.ending, style, content, caption: cap, slides: slides.map((f) => basename(f)), still: still ? basename(still) : undefined, handle: kit.handle }), tools: 'Read', files: slideFiles });
+      const cr = await ctx.think({ prompt: await checkPrompt(text, { purpose: m.purpose, ending: m.ending, style, content, caption: cap, slides: slides.map((f) => basename(f)), still: still ? basename(still) : undefined, handle: kit.handle, usedClips }), tools: 'Read', files: slideFiles });
       const cj = lastJson(cr.text);
       if (!cj) throw new Error(cr.error || 'no answer');
       return cj;

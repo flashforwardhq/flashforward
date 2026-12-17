@@ -21,7 +21,10 @@ export default function render(c: any, k: Kit): string[] {
   const css = `
 .w{position:absolute;inset:0;background:#fff;color:#050505;display:flex;flex-direction:column;justify-content:center;padding:0 52px;gap:34px}
 .who{display:flex;gap:22px;align-items:center}
-.av{width:96px;height:96px;border-radius:50%;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;font-weight:800;font-size:46px;flex:none}
+.av{width:96px;height:96px;border-radius:50%;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;font-weight:800;font-size:46px;flex:none;overflow:hidden}
+.av img{width:100%;height:100%;object-fit:cover;display:block}
+.av.lg{background:transparent}
+.av.lg img{object-fit:contain}
 .who b{display:block;font-size:36px;font-weight:720}
 .who span{display:flex;align-items:center;gap:8px;font-size:28px;color:#65676B;margin-top:2px}
 .dots{margin-left:auto;font-size:42px;color:#65676B;letter-spacing:2px}
@@ -37,11 +40,12 @@ export default function render(c: any, k: Kit): string[] {
 .act{display:flex;justify-content:space-around;border-top:2px solid #E4E6EB;padding-top:26px;color:#65676B;font-size:32px;font-weight:600}
 .act span{display:flex;align-items:center;gap:14px}`;
   const initial = esc([...k.name.trim()][0]?.toUpperCase() ?? '•');
+  const avatar = k.logo ? `<div class="av${k.logoSolid ? '' : ' lg'}"><img src="${esc(k.logo)}" alt=""></div>` : `<div class="av">${initial}</div>`;
   const made = picture(k, pic.file);
   const ref = picture(k, pic.ref, 'object-fit:contain');
   const ad = made || `<div class="drawn"><div class="h" style="font-size:${fit(headline, [[20, 72], [35, 60], [55, 50], [80, 42]])}px"><span class="bar"></span><span>${lines(headline)}</span>${subline ? `<small>${esc(subline)}</small>` : ''}</div>${ref ? `<div class="p">${ref}</div>` : ''}</div>`;
   const post = slide(k, css, `<div class="w">
-    <div class="who"><div class="av">${initial}</div><div><b>${esc(k.name)}</b><span>Just now · ${ICON.globe}</span></div><div class="dots">···</div></div>
+    <div class="who">${avatar}<div><b>${esc(k.name)}</b><span>Just now · ${ICON.globe}</span></div><div class="dots">···</div></div>
     <div class="tx" style="font-size:${fit(text, [[90, 46], [160, 40], [230, 36], [400, 32]])}px">${lines(text)}</div>
     <div class="ad">${ad}</div>
     <div class="act"><span>${ICON.like}Like</span><span>${ICON.comment}Comment</span><span>${ICON.share}Share</span></div>

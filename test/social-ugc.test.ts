@@ -48,6 +48,19 @@ test('ugc-hook-reel renders plain white text over scrim in previews and transpar
   assert.equal(overlay[0].includes('background:transparent'), true);
   assert.equal(overlay[0].includes('rgba(14,17,23'), false);
   assert.ok(overlay[0].includes('text-shadow:'));
+
+  // Timed 2-beat payoff adds a second overlay screen before the ending.
+  const twoBeat = await layout(style, { hook: 'Setup line', payoff: 'Twist payoff', clip: 'normal/15-normal-hook.mp4', ending: { line: 'Done.', cta: 'Try it' } }, { ...kit, overlay: true });
+  assert.equal(twoBeat.length, 3);
+  assert.ok(twoBeat[0].includes('Setup line'));
+  assert.ok(twoBeat[1].includes('Twist payoff'));
+  assert.equal(twoBeat[1].includes('background:transparent'), true);
+
+  // Clip list rotation & exclusion avoids repeating recently used clips.
+  const filtered = ugcList({ exclude: ['normal/01-normal-hook.mp4', 'surprised/01-surprised-hook.mp4'], seed: 'slot-42' });
+  assert.equal(filtered.includes('normal/01-normal-hook.mp4'), false);
+  assert.equal(filtered.includes('surprised/01-surprised-hook.mp4'), false);
+  assert.ok(filtered.includes('South Asian / brown-skinned bearded man'));
 });
 
 test('social followUp prompt lists ugc-hook-reel and REMAKE action documents keeping style', () => {

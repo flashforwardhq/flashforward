@@ -154,9 +154,9 @@ export async function placeWaiting(bid: number) {
     await store.patchItem(bid, it.id, { slot: pl.slot.id, when: `Goes up ${DAY(pl.slot.day)}, ${pl.slot.at}` });
   }
 }
-export async function makePrompt(brief: string, m: Make, photos: { name: string; title: string }[], ai: boolean, recent: string[], brand: string, o: { photoDue?: boolean; logo?: boolean } = {}) {
+export async function makePrompt(brief: string, m: Make, photos: { name: string; title: string }[], ai: boolean, recent: string[], brand: string, o: { photoDue?: boolean; logo?: boolean; usedClips?: string[]; clipSeed?: string } = {}) {
   const one = m.styles.length === 1;
-  const guides = await Promise.all(m.styles.map((s) => writeGuide(s.id)));
+  const guides = await Promise.all(m.styles.map((s) => writeGuide(s.id, { excludeClips: o.usedClips, seed: o.clipSeed })));
   return `You are Flash, the assistant inside FlashForward, a marketing app for small businesses. Make one Instagram post.
 
 ${brief}
@@ -200,7 +200,7 @@ Answer with one JSON block and nothing else:
 \`\`\``;
 }
 
-export async function checkPrompt(brief: string, m: { purpose: Purpose; ending: Ending; style: Style; content: any; caption: string; slides: string[]; still?: string; handle?: string }) {
+export async function checkPrompt(brief: string, m: { purpose: Purpose; ending: Ending; style: Style; content: any; caption: string; slides: string[]; still?: string; handle?: string; usedClips?: string[] }) {
   const ad = m.style.ad && m.content?.picture?.file ? adPictureOf(m.content) : null;
   return `You are Flash, the assistant inside FlashForward, a marketing app for small businesses. Check one Instagram post before the owner sees it.
 
@@ -225,7 +225,7 @@ The content the slides were drawn from:
 ${JSON.stringify(m.content, null, 1)}
 
 How the style's content works:
-${await writeGuide(m.style.id)}
+${await writeGuide(m.style.id, { excludeClips: m.usedClips })}
 
 ${skill('check.md')}
 ${ad ? `
