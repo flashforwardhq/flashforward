@@ -48,7 +48,7 @@ export const social: Tool = {
   id: 'social',
   name: 'Social posts',
   // This module's version: bump it with every change here (AGENTS.md → Versions). Changes: CHANGELOG.md in this folder.
-  version: '1.4.1',
+  version: '1.5.0',
   requires: '1.16.0',
   // The Usage page's forecast: posts to make in the next 7 days, plus the weekly research and learn.
   async expect(b) {

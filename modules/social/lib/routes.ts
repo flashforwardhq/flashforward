@@ -6,7 +6,7 @@ import * as conn from '../../../src/connectors.ts';
 import { pathIn, writeFile, writeDoc, readText, exists, mediaUrl, today } from '../../../src/files.ts';
 import { listPhotos, canRender, noRenderMessage, renderSlides } from '../../../src/media.ts';
 import { type Tool } from '../../../src/tools/types.ts';
-import { planOf, mergePlan, dateOf, type Ending } from './plan.ts';
+import { planOf, mergePlan, dateOf, type Ending, type Purpose } from './plan.ts';
 import * as data from './data.ts';
 import { listMusic, saveMusic, deleteMusic } from './reel.ts';
 import { canIgAudio, parseIgAudio, searchIgAudio, bakeReelAudio, type IgAudioTrack } from './audio.ts';
@@ -183,10 +183,13 @@ export const routes: NonNullable<Tool['routes']> = {
   },
   /** Dedicated Create post workflow: combine idea, style, music, and schedule (today/custom/plan) without consuming weekly Plan caps. */
   async create(bid, body) {
-    if (!data.isPurpose(body.purpose)) throw new Error('Pick what the post is for.');
-    const purpose = body.purpose;
-    const ending: Ending = data.isEnding(body.ending) && body.ending !== purpose ? body.ending : '';
     const style = body.style !== undefined ? parseStyleSpec(body.style) : '';
+    // Flash's own (lib/free.ts) may decide what the post is for and what it's about.
+    const own = style === 'free';
+    const choose = own && !data.isPurpose(body.purpose);
+    if (!data.isPurpose(body.purpose) && !choose) throw new Error('Pick what the post is for.');
+    const purpose: Purpose = choose ? 'show' : body.purpose;
+    const ending: Ending = !choose && data.isEnding(body.ending) && body.ending !== purpose ? body.ending : '';
     const note = String(body.note ?? '').trim().slice(0, 300);
     const when = body.when === 'now' || body.when === 'custom' ? body.when : 'plan';
     const day = when === 'now' ? today() : String(body.day ?? today());
@@ -196,7 +199,7 @@ export const routes: NonNullable<Tool['routes']> = {
     const ideaIdParam = Number(body.ideaId) || 0;
     const ideaTitle = String(body.ideaTitle ?? '').trim().slice(0, 140);
     const ideaAngle = String(body.ideaAngle ?? '').trim().slice(0, 300);
-    if (!ideaIdParam && !ideaTitle) throw new Error('Write an idea or pick one first.');
+    if (!ideaIdParam && !ideaTitle && !own) throw new Error('Write an idea or pick one first.');
 
     const audio = body.audio !== undefined ? body.audio : undefined;
     let ideaId = ideaIdParam;
@@ -216,6 +219,9 @@ export const routes: NonNullable<Tool['routes']> = {
       ...(note ? { direction: note } : {}),
       ...(audio !== undefined ? { audio } : {}),
       ...(when === 'plan' ? {} : { purpose, ending }),
+      ...(choose ? { choose: true } : {}),
+      // With no idea and no day of its own, it mustn't take the next planned day and that day's idea: it gets a day once made.
+      ...(own && !ideaId && !slotId ? { noSlot: true } : {}),
     };
     return { run: await startSocial(bid, 'write_post', input, 'You created a post') };
   },

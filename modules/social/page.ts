@@ -990,11 +990,11 @@ function styles() {
 
   // Warn if any scheduled purpose in the weekly plan has 0 active non-fallback styles.
   const activeCounts = d.counts ?? {};
-  const uncovered = Object.keys(d.purposes).filter((p) => (activeCounts[p] ?? 0) > 0 && !all.some((s) => s.usable && s.on && s.id !== 'designed' && s.purposes.includes(p)));
+  const uncovered = Object.keys(d.purposes).filter((p) => (activeCounts[p] ?? 0) > 0 && !all.some((s) => s.usable && s.on && s.id !== 'designed' && s.id !== 'free' && s.purposes.includes(p)));
 
   const card = (s: any) => s.usable ? `<div class="sty-c${s.on ? '' : ' off'}">
         <button class="sty-pv-btn" data-act="socStyleModal" data-arg="${e(s.id)}" title="Preview all slides">
-          <div class="sty-pv${s.kind === 'reel' ? ' is-reel' : ''}">${s.preview ? `<img src="${e(s.preview)}" alt="${e(s.name)} preview" loading="lazy">` : `<div class="sp-ph p-gray"><b>${e(s.name)}</b><span>${s.maker === 'html' ? 'Flash designs it each time' : 'Preview coming'}</span></div>`}${s.id !== 'designed' ? '<span class="sty-zoom">Preview slides</span>' : ''}</div>
+          <div class="sty-pv${s.kind === 'reel' ? ' is-reel' : ''}">${s.preview ? `<img src="${e(s.preview)}" alt="${e(s.name)} preview" loading="lazy">` : `<div class="sp-ph p-gray"><b>${e(s.name)}</b><span>${s.maker === 'html' ? 'Flash designs it each time' : 'Preview coming'}</span></div>`}${s.id !== 'designed' && s.id !== 'free' ? '<span class="sty-zoom">Preview slides</span>' : ''}</div>
         </button>
         <div class="sty-b"><div class="row"><b class="grow">${e(s.name)}</b><label class="sty-on"><span>${s.on ? 'In use' : 'Off'}</span><span class="sw"><input type="checkbox" ${s.on ? 'checked' : ''} data-change="socStyle" data-arg="${e(s.id)}" aria-label="Flash can use ${e(s.name)}"><span></span></span></label></div>
           <span class="muted sm-t">${e(s.desc)}</span>
@@ -1228,7 +1228,7 @@ function review(r: any, c: ViewCtx) {
   if (!c.S.editing) { ui.editItem = ''; ui.edits = {}; ui.textScale = 1; }
   else if (ui.editItem !== r.id) { ui.editItem = r.id; ui.edits = {}; ui.textScale = clampScale(r.textScale); }
   if (c.S.editing) {
-    const f = r.style === 'designed' ? [] : fields(r.content ?? {});
+    const f = r.style === 'designed' || r.style === 'free' ? [] : fields(r.content ?? {});
     const scalePct = Math.round(ui.textScale * 100);
     const presets: [number, string][] = [[0.85, 'Small'], [1, 'Normal'], [1.15, 'Large'], [1.3, 'XL']];
     return {
@@ -1386,7 +1386,9 @@ function createModalHtml() {
   const selStyle = (d.styles ?? []).find((s: any) => s.id === m.style);
   const isReel = m.style === '@reel' || selStyle?.kind === 'reel';
   const showMusic = !!d.igAudio && (isReel || m.style === '');
-  const canSubmit = !m.busy && !m.suggesting && (m.ideaMode === 'list' ? m.ideaId > 0 : m.ideaTitle.trim().length > 0);
+  // Flash's own (style `free`) decides the idea and the purpose itself when they're left empty.
+  const own = m.style === 'free';
+  const canSubmit = !m.busy && !m.suggesting && (own || (m.ideaMode === 'list' ? m.ideaId > 0 : m.ideaTitle.trim().length > 0));
 
   return `<div class="soc-modal-wrap">
     <div class="soc-modal-bg" data-act="socCloseModal"></div>
@@ -1395,7 +1397,7 @@ function createModalHtml() {
         <button class="icon-btn" data-act="socCloseModal" aria-label="Close">${ic('x', 14)}</button></div>
       <div class="soc-modal-b">
         <div class="brief-sec">
-          <h4>1. Idea</h4>
+          <h4>1. Idea${own ? ' <span class="muted sm-t">(optional: Flash’s own can decide)</span>' : ''}</h4>
           <div class="seg" role="tablist">
             <button class="${m.ideaMode === 'own' ? 'on' : ''}" data-act="socCreateIdeaMode" data-arg="own">Write your own</button>
             <button class="${m.ideaMode === 'list' ? 'on' : ''}" data-act="socCreateIdeaMode" data-arg="list">Saved ideas (${savedIdeas.length})</button>
@@ -1421,8 +1423,8 @@ function createModalHtml() {
         <div class="brief-sec">
           <h4>2. Purpose & style</h4>
           <div class="sd-f two">
-            <label>What it’s for<select class="in" data-change="socCreateInput" data-arg="purpose">${purposes.map((p) => `<option value="${p}" ${m.purpose === p ? 'selected' : ''}>${e(pname(p))}</option>`).join('')}</select></label>
-            <label>Ends with<select class="in" data-change="socCreateInput" data-arg="ending" ${m.purpose === 'connect' || m.purpose === 'sell' ? 'disabled' : ''}>
+            <label>What it’s for<select class="in" data-change="socCreateInput" data-arg="purpose">${own ? `<option value="" ${!m.purpose ? 'selected' : ''}>Let Flash decide</option>` : ''}${purposes.map((p) => `<option value="${p}" ${m.purpose === p ? 'selected' : ''}>${e(pname(p))}</option>`).join('')}</select></label>
+            <label>Ends with<select class="in" data-change="socCreateInput" data-arg="ending" ${!m.purpose || m.purpose === 'connect' || m.purpose === 'sell' ? 'disabled' : ''}>
               <option value="" ${!m.ending ? 'selected' : ''}>Nothing extra</option>
               ${['sell', 'connect', 'show'].filter((x) => x !== m.purpose).map((x) => `<option value="${x}" ${m.ending === x ? 'selected' : ''}>${e(pname(x))}</option>`).join('')}</select></label>
             <label>Style<select class="in" data-change="socCreateInput" data-arg="style">${styleSelectOpts(m.purpose, m.style)}</select></label>
@@ -1785,7 +1787,10 @@ register(T, {
     socCreateInput: (a, el) => {
       const m = ui.createModal as any; if (!m) return;
       m[a] = (el as HTMLInputElement | HTMLSelectElement).value;
-      if (a === 'purpose' && (m.ending === m.purpose || m.purpose === 'connect' || m.purpose === 'sell')) m.ending = '';
+      if (a === 'purpose' && (!m.purpose || m.ending === m.purpose || m.purpose === 'connect' || m.purpose === 'sell')) m.ending = '';
+      // Flash's own starts with everything left to Flash; another style needs a purpose again.
+      if (a === 'style' && m.style === 'free') { m.purpose = ''; m.ending = ''; }
+      if (a === 'style' && m.style !== 'free' && !m.purpose) m.purpose = Object.keys(C.data?.purposes ?? {})[0] ?? 'show';
       if (['purpose', 'style'].includes(a)) renderNow();
     },
     socCreateWhen: (a) => { if (ui.createModal) { ui.createModal.when = a as any; renderNow(); } },
@@ -1906,9 +1911,9 @@ register(T, {
     socStyleModal: (a) => {
       const s = C.data.styles.find((x: any) => x.id === a);
       if (!s) return;
-      ui.styleModal = { id: a, images: s.preview ? [s.preview] : [], loading: s.id !== 'designed', error: '' };
+      ui.styleModal = { id: a, images: s.preview ? [s.preview] : [], loading: s.id !== 'designed' && s.id !== 'free', error: '' };
       renderNow();
-      if (s.id === 'designed') return;
+      if (s.id === 'designed' || s.id === 'free') return;
       void C.h.call(T, 'stylePreview', { id: a }).then((res) => {
         if (ui.styleModal?.id !== a) return;
         ui.styleModal.loading = false;

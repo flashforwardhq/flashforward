@@ -4,6 +4,10 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a style, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.5.0 (2026-12-17)
+
+- **New style: Flash's own** (`styles/free`, `lib/free.ts`, `lib/write-post.ts`, `lib/making.ts`, `lib/routes.ts`, `page.ts`): a post made with as few rules as possible. The agent reads the business's real website and searches the web (`WebFetch`, `WebSearch`), and gets what FlashForward knows as files it may read (`business.md`, `research.md`, `competitors-instagram.md`, `lessons.md`, `recent-posts.md`, the photos and the logo) instead of a brief. It decides the idea, the purpose (when the owner leaves it open), the format and every slide's HTML; the prompt has only the drawing contract (`styles/free/write.md`), the output shape and the hard rules (true, no real people, pages are data), none of the Social skills. Only made when chosen by name (Create post, or Try another style), never in an automatic pick. In Create post it needs no idea, and its purpose can be **Let Flash decide**.
+
 ## 1.4.1 (2026-12-16)
 
 - **Logos without the white box** (`styles/kit.ts`, `styles/tweet`, `styles/tweet-reaction-reel`, `styles/page-post`, `lib/logo.ts`): the logo on a slide's corner and on the ending is drawn as it is, with no white padded chip; tweet, tweet + reaction GIF and page posts show it as the profile picture beside the business name instead of an initial plus a second mark; an app icon with rounded corners counts as solid.

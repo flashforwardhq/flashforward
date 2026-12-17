@@ -245,6 +245,8 @@ Answer with one JSON block and nothing else:
 
 // ---------------------------------------------------------------- helpers for steps
 /** The open day a post is for: the one asked for, else the one with this idea, else the next one without a post. */
+/** Styles with no layout of ours (Flash writes the HTML): never in an automatic pick. */
+const ownLayout = (id: string) => id === 'designed' || id === 'free';
 export async function resolveMake(bid: number, input: any, p: ReturnType<typeof planOf>): Promise<Make> {
   let slot: data.Slot | null = input.slot ? await data.getSlot(bid, Number(input.slot)) : null;
   let idea: store.Idea | null = null;
@@ -285,14 +287,15 @@ export async function resolveMake(bid: number, input: any, p: ReturnType<typeof 
     if (!styles.length) styles = all.filter((s) => s.kind === 'reel');
   } else if (spec === '@post') {
     forced = true;
-    styles = all.filter((s) => s.kind !== 'reel' && s.id !== 'designed' && !p.stylesOff.includes(s.id) && s.purposes.includes(purpose) && (s.pictures !== 'required' || photosOk) && s.id !== input.not);
-    if (!styles.length) styles = all.filter((s) => s.kind !== 'reel' && !p.stylesOff.includes(s.id));
+    styles = all.filter((s) => s.kind !== 'reel' && !ownLayout(s.id) && !p.stylesOff.includes(s.id) && s.purposes.includes(purpose) && (s.pictures !== 'required' || photosOk) && s.id !== input.not);
+    if (!styles.length) styles = all.filter((s) => s.kind !== 'reel' && s.id !== 'free' && !p.stylesOff.includes(s.id));
   } else if (spec) {
     const s = all.find((x) => x.id === spec);
     if (s) { styles = [s]; forced = true; }
   }
   // "Designed by Flash" (free HTML) only when no named style fits: named styles are tested and look the same every time.
-  if (!styles.length) styles = all.filter((s) => s.id !== 'designed' && !p.stylesOff.includes(s.id) && s.purposes.includes(purpose) && (s.pictures !== 'required' || photosOk) && s.id !== input.not);
+  // "Flash's own" only when it's asked for by name (it has its own prompt: lib/free.ts).
+  if (!styles.length) styles = all.filter((s) => !ownLayout(s.id) && !p.stylesOff.includes(s.id) && s.purposes.includes(purpose) && (s.pictures !== 'required' || photosOk) && s.id !== input.not);
   // Optional weekly Reel target: steer unpinned slots toward Reels (or away when 0) to hit the target.
   if (!forced && !input.not && p.reelsTarget != null && slot) {
     const mon = mondayOf(new Date(`${slot.day}T12:00:00`));

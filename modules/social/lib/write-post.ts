@@ -16,6 +16,7 @@ import { pickIgAudio, bakeReelAudio, type IgAudioTrack } from './audio.ts';
 import { DAY, brief, work, lastJson } from './shared.ts';
 import { moveIdea, makePrompt, checkPrompt, resolveMake, brandLine } from './making.ts';
 import { noteChoice } from './lessons.ts';
+import { isOwn, ownFiles, ownPrompt, chosenPurpose, OWN } from './free.ts';
 
 export const writePost: Step = {
   label: 'Making a post',
@@ -50,9 +51,23 @@ export const writePost: Step = {
     const again = ctx.input.replace ? `\n\nThe owner asked for this post again ${ctx.input.style ? `in the style “${m.styles[0]?.name}”` : 'with another ending'}: same idea, made fresh. It replaces the earlier version, so it isn't a repeat.` : '';
     // A follow-up on the owner's comment (src/followup.ts) passes what the new version must do differently.
     const direction = ctx.input.direction ? `\n\nThe owner commented on the last version of this post, and Flash decided the new one must: “${String(ctx.input.direction).slice(0, 800)}”. Follow it.` : '';
-    const r = await work(ctx, { prompt: (await makePrompt(text, m, lib.map((x) => ({ name: basename(x.file), title: x.title })), ai, recent, brandLine(p), { photoDue, logo: !!logoOf(bid), usedClips, clipSeed })) + again + direction, tools: 'Read', files }, () => {}, out);
+    // Flash's own (lib/free.ts): the real website and the web, what FlashForward knows as files, and no rules beyond drawing.
+    const own = isOwn(m);
+    const choose = own && !!ctx.input.choose;
+    const known = own ? await ownFiles(bid, String(ctx.input.replace ?? '')) : null;
+    const photoList = lib.map((x) => ({ name: basename(x.file), title: x.title }));
+    const ownAsk = async () => ownPrompt({ name: b.name, site: b.site ?? null, m, brand: brandLine(p), known: known?.list ?? [], photos: photoList, ai, choose });
+    const r = own
+      ? await work(ctx, { prompt: (await ownAsk()) + again + direction, tools: 'Read,WebSearch,WebFetch', files: { ...files, ...known!.files } }, () => {}, out)
+      : await work(ctx, { prompt: (await makePrompt(text, m, photoList, ai, recent, brandLine(p), { photoDue, logo: !!logoOf(bid), usedClips, clipSeed })) + again + direction, tools: 'Read', files }, () => {}, out);
     const post = lastJson(r.text);
     if (!post?.content || !post?.caption) throw new Error(r.error || 'Claude didn’t write a post this time.');
+    if (own) {
+      post.style = OWN;
+      // The owner left the purpose to Flash: the post (and its day) takes the one it chose.
+      const pick = choose ? chosenPurpose(post.purpose) : null;
+      if (pick) { m.purpose = pick; if (m.ending === pick) m.ending = ''; if (m.slot) await data.setSlot(bid, m.slot.id, { purpose: pick }); }
+    }
     const style = m.styles.find((s) => s.id === post.style) ?? (m.styles.length === 1 ? m.styles[0] : null);
     if (!style) throw new Error(`Claude picked a style that isn’t offered (“${String(post.style).slice(0, 40)}”).`);
     out.style = style.name;
@@ -72,6 +87,9 @@ export const writePost: Step = {
     const assets: string[] = [];
     const named = JSON.stringify(post.content);
     for (const ph of lib) if (named.includes(basename(ph.file))) assets.push(ph.file);
+    // Flash's own places the logo itself (there's no brand mark), so the slides may name it like a photo.
+    const ownLogo = own ? logoOf(bid) : null;
+    if (ownLogo && named.includes(basename(ownLogo.file))) assets.push(ownLogo.file);
     out.stage = 'pictures'; ctx.progress(out);
     const pictures = (Array.isArray(post.pictures) ? post.pictures : []).filter((x: any) => x?.id && x?.prompt).slice(0, 3);
     for (const pic of pictures) {
@@ -138,7 +156,7 @@ export const writePost: Step = {
     let finalContent = content;
     try { await layout(style, finalContent, kit); } catch (e: any) {
       out.items.push({ k: 'note', text: `Fixing the content: ${e.message}` }); ctx.progress(out);
-      const fix = await ctx.think({ prompt: `${await makePrompt(text, { ...m, styles: [style] }, [], false, [], brandLine(p), { usedClips, clipSeed })}\n\nYou wrote this content for the style "${style.id}":\n${JSON.stringify(finalContent)}\n\nIt didn't fit: ${e.message}\nAnswer with the corrected JSON block (same shape as above, same pictures).` });
+      const fix = await ctx.think({ prompt: `${own ? await ownAsk() : await makePrompt(text, { ...m, styles: [style] }, [], false, [], brandLine(p), { usedClips, clipSeed })}\n\nYou wrote this content for the style "${style.id}":\n${JSON.stringify(finalContent)}\n\nIt didn't fit: ${e.message}\nAnswer with the corrected JSON block (same shape as above, same pictures).` });
       const fixed = lastJson(fix.text);
       if (!fixed?.content) throw new Error(`The content didn’t fit the style: ${e.message}`);
       await keepAd(finalContent, fixed.content);
