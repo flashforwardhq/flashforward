@@ -12,7 +12,7 @@ import * as bl from './backlinks.ts';
 
 const clip = (x: unknown, n: number) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 const taskOf = (items: any[], ref?: any) => Number(ref?.seoTask ?? items.find((i) => i?.seoTask)?.seoTask ?? 0);
-const keep = (t: any) => ({ status: t.status, run_at: t.run_at, note: t.note ?? '', worked: t.worked ?? [], feedback: t.feedback ?? [] });
+const keep = (t: any) => ({ status: t.status, replied_at: t.replied_at, run_at: t.run_at, note: t.note ?? '', worked: t.worked ?? [], feedback: t.feedback ?? [] });
 
 export const seoFollowUp: FollowUpHooks = {
   async context(bid, items, ref) {
@@ -111,16 +111,12 @@ UNDO_LIVE {"page": "/path", "why": "<why the live change should be put back>"}  
       const text = clip(a.o.instructions, 1000);
       const mine = items.filter((i) => i?.seoTask && Number(i.seoTask) === t.id);
       if (mine.length) for (const it of mine) await itemFeedback(bid, it, { kind: 'edit', text, next: 'redo' });
-      else await S.patchTask(bid, t.id, { status: 'todo', run_at: new Date(), feedback: [...(t.feedback ?? []), { page: '', kind: 'edit', text, next: 'redo', at: new Date().toISOString() }].slice(-20), note: 'Flash redrafts it with what you said' });
-      // Start now unless a draft is being written this minute (a queued Game plan run waiting on the budget doesn't count).
-      const { q } = await import('../../../src/db.ts');
-      const [busy] = await q(`SELECT 1 FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = 'work_task' AND status = 'running' LIMIT 1`, [bid]);
-      if (!busy) await startNow(bid, 'seo', 'work_task', { task: t.id }, 'Redrafting with what you said').catch(() => {});
-      return { did: `Started a new draft: ${text}`, undo, draft: true };
+      else await S.patchTask(bid, t.id, { status: 'todo', run_at: new Date(), replied_at: new Date(), feedback: [...(t.feedback ?? []), { page: '', kind: 'edit', text, next: 'redo', at: new Date().toISOString() }].slice(-20), note: 'Flash redrafts it with what you said' });
+      return { did: `Prioritized a new draft: ${text}`, undo, draft: true };
     }
     if (a.k === 'LATER') {
       const day = /^\d{4}-\d{2}-\d{2}$/.test(String(a.o.date)) ? new Date(`${a.o.date}T10:00:00`) : new Date(Date.now() + 7 * 864e5);
-      await S.patchTask(bid, t.id, { status: 'todo', run_at: day, note: `Waits until ${day.toDateString()}: ${clip(a.o.why, 200)}` });
+      await S.patchTask(bid, t.id, { status: 'todo', run_at: day, replied_at: null, note: `Waits until ${day.toDateString()}: ${clip(a.o.why, 200)}` });
       return { did: `Moved “${t.title}” to ${day.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}`, undo };
     }
     if (a.k === 'DROP') {
@@ -156,7 +152,7 @@ UNDO_LIVE {"page": "/path", "why": "<why the live change should be put back>"}  
     if (u?.seo !== 'task' || !u.id) return;
     for (const x of u.reopen ?? []) await store.setTask(bid, x.id, x.status === 'doing' ? 'doing' : 'open', '', { again: false }); // an undo: the same time, same chat
     const p = u.prev ?? {};
-    await S.patchTask(bid, Number(u.id), { status: p.status, run_at: p.run_at ? new Date(p.run_at) : null, note: p.note, worked: p.worked, feedback: p.feedback });
+    await S.patchTask(bid, Number(u.id), { status: p.status, replied_at: p.replied_at ? new Date(p.replied_at) : null, run_at: p.run_at ? new Date(p.run_at) : null, note: p.note, worked: p.worked, feedback: p.feedback });
   },
 };
 

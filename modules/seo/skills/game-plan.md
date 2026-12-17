@@ -10,8 +10,7 @@ Each finding worth doing becomes a task the owner can read in five seconds:
 - **Who:** `flash` (Flash does it; the owner approves the change), `you` (only the owner can), `both`.
 - **Impact:** high, medium or low, from the audit's order of importance and how many important pages it touches.
 
-**Dates.** The week is a deadline, not a start date: Flash starts tasks as soon as it can (owner questions first, up
-to 10 a day; its own work 4 a day, high impact first). So set the week by how urgent it is: access and indexing
+**Dates.** Flash schedules tasks in plan order at 15-minute intervals. Set the deadline week by urgency. Put access and indexing
 problems and high-impact tasks this week, medium next week, low within a month. Skip anything that isn't worth the
 owner's attention at all (say so in the summary instead).
 

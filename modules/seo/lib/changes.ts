@@ -154,7 +154,7 @@ export const heldPage = (h: Map<string, { until: Date; why: string }>, page: str
 export async function holdWaiting(bid: number) {
   const h = await holds(bid);
   if (!h.size) return 0;
-  const ts = await q(`SELECT id, pages, worked, check_id, run_at FROM seo_tasks WHERE business_id = $1 AND status = 'todo' AND jsonb_array_length(coalesce(pages, '[]'::jsonb)) > 0`, [bid]);
+  const ts = await q(`SELECT id, pages, worked, check_id, run_at FROM seo_tasks WHERE business_id = $1 AND status = 'todo' AND who <> 'you' AND replied_at IS NULL AND jsonb_array_length(coalesce(pages, '[]'::jsonb)) > 0`, [bid]);
   let n = 0;
   for (const t of ts) {
     if (isGate(t) || /^links:|^stuck:.*:links$/.test(String(t.check_id ?? ''))) continue; // links go on other pages
@@ -163,7 +163,7 @@ export async function holdWaiting(bid: number) {
     if (!left.length || held.some((x: any) => !x)) continue;
     const first = held.reduce((a: any, b: any) => (b.until < a.until ? b : a));
     if (t.run_at && new Date(t.run_at) >= first.until) continue;
-    await q(`UPDATE seo_tasks SET run_at = $3, note = $4 WHERE business_id = $1 AND id = $2`, [bid, t.id, first.until, `Waiting: ${left.length > 1 ? `its ${left.length} pages each changed this month` : `${left[0]} ${first.why}`}`]);
+    await q(`UPDATE seo_tasks SET run_at = $3, note = $4 WHERE business_id = $1 AND id = $2 AND replied_at IS NULL AND status = 'todo'`, [bid, t.id, first.until, `Waiting: ${left.length > 1 ? `its ${left.length} pages each changed this month` : `${left[0]} ${first.why}`}`]);
     n++;
   }
   return n;

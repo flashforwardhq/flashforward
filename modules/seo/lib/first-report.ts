@@ -199,7 +199,7 @@ Nothing else.`,
     return { summary: `${summary || 'The first report is written again'} · ${n} new task${n === 1 ? '' : 's'} on the Game plan`, output: { ...out, summary, doc, tasks: plan.length, added: n, dropped: dropped.size } };
   }
   await S.patchSite(bid, { first_report_at: new Date().toISOString() });
-  await S.scheduleTasks(bid, { all: true, byPosition: true });
+  await S.scheduleTasks(bid);
   note(`The Game plan: ${plan.length} tasks in order${dropped.size ? `, ${dropped.size} dropped` : ''}`);
   return { summary: `${summary || 'The first report is written'} · ${plan.length} tasks on the Game plan`, output: { ...out, summary, doc, tasks: plan.length, dropped: dropped.size } };
 }

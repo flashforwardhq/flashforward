@@ -58,12 +58,24 @@ export async function trustRows(bid: number) {
 
 /** How the owner wants articles signed: a person, the company, no bylines, or '' (not answered yet). */
 export async function bylineChoice(bid: number): Promise<'' | 'person' | 'company' | 'none'> {
+  const a = await bylineAnswer(bid);
+  return a ? bylineKind(bid, a) : '';
+}
+/** The owner's own words for it, or ''. */
+export async function bylineAnswer(bid: number): Promise<string> {
   const [r] = await q(`SELECT answer FROM seo_trust WHERE business_id = $1 AND key = 'byline' AND answer IS NOT NULL`, [bid]);
-  if (!r) return '';
-  const a = String(r.answer).toLowerCase();
-  if (/\bno bylines?\b|\bnone\b|\bdon'?t\b|\bno author/.test(a)) return 'none';
-  if (/\bcompany\b|\bteam\b|\bbrand\b|\babout page\b/.test(a) && !/\breal person\b/.test(a)) return 'company';
-  return 'person';
+  return r ? String(r.answer) : '';
+}
+/** What their words mean. A person's role wins over the company named next to it ("Ana, founder, the Acme team"), and
+ *  "linked to the About page" says nothing by itself: both a person and the company can be (SEO 1.22.0). */
+export async function bylineKind(bid: number, answer: string): Promise<'person' | 'company' | 'none'> {
+  const a = answer.toLowerCase().replace(/’/g, "'").trim();
+  if (/\bno (bylines?|names?|author|one)\b|\bnone\b|\bnobody\b|\bunsigned\b|^\W*(please )?don'?t\b|\bdon'?t (sign|show|use|put|name) (a |any |my |our |the )?(bylines?|names?|author|pages?|them|it|anyone)\b/.test(a)) return 'none';
+  if (/\breal person\b|\bby name\b|\b(co-?)?founder\b|\bowner\b|\bceo\b|\bcto\b|\b(product|marketing|content|team) (lead|manager)\b|\bhead of\b|\beditor\b|\bwriter\b/.test(a)) return 'person';
+  if (/\bcompany\b|\bteam\b|\bbrand\b/.test(a)) return 'company';
+  const [b] = await q(`SELECT name FROM businesses WHERE id = $1`, [bid]);
+  const name = String(b?.name ?? '').toLowerCase().trim();
+  return name && a.startsWith(name) ? 'company' : 'person';
 }
 
 /** The owner's trust answers, for prompts (drafts, the trust review). */

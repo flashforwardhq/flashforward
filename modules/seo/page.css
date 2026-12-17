@@ -464,3 +464,39 @@
 @media (max-width: 760px) {
   .ov-split, .ov-tabs { grid-template-columns: 1fr; }
 }
+
+/* Seeing a website change before approving it (1.24.0) */
+.pv { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
+.pv p { margin: 0; }
+.pv-wait { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--text-2); }
+.pv-a { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.pv-top { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
+.pv-at { font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; min-width: 0; }
+.pv-at b { color: var(--text); font-weight: 600; }
+.pv-sw button { padding: 4px 12px; font-size: 12.5px; }
+/* The two versions lie on top of each other, so the page stays where it is when you switch. */
+.pv-st { display: grid; }
+.pv-st > * { grid-area: 1 / 1; min-width: 0; }
+[data-side="after"] .pv-v-b, [data-side="before"] .pv-v-b ~ .pv-v-a { visibility: hidden; }
+.pv-st img { width: 100%; display: block; }
+.pv-near a { display: block; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; cursor: zoom-in; }
+.pv-near a:hover { border-color: var(--border-strong); }
+.pv-near.phone { max-width: 300px; margin: 0 auto; width: 100%; }
+.pv-g { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; overflow-wrap: anywhere; background: var(--surface); }
+.pv-l { font-size: 12px; color: var(--text-3); }
+.pv-gu { font-size: 12px; color: var(--text-2); }
+.pv-gt { font-size: 17px; color: var(--blue-text); line-height: 1.35; margin: 3px 0; }
+.pv-gd { font-size: 13px; color: var(--text-2); line-height: 1.45; }
+.pv-rows { margin-top: 16px; border-top: 1px solid var(--border); }
+.pv-row { border-bottom: 1px solid var(--border); }
+.pv-row > button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 11px 2px; border: 0; background: none; color: inherit; font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; }
+.pv-row > button b { font-weight: 560; flex: none; }
+.pv-row > button span { flex: 1; min-width: 0; color: var(--text-3); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-row > button svg { color: var(--text-3); flex: none; transition: transform .15s; }
+.pv-row.open > button svg { transform: rotate(90deg); }
+.pv-row-b { display: flex; flex-direction: column; gap: 10px; padding: 2px 0 14px; }
+.pv-row-b p { margin: 0; }
+.pv-row-b .fx-code pre { margin: 0 0 8px; max-height: 360px; }
+.pv-text { max-height: 460px; overflow: auto; font-size: 14px; line-height: 1.6; background: var(--surface-2); border-radius: var(--radius); padding: 12px 14px; }
+.pv-plain { white-space: pre-line; overflow-wrap: anywhere; }
+.pv-text p { margin: 0 0 10px; }

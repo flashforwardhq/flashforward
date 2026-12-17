@@ -4,6 +4,67 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a check, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.24.0 (2026-12-17)
+
+**See a website change before you approve it** (owner's call, 2026-12-17). Ready for you showed the new words and the
+code, never the page.
+- Every website draft gets pictures of its page before and after, on a desktop and a phone, with what changed outlined
+  (`lib/preview.ts`, the `preview` step). They're made right after the draft, without Claude.
+- **Only in the panel** behind "See exact changes": the card in Ready for you stays short, words only. In the panel
+  (`page-preview.ts`): one picture, close up on what changed, with a Before / After switch; then the old and new words;
+  then closed rows for the phone, Google and the code. Only the Google result when that's all that changes.
+- **A new page** has no before: its address, the top of the page, Read the page, and its full text in a closed row.
+- **Open the page** opens the site with the change in it, at an address only this computer can open
+  (`http://localhost:4600/…`): scroll, click, side by side with the page as it is now, phone size. It stops by itself
+  when nobody has used it for 30 minutes.
+- How the page reads in Google, before and after, when its title or description changes.
+- A draft that stops the site from building says so on the card, before it's approved.
+- How: a private copy of the site on this computer (`lib/preview-build.ts`), from git, built with the change. Nothing is
+  pushed and the site's own folder is only read. The build is locked down by macOS: it can't read the home folder, write
+  outside the copy, reach FlashForward, or start other programs, and it gets no keys.
+- A site that can't be built here (it needs private keys, or its host makes the pages): the live page with the new words
+  put in, marked approximate; if that doesn't work either, the text changes as before, with the reason.
+- **Only the public part of the site.** Flash no longer drafts changes to server code, private settings, the package
+  files, or anything behind a login (`lib/guard.ts`).
+- **Updating:** nothing to set up and no migration. Drafts already waiting get their pictures by themselves. The first
+  preview installs the site's packages in the private copy, so it takes longer on a big site.
+
+## 1.23.0 (2026-12-17)
+
+**Approved changes can go live together** (owner's call, 2026-12-17). Each approval was pushed on its own, so a round of
+approvals meant a deploy on the host for each.
+- Setup → Settings → Publishing → "When approved changes go out": right away, or together. Together: the first approval
+  starts a 30-minute wait, and everything approved by its end goes out in one push. Each page keeps its own commit, so
+  one can still be undone alone.
+- While they wait, the Overview and Game plan say when they go live, with Publish now. Each one can be taken back.
+- Try again and Undo don't wait. Pause cancels the wait; Resume publishes what's approved.
+- If the computer is off when the time comes, they go out once FlashForward runs again.
+- A change taken back just as publishing starts no longer goes out.
+- **Updating:** a site from before stays on "right away" until its owner changes it. New sites start together.
+  Migration: `seo_publish_together` adds one column (`seo_sites.publish_every`).
+
+## 1.22.0 (2026-12-17)
+
+**Who signs your pages is asked once, for the whole site** (owner's call, 2026-12-17). A Game plan task that needed a
+byline asked on its own card and kept the answer to itself, so every new page asked again.
+- The answer signs every article, guide and comparison, and a free tool's "Made by" line. Flash doesn't ask again.
+  See it or change it in Setup → Who stands behind the site. "Only this page" in an answer keeps it to that page.
+- While the question is open, other tasks that need it wait on the one card. Your answer starts them all.
+- Discard the question and those tasks carry on with no byline.
+- "Ana, linked to the About page" is read as Ana, not the company; "No name on it" is read as no byline.
+- **Updating:** nothing to do, and no database change. If you already answered on a task's card, Flash uses that for the
+  site and closes other open cards asking the same. If your answers named different people, or said no name, it asks
+  once more when a page next needs it. Drafts already waiting in Ready for you aren't changed.
+
+## 1.21.0 (2026-12-16)
+
+- Count up to two new page drafts per business day alongside the monthly allowance. Save capacity for scheduled jobs and wait out agent usage limits.
+- Owner-only tasks go to Ready for you without an agent run. Answers and requested revisions take priority.
+- The Overview and Game plan share start times and explain daily limits and reservations.
+- Game plan tasks share 15-minute slots from the end of quiet hours. Start now reuses queued work.
+- After failures on three different days Flash asks for a retry.
+- Stopped or interrupted jobs step aside. Changes requested during a draft survive later progress saves.
+
 ## 1.20.0 (2026-12-16)
 
 Needs app 1.16.2. **Flash's to-do list and the first pass know about the limits shown since app 1.16.2.**

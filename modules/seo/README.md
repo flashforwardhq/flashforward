@@ -82,11 +82,10 @@ that's stopped or fails is tried again the next morning from 09:00, and after 3 
 
 ### When Game plan tasks run (`lib/store.ts → scheduleTasks`)
 
-- **Tasks that need the owner** (`who` is `you` or `both`) first, as soon as possible: up to **10 a day**, from 10:00,
-  20 minutes apart. Each becomes a question or a to-do in Ready for you on its run.
-- **Flash's own tasks** after: **4 a day** (14:00, 15:00, 16:00, 17:00), high impact first.
-- The audit's "week" for a task is a deadline, not a start date: nothing waits for it.
-- A task Flash already started or asked about keeps its time; a new audit re-times the rest.
+- Everyone shares one schedule, in Game plan order. Slots start when quiet hours end on the business clock,
+  every 15 minutes until quiet hours begin. With quiet hours off the schedule runs all day from midnight.
+- Each time is the earliest start. Overdue tasks keep their place after sleep. A new audit appends work.
+- A task's due week is its deadline. Scheduled checks keep their own times.
 - `plan()` (in `module.ts`) starts the next task whose time has come, one at a time, never during an audit or
   research. "Start now" in a task's Details starts it at once.
 
@@ -98,6 +97,15 @@ that's stopped or fails is tried again the next morning from 09:00, and after 3 
   Publishing → Checking live → Done, the runs show in the activity list, and History keeps every publish.
 - **Exact or not at all.** A fix's "before" text must still be in the file exactly once; if the file changed since the
   draft, the fix isn't forced: it fails with the reason and its task goes back to Flash to redraft that page.
+- **Seen before it's approved** (1.24.0): `preview` (no Claude, any hour) builds a private copy of the site with the draft
+  in it (`lib/preview-build.ts`: `git archive` → a temp folder → the site's own build, locked down with `sandbox-exec`)
+  and pictures the page before and after (`lib/preview.ts`). The result is `sitePreview` on the item, tied to the exact
+  draft (`draftKey`); `page-preview.ts` shows it. "Open the page" serves the copies on localhost. Static sites, plain
+  HTML and Next.js are built; any other falls back to the live page, then to the text.
+- **Only the public part** (1.24.0, `lib/guard.ts`): a draft never touches server code, private settings, package files or
+  pages behind a login.
+- **Right away, or together** (1.23.0, `seo_sites.publish_every`): 0 publishes each approval at once; 30 books one
+  publish for 30 minutes after the first approval (`bookTogether`), one push with a commit a page.
 - **Git, carefully.** Only a fast-forward pull, never a merge or force push; files with uncommitted changes are left
   alone; one commit per fix, in the owner's git name, saying which page, why and which approval.
 - **Live check** at 5, 15 and 45 minutes: the new words on the live page mean "Live and checked"; a Game plan task with
@@ -116,6 +124,9 @@ result, approvals and discards (with reasons), answers to Flash, publishes (with
 - **Flash's question** (`page-tasks.ts → seo_ask`): the owner can answer, pick a choice, or ask back ("what do you
   think?"). Asking back gets Flash's recommendation and nothing is saved; "yes" after that saves what was agreed.
   The answer goes into Your business and the task starts again at once.
+- **Who signs the pages** (`lib/byline.ts`, 1.22.0) is one question for the whole site, kept with the trust answers
+  (`seo_trust`, key `byline`). Tasks that need it wait on that one card; the answer starts them all and is in every
+  draft's prompt. `settleByline()` (in `plan()` and before each task) also picks up answers given before 1.22.0.
 - **A page fix** in Ready for you: Approve, **Ask for edits** (Flash redrafts that page now with the owner's words),
   **Discard** (why, and then: redo it differently / leave it and move on / try next week), or **Ask Flash** about it.
   What the owner said is kept on the task (`seo_tasks.feedback`) and every later draft for it reads it
@@ -146,6 +157,7 @@ result, approvals and discards (with reasons), answers to Flash, publishes (with
 | `lib/changes.ts` | The change log, the 30-day wait per page (`holds`, gates skip it), and the day-30 verdicts |
 | `lib/study.ts` | The competitor study: reads the top pages and ours, Claude writes the brief drafts start from |
 | `lib/trust.ts` | The trust review (E-E-A-T) and the owner's trust answers: who signs the articles, the author, the company, reviews, figures |
+| `lib/byline.ts` | Who signs the pages: asked once for the site, given to every task that needs it |
 | `lib/review.ts` | The weekly review (facts in plain code, decisions by Claude) and the monthly report |
 | `skills/` | What Claude reads before each kind of work: `rules.md` (SEO and AEO rules), `audit.md`, `game-plan.md`, `research.md`, `ai-answers.md`, `fixes.md`, `new-pages.md`, `serp-study.md`, `review.md`, `trust.md` |
 | `page.ts` | The dashboard pages: Analytics (Simple, Detailed), Game plan, Pages, Keywords, Schedules, History, Setup |

@@ -8,8 +8,12 @@
 //     A shared template is changed once, in one draft that names every page it changes.
 // A task that only the owner can do becomes a Flash task straight away, without Claude. Big tasks are worked a few
 // pages per run (`worked`), one run a day, so Ready for you never fills up.
+import { offLimits } from './guard.ts';
+import { pageLimit } from './page-limits.ts';
+import { agentLimit } from '../../../src/agents.ts';
 import { briefsForPage, briefFor, briefText } from './study.ts';
-import { trustText, bylineChoice } from './trust.ts';
+import { BASE, trustText } from './trust.ts';
+import { askByline, bylineState, bylineText, isBylineAsk, keepByline, settleByline } from './byline.ts';
 import { holds, heldPage, isGate } from './changes.ts';
 import { isLinksTask, linkBrief, onlyAddsLinks, PER_PAGE_WEEK } from './links.ts';
 import { isSitemapTask, sitemapBrief, sitemapText } from './sitemap-work.ts';
@@ -107,6 +111,13 @@ async function briefWait(bid: number, keyword: string, t: any): Promise<{ until:
  */
 export async function newPageWaits(bid: number, id: number) {
   const t = await S.getTask(bid, id);
+  if (t?.kind === 'page' || t?.check_id?.startsWith('newpage:')) {
+    const limit = await pageLimit(bid, id);
+    if (limit) {
+      await S.patchTask(bid, id, { run_at: limit.until, note: limit.note });
+      return true;
+    }
+  }
   const kw = t && t.kind === 'page' && String(t.check_id ?? '').startsWith('newpage:') ? String(t.check_id).slice(8) : '';
   if (!kw || (await briefFor(bid, kw))) return false;
   const w = await briefWait(bid, kw, t);
@@ -115,10 +126,31 @@ export async function newPageWaits(bid: number, id: number) {
   return true;
 }
 
+async function handOff(bid: number, t: any) {
+  const id = Number(t.id);
+  await store.putTask(bid, { id: `t-seo-task-${bid}-${id}`, kind: 'do', title: t.title, flow: 'seo_task', tool: 'seo', seoTask: id, mins: 5,
+    sub: t.why, todo: (t.steps ?? []).filter((s: any) => s[0] === 'you').map((s: any) => s[1]) });
+  await S.patchTask(bid, id, { status: 'you', note: 'Yours to do: it’s in Ready for you' });
+}
+
+/** A question for the owner needs no agent run. Leave plan approvals and separately timed work alone. */
+export async function handOffDue(bid: number) {
+  const tasks = await q(`SELECT t.* FROM seo_tasks t LEFT JOIN items i ON i.business_id=t.business_id AND i.id=t.item_id
+    WHERE t.business_id=$1 AND t.status='todo' AND t.who='you' AND t.run_at <= now()
+    AND t.check_id NOT LIKE 'backlinks:%' AND t.check_id NOT LIKE 'followup:%'
+    AND (i.status IS NULL OR i.status NOT IN ('ready','discarded')) ORDER BY t.run_at, t.position, t.id`, [bid]);
+  for (const t of tasks) await handOff(bid, t);
+}
+
 export async function runTask(ctx: StepContext) {
   const t0 = Date.now();
   const bid = ctx.business!;
   const id = Number(ctx.input.task);
+  if (ctx.input.retry) {
+    await q(`UPDATE seo_tasks SET status='todo' WHERE business_id=$1 AND id=$2
+      AND status='you' AND note='Waiting for you to retry in Ready for you'`, [bid,id]);
+  }
+  await settleByline(bid);
   const t = await S.getTask(bid, id);
   if (!t) throw new Error('That task is no longer on the Game plan.');
   if (!['todo', 'doing'].includes(t.status)) return { summary: `Skipped: “${t.title}” is ${t.status}`, output: {} };
@@ -127,9 +159,7 @@ export async function runTask(ctx: StepContext) {
 
   // Only the owner can do it: hand it over as a Flash task, no Claude needed.
   if (t.who === 'you') {
-    await store.putTask(bid, { id: `t-seo-task-${bid}-${id}`, kind: 'do', title: t.title, flow: 'seo_task', tool: 'seo', seoTask: id, mins: 5,
-      sub: t.why, todo: (t.steps ?? []).filter((s: any) => s[0] === 'you').map((s: any) => s[1]) });
-    await S.patchTask(bid, id, { status: 'you', note: 'Yours to do: it’s in Ready for you' });
+    await handOff(bid, t);
     return { summary: `“${t.title}” is yours to do: added to Ready for you`, output: out };
   }
 
@@ -145,6 +175,12 @@ export async function runTask(ctx: StepContext) {
   const gate = isGate(t);
   const linksRun = isLinksTask(t); // the internal links track: only a draft waiting for the owner holds a page
   const hold = gate ? new Map() : await holds(bid, linksRun ? { draftsOnly: true } : {});
+  if (t.replied_at) {
+    for (const f of [...t.feedback].reverse()) {
+      if (f.next === 'redo' && f.page) hold.delete(f.page.replace(/\/+$/, '') || '/');
+      if (f.next !== 'redo') break;
+    }
+  }
   const open = all.filter((p) => !worked.includes(p) && !heldPage(hold, p));
   const heldLeft = all.filter((p) => !worked.includes(p) && heldPage(hold, p));
   if (all.length && !open.length && heldLeft.length) {
@@ -160,7 +196,7 @@ export async function runTask(ctx: StepContext) {
     await S.patchTask(bid, id, { status: 'todo', run_at: noBrief.until, note: noBrief.note });
     return { summary: `${t.title}: ${noBrief.note}`, output: out };
   }
-  await S.patchTask(bid, id, { status: 'doing', note: 'Flash is working on it' });
+  await S.patchTask(bid, id, { status: 'doing', replied_at: null, note: 'Flash is working on it' });
   const batch = open.slice(0, PAGES_PER_RUN);
   // Bundling: every other open task that touches these pages goes into the same change, so the month's one change to
   // a page is all we have for it, not the first idea that came up.
@@ -224,7 +260,7 @@ How to do it:
   markup: an <a href="/path">, a Markdown [words](/path), or the framework's link component).
 - Each page you add links on is its own page: FIX lines for it, then its PAGE_DONE.
 ` : '';
-  const answered = t.ask?.answer ? `\nYou asked the owner: “${t.ask.q}” They answered: “${t.ask.answer}” (true as given).\n` : '';
+  const answered = t.ask?.aside ? `\nThe owner was asked who signs pages and set it aside: do the task with no byline.\n` : t.ask?.answer ? `\nYou asked the owner: “${t.ask.q}” They answered: “${t.ask.answer}” (true as given).\n` : '';
   const said = (t.feedback ?? []).filter((f: any) => f.text).slice(-6);
   const owner = said.length ? `\n## What the owner said about your earlier drafts (follow it)\n${said.map((f: any) => `- ${f.page ? `${f.page}: ` : ''}${f.kind === 'edit' ? 'asked for edits' : 'discarded it'}: “${f.text}”${f.before ? ` (your draft was: ${f.before})` : ''}`).join('\n')}\n` : '';
 
@@ -237,7 +273,17 @@ How to do it:
   const asks: any[] = [], skips: any[] = [], dropped: string[] = [], made: string[] = [];
   let sum: any = null; // the owner's short version of this draft (Ready for you's panel)
   const pend = new Map<string, { fixes: any[]; skip?: string }>();
+  const deferred = new Set<string>();
+  let pageWait: { until: Date; note: string } | null = null;
   const saved = new Set<string>();
+  // Save only the pages this pass finished. A newer reply owns the task's status and next time.
+  const progress = (pages: string[], finish: Parameters<typeof S.patchTask>[2] = {}) =>
+    S.mergeTask(bid, id, current => {
+      if (current.status === 'dropped') return {};
+      const changed = current.feedback.filter((f: any) => !t.feedback.some((old: any) => old.at === f.at && old.page === f.page));
+      const keep = pages.filter(page => !changed.some((f: any) => f.page === page && f.next !== 'skip'));
+      return { ...(current.status === 'doing' ? finish : {}), worked: [...new Set([...current.worked, ...keep])] };
+    });
   let goodCount = 0, pagesWithFixes = 0;
   const entry = (page: string) => { const k = page.trim() || '/'; if (!pend.has(k)) pend.set(k, { fixes: [] }); return pend.get(k)!; };
   const save = async (raw: string) => {
@@ -250,6 +296,8 @@ How to do it:
     // Exact edits only: the text must be in the file exactly once, inside the site folder.
     const good: any[] = [];
     for (const f of e.fixes) {
+      const off = offLimits(String(f.file)); // only the public part of the site (1.24.0)
+      if (off) { dropped.push(`${f.file}: ${off}, so Flash leaves it alone`); continue; }
       if (f.create) { // a whole new file (a new page)
         if (!newFileAt(site.folder, String(f.file))) { dropped.push(`${f.file}: can't be a new file there (outside the site, built output, already there, or its folder doesn't exist)`); continue; }
         good.push({ file: String(f.file).replace(/^\/+/, ''), field: smRun ? 'New file' : 'New page', before: '', after: String(f.content), why: String(f.why ?? '').slice(0, 200), also: [], create: true });
@@ -269,6 +317,14 @@ How to do it:
       if (alsoWaits) { dropped.push(`${f.file}: also changes ${alsoWaits}, which ${heldPage(hold, alsoWaits)!.why}`); continue; }
       good.push({ file: String(f.file).replace(/^\/+/, ''), field: String(f.field || 'Text').slice(0, 30), before: f.before, after: f.after, why: String(f.why ?? '').slice(0, 200), also });
     }
+    if (!smRun && good.some(g => g.create)) {
+      const limit = await pageLimit(bid, id, page);
+      if (limit) {
+        deferred.add(page);
+        pageWait = limit;
+        return;
+      }
+    }
     if (good.length) {
       // A shared template or data file changes several pages at once: one draft, saying which pages it changes.
       const also = [...new Set(good.flatMap((g) => g.also))] as string[];
@@ -281,7 +337,7 @@ How to do it:
           ...(joined.length ? [{ label: 'Also does', detail: `One change a month per page, so this draft also does: ${joined.map((o: any) => `“${o.title}”`).join(', ')}.`, src: 'Game plan' }] : []),
           ...(also.length ? [{ label: 'Shared by other pages', detail: `This text comes from a file several pages use, so it also changes ${also.join(', ')}.`, src: good[0].file }] : []),
           ...good.slice(0, 3).map((c) => ({ label: c.field, detail: c.why, src: c.file })),
-          { label: 'What approving does', detail: 'Flash publishes the changes to your site, then checks the live page. You can undo it from History.', src: 'Flash' },
+          { label: 'What approving does', detail: 'Flash publishes the changes to your site (right away, or with the others you approve: Setup → Settings), then checks the live page. You can undo it from History.', src: 'Flash' },
         ],
       });
       made.push(item); goodCount += good.length; pagesWithFixes++;
@@ -296,7 +352,7 @@ How to do it:
       note(`Saved ${page} to Ready for you`);
     } else if (e.skip !== undefined) skips.push({ page, why: e.skip });
     saved.add(page);
-    await S.patchTask(bid, id, { worked: [...new Set([...worked, ...saved])] });
+    await progress([...saved]);
   };
   let chain: Promise<void> = Promise.resolve();
   const queue = (page: string) => { chain = chain.then(() => save(page)).catch((err) => { dropped.push(`${page}: couldn’t save (${err.message})`); }); };
@@ -333,7 +389,8 @@ ${(await store.factsText(bid)).slice(0, 6000) || '(no facts yet)'}
 
 ## Who stands behind the site (the owner's trust answers; true as given, and the only source for bylines, authors,
 ## reviews, figures and testing claims)
-${await (async () => { const b = await bylineChoice(bid); const tt = await trustText(bid); return `Bylines: ${b === 'person' ? 'a real person (see below)' : b === 'company' ? 'the company, linked to the About page' : b === 'none' ? 'none: the owner chose no bylines' : 'not decided yet (ASK if this task needs one)'}\n${tt || '(no answers yet)'}`; })()}
+${await bylineText(bid)}
+${(await trustText(bid)) || '(no answers yet)'}
 
 ${browser?.text ?? '## Your browser\nNo Chrome is connected to the agent, so you can\'t open Search Console or other logged-in sites: use the web.\n'}
 ## Plan first
@@ -349,6 +406,7 @@ Ask the owner only for what you can't get yourself: a fact only they know, a dec
 tried to get and couldn't. Never ask the owner for data you can read yourself in your browser or on the web.
 If the task still needs a fact you don't have and the owner hasn't answered it above, write only this line and stop:
 ASK {"q": "<one short question to the owner>", "why": "<under 15 words>", "recommend": "<what you'd do for this business, 1–2 sentences>", "section": "about|sell|buyers|voice|proof|never|channels", "choices": ["<short answer>", "…"], "tried": "<what you checked yourself and what stopped you, under 25 words>"}
+(when the question is who signs, wrote or made pages, add "key": "byline": it's asked once, for the whole site)
 Otherwise work ONE PAGE AT A TIME: finish a page completely, then move to the next. For each page:
 FIX {"page": "<path like /about>", "file": "<file path relative to the folder>", "field": "Title|Description|Opening|Image text|Questions|Text|Link|Sitemap|robots.txt", "before": "<exact text in the file>", "after": "<the new text>", "why": "<under 20 words>"}
 (one line per change), or SKIP {"page": "<path>", "why": "<under 15 words>"} if it needs nothing, and then:
@@ -384,15 +442,26 @@ Finish with: DONE`,
 
   // A question for the owner: a Flash task in Ready for you; the task waits for the answer. (Pages already finished
   // in this run stay saved.)
-  if (asks.length && !t.ask?.answer) {
+  if (asks.length && !t.ask?.answer && !t.ask?.aside) {
     const a = asks[0];
     const ask = { q: String(a.q).slice(0, 200), why: String(a.why ?? '').slice(0, 160), recommend: String(a.recommend ?? '').slice(0, 400), section: SECTIONS.has(a.section) ? a.section : 'sell', choices: (Array.isArray(a.choices) ? a.choices : []).map(String).slice(0, 4), tried: String(a.tried ?? '').slice(0, 240) };
+    // Who signs the pages is one question for the whole site (1.22.0): it waits on that one, or has its answer already.
+    if (isBylineAsk({ ...ask, key: a.key })) {
+      const before = await bylineState(bid);
+      await askByline(bid, id, ask);
+      return { summary: before === 'new' ? 'Asked you: who should sign your pages' : before === 'open' ? `${t.title}: waiting for who signs your pages` : `${t.title}: starting again, signed the way you chose`, output: { ...out, ask } };
+    }
     await store.putTask(bid, { id: `t-seo-ask-${bid}-${id}`, kind: 'answer', title: ask.q, flow: 'seo_ask', tool: 'seo', seoTask: id, mins: 1, sub: `For the Game plan task “${t.title}”. ${ask.why}${ask.tried ? ` Flash tried: ${ask.tried}` : ''}`, choices: ask.choices, recommend: ask.recommend });
     await S.patchTask(bid, id, { status: 'you', ask, note: 'Flash asked you a question in Ready for you' });
     return { summary: `Asked you: ${ask.q}`, output: { ...out, ask } };
   }
 
   if (r.ok) { for (const page of [...pend.keys()]) queue(page); await chain; } // finished: save what it didn't mark done
+  else if (agentLimit(r.error ?? '')) {
+    const limit = agentLimit(r.error ?? '')!;
+    await progress([...saved], { status: 'todo', run_at: limit.until, note: 'Waiting for the agent usage limit to reset' });
+    throw new Error(r.error);
+  }
   else if (!saved.size) {
     // Stopped before finishing any page.
     if (sleptMs(t0) > 0) { // the computer slept: the heartbeat queues this run again once it's awake, no waiting a day
@@ -410,16 +479,18 @@ Finish with: DONE`,
   }
 
   // Finished: every page in this batch counts as worked. Stopped part-way: only the pages it saved.
-  const nowWorked = [...new Set([...worked, ...saved, ...(r.ok ? batch : [])])];
+  const nowWorked = [...new Set([...worked, ...saved, ...(r.ok ? batch : [])])].filter(p => !deferred.has(p));
   const left = all.filter((p) => !nowWorked.includes(p)).length;
   const part = r.ok ? '' : ` (stopped part-way: ${String(r.error || 'no answer').split('\n')[0].slice(0, 80)})`;
   const summary = `${goodCount} change${goodCount === 1 ? '' : 's'} on ${pagesWithFixes} page${pagesWithFixes === 1 ? '' : 's'} drafted${skips.length ? `, ${skips.length} already fine` : ''}${dropped.length ? `, ${dropped.length} left out (not exact)` : ''}${part}`;
   const leftOpen = all.filter((p) => !nowWorked.includes(p) && !heldPage(hold, p));
   const heldNext = all.filter((p) => !nowWorked.includes(p) && heldPage(hold, p)).map((p) => heldPage(hold, p)!.until).sort((a, b) => +a - +b)[0];
   const next = !r.ok && sleptMs(t0) > 0 ? new Date() : !leftOpen.length && heldNext ? heldNext : nextDay10();
-  if (left > 0) await S.patchTask(bid, id, { status: 'todo', worked: nowWorked, note: `${summary}; ${left} page${left > 1 ? 's' : ''} to go, next ${next.getDate() === new Date().getDate() ? 'today' : 'tomorrow'}`, run_at: next });
-  else if (made.length) await S.patchTask(bid, id, { status: 'you', worked: nowWorked, note: `${summary}: waiting for your OK in Ready for you` });
-  else await S.patchTask(bid, id, { status: 'done', worked: nowWorked, note: dropped.length ? `No exact change could be made (${dropped[0]})` : 'Nothing needed changing' });
+  const wait = pageWait as { until: Date; note: string } | null;
+  if (wait) await progress(nowWorked, { status: 'todo', note: wait.note, run_at: wait.until });
+  else if (left > 0) await progress(nowWorked, { status: 'todo', note: `${summary}; ${left} page${left > 1 ? 's' : ''} to go, next ${next.getDate() === new Date().getDate() ? 'today' : 'tomorrow'}`, run_at: next });
+  else if (made.length) await progress(nowWorked, { status: 'you', note: `${summary}: waiting for your OK in Ready for you` });
+  else await progress(nowWorked, { status: 'done', note: dropped.length ? `No exact change could be made (${dropped[0]})` : 'Nothing needed changing' });
   return { summary: `${t.title}: ${summary}`, output: { ...out, items: out.items, fixes: goodCount, pages: pagesWithFixes, made, skips, dropped } };
 }
 
@@ -432,34 +503,40 @@ export async function itemFeedback(bid: number, item: any, fb: { kind: string; t
   if (!t) return fb.kind === 'edit' ? 'That task is no longer on the Game plan, so there’s nothing to redo.' : 'Discarded.';
   const page = String(item.page ?? '');
   const before = (item.changes ?? []).map((c: any) => `${c.field}: “${String(c.after).slice(0, 160)}”`).join('; ').slice(0, 500);
-  const feedback = [...(t.feedback ?? []), { page, kind: fb.kind, text: fb.text, next: fb.next, before, at: new Date().toISOString() }].slice(-20);
-  const worked = (t.worked ?? []).filter((p: string) => p !== page);
+  const decision = { page, kind: fb.kind, text: fb.text, next: fb.next, before, at: new Date().toISOString() };
+  const record = (patch: Parameters<typeof S.patchTask>[2]) => S.mergeTask(bid, id, current => ({
+    ...patch, replied_at: fb.next === 'redo' ? new Date() : null, feedback: [...current.feedback, decision].slice(-20),
+    ...(fb.next === 'skip' ? {} : { worked: current.worked.filter((p: string) => p !== page) }),
+  }));
   for (const b of (item.bundled ?? []) as number[]) { // the tasks folded into this draft: the page is theirs to do again
     const o = await S.getTask(bid, Number(b));
     if (o && !['done', 'dropped'].includes(o.status)) await S.patchTask(bid, o.id, { status: fb.next === 'skip' ? o.status : 'todo', worked: (o.worked ?? []).filter((p: string) => p !== page), ...(fb.next === 'later' ? { run_at: new Date(Date.now() + 7 * 864e5) } : {}) });
   }
   if (fb.next === 'redo') {
-    await S.patchTask(bid, id, { status: 'todo', worked, feedback, run_at: new Date(), note: `You asked for changes on ${page || 'the draft'}; Flash redrafts it` });
+    await record({ status: 'todo', run_at: new Date(), note: `You asked for changes on ${page || 'the draft'}; Flash redrafts it` });
     return `Got it. Flash redrafts ${page || 'it'} with what you said and puts it back in Ready for you.`;
   }
   if (fb.next === 'later') {
     const d = new Date(); d.setDate(d.getDate() + 7); d.setHours(10, 0, 0, 0);
-    await S.patchTask(bid, id, { status: 'todo', worked, feedback, run_at: d, note: `You said not now; Flash tries ${page || 'it'} again in a week` });
+    await record({ status: 'todo', run_at: d, note: `You said not now; Flash tries ${page || 'it'} again in a week` });
     return `OK. Flash leaves ${page || 'it'} for now and tries again next week.`;
   }
   // Skip: leave that page alone; close the task if nothing else of it waits for you.
   const [w] = await q(`SELECT count(*)::int AS n FROM items WHERE business_id = $1 AND status = 'ready' AND payload->>'seoTask' = $2`, [bid, String(id)]);
   const left = (t.pages ?? []).filter((p: string) => !(t.worked ?? []).includes(p)).length;
-  await S.patchTask(bid, id, { feedback, ...(w?.n || left ? {} : { status: 'dropped', note: `You discarded it${fb.text ? `: ${fb.text}` : ''}` }) });
+  await record({ ...(w?.n || left ? {} : { status: 'dropped', note: `You discarded it${fb.text ? `: ${fb.text}` : ''}` }) });
   return w?.n || left ? `Discarded. Flash leaves ${page || 'it'} as it is and carries on with the rest of the task.` : 'Discarded. Flash drops this task and moves on to the next one.';
 }
 
-/** The owner answered Flash's question: keep the answer (also in Your business) and start the task again now. */
+/** The owner answered Flash's question: keep the answer (also in Your business) and start the task again now. Who signs
+ *  the pages (1.22.0): it becomes the site's, and the other tasks that asked get it too. Returns what happened. */
 export async function answerTask(bid: number, id: number, answer: string) {
   const t = await S.getTask(bid, id);
   if (!t?.ask) throw new Error('That question is no longer open.');
   const a = answer.trim().slice(0, 1500);
   if (!a) throw new Error('Type an answer.');
-  await S.patchTask(bid, id, { status: 'todo', ask: { ...t.ask, answer: a, at: new Date().toISOString() }, note: 'You answered; Flash picks it up again', run_at: new Date() });
-  await store.addFacts(bid, [{ section: t.ask.section || 'sell', text: `${t.ask.q} Answer: ${a}`.slice(0, 1200), src: 'Your answer to Flash', learned: true }]);
+  await S.patchTask(bid, id, { status: 'todo', replied_at: new Date(), ask: { ...t.ask, answer: a, at: new Date().toISOString() }, note: 'You answered; Flash picks it up again', run_at: new Date() });
+  const site = await keepByline(bid, t.ask, a);
+  await store.addFacts(bid, [{ section: site ? BASE.byline.section : t.ask.section || 'sell', text: `${site ? BASE.byline.q : t.ask.q} Answer: ${a}`.slice(0, 1200), src: 'Your answer to Flash', learned: true }]);
+  return { site, also: site ? await settleByline(bid) : 0 };
 }
