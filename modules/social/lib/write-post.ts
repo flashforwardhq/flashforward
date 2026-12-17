@@ -11,12 +11,12 @@ import { logoOf } from './logo.ts';
 import { PURPOSE, planOf } from './plan.ts';
 import * as data from './data.ts';
 import { clipFrames } from './reel.ts';
-import { getStyle, clipPathFor, kitFor, layout, draw, drawReel, adPictureOf, adPrompt, pickClip, clipDescription, isClipStyle, type Style } from './styles.ts';
+import { getStyle, clipPathFor, clipCatalogFor, clipMenu, kitFor, layout, draw, drawReel, adPictureOf, adPrompt, pickClip, clipDescription, isClipStyle, type Style } from './styles.ts';
 import { pickIgAudio, bakeReelAudio, type IgAudioTrack } from './audio.ts';
 import { DAY, brief, work, lastJson } from './shared.ts';
 import { moveIdea, checkPrompt, resolveMake, brandLine } from './making.ts';
 import { noteChoice } from './lessons.ts';
-import { isOwn, sourceFiles, exampleOf, postPrompt, chosenPurpose, type Clip } from './compose.ts';
+import { isOwn, sourceFiles, exampleOf, planPrompt, postPrompt, chosenPurpose, undash, type Clip, type Planned } from './compose.ts';
 
 export const writePost: Step = {
   label: 'Making a post',
@@ -56,43 +56,64 @@ export const writePost: Step = {
     const id = store.newId('r');
     const dir = `social/posts/${id}`;
 
-    // A clip style: the clip is picked at random (not one used lately) and the model sees frames from it first.
-    let clip: Clip | null = null;
-    const avoidClips = [...usedClips];
-    const takeClip = async (n: number) => {
-      const file = n === 1 && ctx.input.clip ? String(ctx.input.clip) : pickClip(style.maker, avoidClips);
-      if (!file) throw new Error(`There are no clips on this computer for “${style.name}”.`);
-      out.items.push({ k: 'row', id: `clip-${n}`, label: `Looking at the clip: ${clipDescription(style.maker, file) || file}`.slice(0, 120), tool: 'Clip', status: 'run' }); ctx.progress(out);
-      const path = await clipPathFor(style.maker, file, ctx.signal);
-      if (!path) throw new Error(`The clip “${file}” isn’t in the library.`);
-      const frames = await clipFrames(bid, path, `${dir}/clip-frames-${n}.png`);
-      files['clip.png'] = readFileSync(pathIn(bid, frames));
-      clip = { file, desc: clipDescription(style.maker, file), frames: 'clip.png' };
-      out.items.at(-1).status = 'ok'; ctx.progress(out);
-    };
-    if (isClipStyle(style)) await takeClip(1);
-
     const photoList = lib.map((x) => ({ name: basename(x.file), title: x.title }));
     const again = ctx.input.replace ? `\n\nThe owner asked for this post again ${ctx.input.style ? `in the style “${style.name}”` : 'with another ending'}: same idea, made fresh. It replaces the earlier version, so it isn't a repeat.` : '';
     // A follow-up on the owner's comment (src/followup.ts) passes what the new version must do differently.
     const direction = ctx.input.direction ? `\n\nThe owner commented on the last version of this post, and Flash decided the new one must: “${String(ctx.input.direction).slice(0, 800)}”. Follow it.` : '';
-    const ask = async () => (await postPrompt({ name: b.name, site: b.site ?? null, m, style, brand: brandLine(p), known: known.list, photos: photoList,
-      ai, choose, example: !!example, clip, logo: !!logoOf(bid) })) + again + direction;
-    let r = await work(ctx, { prompt: await ask(), tools: 'Read,WebSearch,WebFetch', files }, () => {}, out);
-    let post = lastJson(r.text);
-    // The model may turn a clip down once (it can't work for this business): another one at random, and again.
-    if (clip && post?.another_clip && !post?.content) {
-      out.items.push({ k: 'note', text: `That clip doesn’t fit: ${String(post.another_clip).slice(0, 120)}. Trying another.` }); ctx.progress(out);
-      avoidClips.push((clip as Clip).file);
-      await takeClip(2);
-      r = await work(ctx, { prompt: await ask(), tools: 'Read,WebSearch,WebFetch', files }, () => {}, out);
-      post = lastJson(r.text);
+    const base = { name: b.name, site: b.site ?? null, m, style, brand: brandLine(p), known: known.list, photos: photoList, choose, example: !!example };
+    const tools = 'Read,WebSearch,WebFetch';
+
+    // A clip style. The owner chose the clip: the model sees it and builds the post on it. Else the model plans first
+    // (the idea, then 3 clips for it from the library as text), sees frames of only those 3, and writes on the best.
+    const clips: Clip[] = [];
+    const loadClip = async (file: string, why = '') => {
+      const n = clips.length + 1;
+      out.items.push({ k: 'row', id: `clip-${n}`, label: `Looking at a clip: ${clipDescription(style.maker, file) || file}`.slice(0, 120), tool: 'Clip', status: 'run' }); ctx.progress(out);
+      try {
+        const path = await clipPathFor(style.maker, file, ctx.signal);
+        if (!path) throw new Error(`The clip “${file}” isn’t in the library.`);
+        const frames = await clipFrames(bid, path, `${dir}/clip-${n}.png`);
+        files[`clip-${n}.png`] = readFileSync(pathIn(bid, frames));
+        clips.push({ file, desc: clipDescription(style.maker, file), frames: `clip-${n}.png`, why });
+        out.items.at(-1).status = 'ok';
+      } catch (e: any) { out.items.at(-1).status = 'err'; if (!clips.length && n >= 3) throw e; }
+      ctx.progress(out);
+    };
+    let planned: Planned | null = null;
+    if (isClipStyle(style)) {
+      if (ctx.input.clip) await loadClip(String(ctx.input.clip));
+      else {
+        out.items.push({ k: 'note', text: 'Planning the idea and picking clips for it' }); ctx.progress(out);
+        const r0 = await work(ctx, { prompt: (await planPrompt({ ...base, menu: clipMenu(style.maker, usedClips) })) + again + direction, tools, files }, () => {}, out);
+        const plan = lastJson(r0.text);
+        if (!plan?.idea?.title) throw new Error(r0.error || 'Claude didn’t plan the post this time.');
+        planned = { idea: { title: cut(plan.idea.title, 120), angle: cut(plan.idea.angle, 400), why: cut(plan.idea.why, 300) }, notes: cut(plan.notes, 1500), others: ideasOf(plan.other_ideas) };
+        const pickP = choose ? chosenPurpose(plan.purpose) : null;
+        if (pickP) { m.purpose = pickP; if (m.ending === pickP) m.ending = ''; }
+        const lib2 = new Set(clipCatalogFor(style.maker).map((c) => c.file));
+        const named = (Array.isArray(plan.clips) ? plan.clips : []).map((c: any) => ({ file: String(c?.file ?? '').replace(/`/g, '').trim(), why: cut(c?.why, 200) }))
+          .filter((c: any, i: number, a: any[]) => lib2.has(c.file) && a.findIndex((x) => x.file === c.file) === i).slice(0, 3);
+        for (const c of named) await loadClip(c.file, c.why);
+        if (!clips.length) await loadClip(pickClip(style.maker, usedClips));
+      }
+      if (!clips.length) throw new Error(`There are no clips on this computer for “${style.name}”.`);
     }
+    // The purpose was settled in the plan: the writing turn doesn't choose it again.
+    const writeChoose = choose && !planned;
+
+    const ask = async () => (await postPrompt({ ...base, choose: writeChoose, ai, clips, logo: !!logoOf(bid), planned })) + again + direction;
+    const r = await work(ctx, { prompt: await ask(), tools, files }, () => {}, out);
+    const post = undash(lastJson(r.text));
     if (!post?.content || !post?.caption) throw new Error(r.error || 'Claude didn’t write a post this time.');
-    if (clip) post.content.clip = (clip as Clip).file;
+    const at = clips.length > 1 ? Math.min(clips.length, Math.max(1, Number(post.clip) || 1)) - 1 : 0;
+    const clip: Clip | null = clips[at] ?? null;
+    const altClips = clips.filter((_, i) => i !== at).map((c) => ({ file: c.file, desc: c.desc, why: c.why ?? '', url: clipCatalogFor(style.maker).find((x) => x.file === c.file)?.url ?? '' }));
+    if (clip) post.content.clip = clip.file;
+    if (planned) { post.idea = planned.idea; post.other_ideas = planned.others; }
+    const otherIdeas = ideasOf(post.other_ideas);
     post.style = style.id;
     // The owner left the purpose to Flash: the post (and its day) takes the one it chose.
-    const pick = choose ? chosenPurpose(post.purpose) : null;
+    const pick = writeChoose ? chosenPurpose(post.purpose) : planned && choose ? m.purpose : null;
     if (pick) { m.purpose = pick; if (m.ending === pick) m.ending = ''; if (m.slot) await data.setSlot(bid, m.slot.id, { purpose: pick }); }
 
     // The idea, when the day had none (or when created directly without a saved idea yet).
@@ -178,7 +199,7 @@ export const writePost: Step = {
     try { await layout(style, finalContent, kit); } catch (e: any) {
       out.items.push({ k: 'note', text: `Fixing the content: ${e.message}` }); ctx.progress(out);
       const fix = await ctx.think({ prompt: `${await ask()}\n\nYou wrote this content for the style "${style.id}":\n${JSON.stringify(finalContent)}\n\nIt didn't fit: ${e.message}\nAnswer with the corrected JSON block (same shape as above, same pictures).` });
-      const fixed = lastJson(fix.text);
+      const fixed = undash(lastJson(fix.text));
       if (!fixed?.content) throw new Error(`The content didn’t fit the style: ${e.message}`);
       await keepAd(finalContent, fixed.content);
       finalContent = fixed.content; if (fixed.caption) post.caption = fixed.caption;
@@ -195,11 +216,11 @@ export const writePost: Step = {
       const slideFiles: Record<string, Buffer | string> = {};
       for (const f of slides) slideFiles[basename(f)] = readFileSync(pathIn(bid, f));
       // The check sees the same frames from the clip as the writer did.
-      if (clip && files['clip.png']) slideFiles['clip.png'] = files['clip.png'];
-      const cr = await ctx.think({ prompt: await checkPrompt(text, { purpose: m.purpose, ending: m.ending, style, content, caption: cap, slides: slides.map((f) => basename(f)), frames: clip ? 'clip.png' : undefined, handle: kit.handle }), tools: 'Read', files: slideFiles });
-      const cj = lastJson(cr.text);
+      if (clip && files[clip.frames]) slideFiles[clip.frames] = files[clip.frames];
+      const cr = await ctx.think({ prompt: await checkPrompt(text, { purpose: m.purpose, ending: m.ending, style, content, caption: cap, slides: slides.map((f) => basename(f)), frames: clip?.frames, handle: kit.handle }), tools: 'Read', files: slideFiles });
+      const cj = undash(lastJson(cr.text));
       if (!cj) throw new Error(cr.error || 'no answer');
-      if (clip && cj.content && typeof cj.content === 'object') cj.content.clip = (clip as Clip).file;
+      if (clip && cj.content && typeof cj.content === 'object') cj.content.clip = clip.file;
       return cj;
     };
     try {
@@ -293,7 +314,6 @@ export const writePost: Step = {
     writeFile(bid, `${dir}/caption.txt`, `${caption}\n`);
     writeFile(bid, `${dir}/post.json`, JSON.stringify({ idea, purpose: m.purpose, ending: m.ending, slot: m.slot, style: style.id, ...post, content: finalContent, caption, check, ...(reel ? { reel } : {}), ...(audio ? { audio } : {}) }, null, 2));
     const title = String(post.title || idea?.title || 'Post').slice(0, 120);
-    const cut = (x: any, n: number) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
     const replaceOld = ctx.input.replace ? await store.getItem(bid, String(ctx.input.replace)) : null;
     const savedTargets = Array.isArray((replaceOld as any)?.targets) ? (replaceOld as any).targets : undefined;
     await store.putItem(bid, {
@@ -306,6 +326,7 @@ export const writePost: Step = {
       ai: !!out.ai, approve: 'Approve', why: Array.isArray(post.why) ? post.why.slice(0, 4) : [],
       warn: [...out.warn, ...(check.ok === false && !check.fixed ? check.problems : [])].join(' ') || undefined,
       purpose: m.purpose, ending: m.ending, slot: m.slot?.id ?? null, style: style.id, styleName: style.name, content: finalContent, assets, check, redo: true,
+      ...(altClips.length ? { altClips } : {}), ...(otherIdeas.length ? { otherIdeas } : {}),
       when: m.slot ? `Goes up ${DAY(m.slot.day)}, ${m.slot.at}` : undefined,
       // Ready for you's panel: the heading, why this post, and anything to check first (decided 2026-11-30).
       sum: { headline: cut(post.headline || title, 90), why: cut(post.why_post || (Array.isArray(post.why) ? post.why[0]?.detail : ''), 320), check: cut(post.check, 260) },
@@ -323,11 +344,17 @@ export const writePost: Step = {
         idea ? `From the idea “${idea.title}”: ${idea.angle}` : '', '', '## Caption', '', caption, '', ...(reel ? ['## Reel', `- \`${basename(reel.video)}\`, ${reel.length} s, made from the screens below`, ''] : []), `## ${reel ? 'Screens' : 'Slides'}`, ...drawn.map((f) => `- \`${basename(f)}\``),
         '', '## Pictures asked for', ...(pictures.length ? pictures.map((x: any) => `- ${x.id}: ${x.prompt}${x.ref ? ` (around ${x.ref})` : ''}`) : ['- none']), '',
         '## Flash’s check', check.ok === null ? '- Not checked' : check.ok ? '- Looked right' : `- ${check.fixed ? 'Fixed' : 'Found'}: ${check.problems.join('; ')}`, '',
+        ...(otherIdeas.length ? ['## Other ideas Flash weighed', ...otherIdeas.map((x) => `- ${x.title}${x.angle ? `: ${x.angle}` : ''}`), ''] : []),
+        ...(clip ? ['## Clip', `- \`${clip.file}\`${clip.why ? `: ${clip.why}` : ''}`, ...altClips.map((x) => `- also shortlisted: \`${x.file}\`${x.why ? `: ${x.why}` : ''}`), ''] : []),
         '## Why', ...(post.why ?? []).map((w: any) => `- **${w.label}**: ${w.detail}${w.src ? ` (${w.src})` : ''}`)].join('\n') });
     out.stage = 'done'; out.item = id; ctx.progress(out);
     return { summary: `Made a ${style.name} ${reel ? `Reel (${reel.length} s)` : 'post'}: “${title}”`, output: out };
   },
 };
+
+const cut = (x: any, n: number) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+/** Other ideas the model weighed (up to 3), for the approval and the post's notes. */
+const ideasOf = (v: unknown) => (Array.isArray(v) ? v : []).filter((x: any) => x?.title).slice(0, 3).map((x: any) => ({ title: cut(x.title, 120), angle: cut(x.angle, 300) }));
 
 /** The post's style: the only one offered, else one at random from those offered, not one of the last 3 used. */
 export function pickStyle(offered: Style[], recent: string[], rand = Math.random): Style {

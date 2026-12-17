@@ -134,14 +134,29 @@ export async function styleGuide(id: string) {
   return [read(id, 'write.md'), read(id, 'picture.md')].filter(Boolean).join('\n\n');
 }
 
-/** Clip styles: the post's clip is picked here at random (skipping `avoid`), never by the model from a list.
- *  The model is shown frames from it and builds the post around what it shows. */
+/** Clip styles: the model thinks of the idea, then shortlists clips for it from `clipMenu` (moods and descriptions,
+ *  as text), and is shown frames of only those before it writes (lib/write-post.ts). `pickClip` (at random) is the
+ *  fallback when the shortlist names no real clip. */
 export const isClipStyle = (s: Pick<Style, 'maker'>) => s.maker === 'clip' || s.maker === 'ugc-clip';
 export function pickClip(maker: string, avoid: string[] = [], rand = Math.random) {
   return maker === 'ugc-clip' ? ugcPick(avoid, rand) : maker === 'clip' ? memePick(avoid, rand) : '';
 }
 export function clipDescription(maker: string, file: string) {
   return maker === 'ugc-clip' ? ugcDescribe(file) : maker === 'clip' ? memeDescribe(file) : '';
+}
+/** The clip library as text, grouped by mood: one line per clip (its file and what happens in it). Clips in `avoid`
+ *  (used lately) are left out while enough others are left. */
+export function clipMenu(maker: string, avoid: string[] = []): string {
+  const all = clipCatalogFor(maker);
+  const skip = new Set(avoid);
+  const fresh = all.filter((c) => !skip.has(c.file));
+  const list = fresh.length >= 6 ? fresh : all;
+  const by = new Map<string, string[]>();
+  for (const c of list) {
+    if (!by.has(c.mood)) by.set(c.mood, []);
+    by.get(c.mood)!.push(c.desc ? `- \`${c.file}\`: ${c.desc}` : `- \`${c.file}\``);
+  }
+  return [...by].map(([m, lines]) => `${m}:\n${lines.join('\n')}`).join('\n\n') || '(none)';
 }
 
 /** Shapes the image models take. */

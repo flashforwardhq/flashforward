@@ -71,7 +71,7 @@ test('ugc-hook-reel renders plain white text over scrim in previews and transpar
   const filtered = ugcList({ exclude: ['normal/01-normal-hook.mp4', 'surprised/01-surprised-hook.mp4'], seed: 'slot-42' });
   assert.equal(filtered.includes('normal/01-normal-hook.mp4'), false);
   assert.equal(filtered.includes('surprised/01-surprised-hook.mp4'), false);
-  assert.ok(filtered.includes('South Asian / brown-skinned bearded man'));
+  assert.ok(filtered.includes('throws both arms up cheering'), 'what happens in each clip');
 });
 
 test('social followUp prompt lists ugc-hook-reel and REMAKE action documents keeping style', () => {

@@ -440,3 +440,10 @@
 .cr-sel { display: flex; align-items: center; gap: 12px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2, var(--surface)); }
 .cr-sel img, .cr-sel-ic { width: 44px; height: 55px; object-fit: cover; border-radius: 6px; flex: none; display: flex; align-items: center; justify-content: center; background: var(--surface-3, var(--border)); }
 .cr-sel .grow { display: flex; flex-direction: column; gap: 2px; }
+
+/* The other clips Flash shortlisted, on a clip Reel's approval */
+.alt-clips { display: grid; gap: 6px; }
+.alt-clips-row { display: flex; gap: 10px; flex-wrap: wrap; }
+.alt-clip { display: flex; gap: 8px; align-items: flex-start; max-width: 300px; padding: 6px; border: 1px solid var(--line, rgba(255,255,255,.1)); border-radius: 10px; }
+.alt-clip video { width: 54px; height: 96px; object-fit: cover; border-radius: 6px; flex: none; background: #000; }
+.alt-clip-b { display: grid; gap: 6px; align-content: start; }

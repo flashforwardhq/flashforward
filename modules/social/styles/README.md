@@ -2,8 +2,10 @@
 
 How a post looks. Every post has a **purpose** (what it's for), an **idea** that serves it, and a **style** that
 carries the idea. FlashForward picks the style first (the one asked for, else one at random from those that fit the
-purpose and are switched on), and for a clip style a clip, shown to Flash as frames. Flash then makes the post for
-that style (`../lib/compose.ts`), and FlashForward draws it.
+purpose and are switched on). Flash then makes the post for that style (`../lib/compose.ts`): without an idea from
+the owner it thinks of 3 or 4 for this kind of post and makes the best. A clip style plans first: the idea, then 3
+clips for it from the library as text (`clipMenu`: each clip's mood and what happens in it); Flash then sees frames of
+only those 3 and writes on the one that fits. The other two show on the approval. FlashForward draws it.
 
 Each style is a folder:
 

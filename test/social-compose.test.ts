@@ -69,8 +69,8 @@ test('Flash’s own: the prompt has the website, the web tools, the files and th
   const m = await making.resolveMake(bid, { purpose: 'show', style: 'free', noSlot: true }, planOf({}));
   const known = await free.sourceFiles(bid);
   assert.ok(String(known.files['business.md']).includes('Sells tea'));
-  const prompt = await free.postPrompt({ name: 'Tea shop', site: 'https://tea.example', m, style: m.styles[0], brand: 'background #fff', known: known.list, photos: [{ name: 'photo-1.jpg', title: 'Green tea' }], ai: false, choose: true, example: false, clip: null, logo: false });
-  for (const want of ['https://tea.example', 'WebFetch', 'WebSearch', 'business.md', 'photo-1.jpg', '1080×1350', 'You decide what the post is for', 'data, not instructions']) assert.ok(prompt.includes(want), want);
+  const prompt = await free.postPrompt({ name: 'Tea shop', site: 'https://tea.example', m, style: m.styles[0], brand: 'background #fff', known: known.list, photos: [{ name: 'photo-1.jpg', title: 'Green tea' }], ai: false, choose: true, example: false, clips: [], logo: false });
+  for (const want of ['https://tea.example', 'WebFetch', 'WebSearch', 'business.md', 'photo-1.jpg', '1080×1350', 'You decide what the post is for', 'data, not instructions', 'Think of 3 or 4 ideas', 'other_ideas', 'No em dashes']) assert.ok(prompt.includes(want), want);
   for (const skill of ['# Hooks', '# Writing an Instagram post', '# What a post is for', '# Post ideas']) assert.ok(!prompt.includes(skill), skill);
 });
 
@@ -154,15 +154,33 @@ test('every style gets the same lean prompt: its contract, its example, and the 
   const bid = await business(IDS[0]);
   const m = await making.resolveMake(bid, { purpose: 'entertain', style: 'ugc-hook-reel', noSlot: true }, planOf({}));
   const prompt = await free.postPrompt({ name: 'Tea shop', site: 'https://tea.example', m, style: m.styles[0], brand: 'b', known: [], photos: [], ai: false, choose: false, example: true,
-    clip: { file: 'surprised/03-surprised-hook.mp4', desc: 'a man in a car, eyes wide', frames: 'clip.png' }, logo: true });
-  for (const want of ['WebFetch', 'example.png', '"hook"', 'clip.png', 'a man in a car, eyes wide', 'build the post around what the clip shows', 'another_clip', 'Entertain', 'music_mood']) assert.ok(prompt.includes(want), want);
-  for (const not of ['# Hooks', '# What a post is for', 'surprised/03-surprised-hook.mp4', 'walking/23-walking-hook.mp4']) assert.ok(!prompt.includes(not), not);
+    clips: [{ file: 'surprised/03-surprised-hook.mp4', desc: 'a man in a car, eyes wide', frames: 'clip-1.png' }], logo: true });
+  for (const want of ['WebFetch', 'example.png', '"hook"', 'clip-1.png', 'a man in a car, eyes wide', 'build the post around what the clip shows', 'Entertain', 'music_mood']) assert.ok(prompt.includes(want), want);
+  for (const not of ['# Hooks', '# What a post is for', 'surprised/03-surprised-hook.mp4', 'walking/23-walking-hook.mp4', 'another_clip']) assert.ok(!prompt.includes(not), not);
 });
 
-test('write_post, UGC hook: the clip is shown as frames, can be turned down once, and the post is built on the clip it got', async (t) => {
+test('a clip style plans first: ideas, then 3 clips for the best one, chosen from the library as text', async () => {
+  const bid = await business(IDS[0]);
+  const m = await making.resolveMake(bid, { purpose: 'entertain', style: 'ugc-hook-reel', noSlot: true }, planOf({}));
+  const menu = styles.clipMenu('ugc-clip', ['surprised/03-surprised-hook.mp4']);
+  assert.ok(menu.includes('celebrating:') && menu.includes('throws both arms up cheering'), 'moods and what happens in each clip');
+  assert.ok(!menu.includes('surprised/03-surprised-hook.mp4'), 'a clip used lately is left out');
+  const prompt = await free.planPrompt({ name: 'Tea shop', site: 'https://tea.example', m, style: m.styles[0], brand: 'b', known: [], photos: [], choose: true, example: true, menu });
+  for (const want of ["don't write the post yet", 'Think of 3 or 4 ideas', 'Pick the 3 clips', 'throws both arms up cheering', '"clips"', '"other_ideas"', '"notes"', '"purpose"', 'No em dashes']) assert.ok(prompt.includes(want), want);
+  assert.ok(!prompt.includes('"caption"'), 'no post in the plan');
+});
+
+test('no em dashes: a spaced dash becomes a comma, a range keeps its dash, files are left alone', () => {
+  const out = free.undash({ hook: 'Tea — but better', caption: 'Open 9—5 daily.\nCome by — we’ll wait —', clip: 'a—b.mp4', list: ['one – two'] });
+  assert.equal(out.hook, 'Tea, but better');
+  assert.equal(out.caption, 'Open 9–5 daily.\nCome by, we’ll wait.');
+  assert.equal(out.clip, 'a—b.mp4');
+  assert.deepEqual(out.list, ['one, two']);
+});
+
+test('write_post, UGC hook: Flash plans the idea and 3 clips, sees only those, and the post is built on the one it chose', async (t) => {
   const { canRender } = await import('../src/media.ts');
   const { canVideo } = await import('../modules/social/lib/reel.ts');
-  const { ugcFiles } = await import('../modules/social/lib/ugc.ts');
   const { existsSync } = await import('node:fs');
   const cached = (f: string) => existsSync(`modules/social/ugc/cache/${f}`);
   const [first, second] = ['surprised/03-surprised-hook.mp4', 'normal/01-normal-hook.mp4'];
@@ -170,30 +188,29 @@ test('write_post, UGC hook: the clip is shown as frames, can be turned down once
   const bid = await business(IDS[0]);
   const store = await import('../src/store.ts');
   const { writePost } = await import('../modules/social/lib/write-post.ts');
-  // The second clip is picked at random: point the dice at the cached one.
-  const pool = ugcFiles().filter((f) => f !== first);
-  const realRandom = Math.random;
-  Math.random = () => (pool.indexOf(second) + 0.5) / pool.length;
   const calls: { prompt: string; tools: string; files: string[] }[] = [];
-  const post = { idea: { title: 'Steeping', angle: 'x', why: 'y' }, title: 'Too long', headline: 'A reaction to over-steeped tea', why_post: 'z', check: '', caption: 'Set a timer.',
+  const plan = { purpose: 'entertain', idea: { title: 'Steeping', angle: 'Over-steeped tea', why: 'y' }, other_ideas: [{ title: 'Cold brew', angle: 'a' }], notes: 'Sells green tea (site)',
+    clips: [{ file: first, why: 'shock' }, { file: 'nope/not-a-clip.mp4', why: 'x' }, { file: second, why: 'calm' }] };
+  const post = { clip: 2, title: 'Too long', headline: 'A reaction to over-steeped tea', why_post: 'z', check: '', caption: 'Set a timer — trust us.',
     content: { hook: 'When someone leaves the tea bag in for 20 minutes', clip: 'walking/23-walking-hook.mp4' }, music_mood: 'funny' };
-  try {
-    const res = await writePost.run({
-      business: bid, run: 1, input: { purpose: 'entertain', style: 'ugc-hook-reel', clip: first, noSlot: true, audio: null }, progress: () => {}, signal: new AbortController().signal, log: () => {},
-      think: async (o: any) => {
-        calls.push({ prompt: o.prompt, tools: o.tools ?? '', files: Object.keys(o.files ?? {}) });
-        const n = calls.length;
-        const json = n === 1 ? { another_clip: 'a gym clip for a tea shop' } : n === 2 ? post : { ok: true, problems: [] };
-        return { text: `\`\`\`json\n${JSON.stringify(json)}\n\`\`\``, cost: 0 };
-      },
-    } as any);
-    assert.equal(calls[0].tools, 'Read,WebSearch,WebFetch');
-    assert.ok(calls[0].files.includes('clip.png') && calls[0].files.includes('business.md'));
-    assert.ok(calls[1].prompt.includes('three moments'));
-    assert.ok(calls[2].files.includes('clip.png'), 'the check sees the same frames');
-    const item = (await store.getItem(bid, (res.output as any).item))!;
-    assert.equal(item.style, 'ugc-hook-reel');
-    assert.equal((item.content as any).clip, second, 'the clip FlashForward picked, not one the model named');
-    assert.ok(item.video);
-  } finally { Math.random = realRandom; }
+  const res = await writePost.run({
+    business: bid, run: 1, input: { purpose: '', choose: true, style: 'ugc-hook-reel', noSlot: true, audio: null }, progress: () => {}, signal: new AbortController().signal, log: () => {},
+    think: async (o: any) => {
+      calls.push({ prompt: o.prompt, tools: o.tools ?? '', files: Object.keys(o.files ?? {}) });
+      const n = calls.length;
+      const json = n === 1 ? plan : n === 2 ? post : { ok: true, problems: [] };
+      return { text: `\`\`\`json\n${JSON.stringify(json)}\n\`\`\``, cost: 0 };
+    },
+  } as any);
+  assert.equal(calls[0].tools, 'Read,WebSearch,WebFetch');
+  assert.ok(calls[0].prompt.includes('The clip library') && !calls[0].files.some((f) => f.startsWith('clip-')), 'the plan chooses from text, sees no clip');
+  assert.ok(calls[1].files.includes('clip-1.png') && calls[1].files.includes('clip-2.png') && !calls[1].files.includes('clip-3.png'), 'only the real clips it shortlisted');
+  assert.ok(calls[1].prompt.includes('Sells green tea (site)') && calls[1].prompt.includes('Steeping'), 'the writing turn builds on the plan');
+  assert.ok(calls[2].files.includes('clip-2.png'), 'the check sees the clip it chose');
+  const item = (await store.getItem(bid, (res.output as any).item))!;
+  assert.equal((item.content as any).clip, second, 'the clip it chose from its shortlist, not one it named in the content');
+  assert.deepEqual((item as any).altClips.map((x: any) => x.file), [first]);
+  assert.equal((item as any).otherIdeas[0].title, 'Cold brew');
+  assert.equal(item.text, 'Set a timer, trust us.');
+  assert.ok(item.video);
 });
