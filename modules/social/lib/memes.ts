@@ -16,3 +16,6 @@ export const memePath = memes.path;
 export const memeList = memes.list;
 /** Full catalog of meme clips with preview URLs and moods, for the dashboard picker. */
 export const memeCatalog = memes.catalog;
+/** A clip at random for a post (skipping recent ones), and what a clip shows (its mood when it has no description). */
+export const memePick = memes.pick;
+export const memeDescribe = (file: string) => memes.describe(file) || `a reaction clip, mood: ${memes.moodOf(file)}`;

@@ -1,6 +1,7 @@
-// Flash's own (modules/social/styles/free, lib/free.ts): a style with no rules beyond drawing. It's made only when
-// asked for by name, may leave the idea and the purpose to Flash, gets the web and what FlashForward knows as files,
-// and its prompt carries none of the Social skills. Run: npm test
+// Making a post (modules/social/lib/compose.ts, lib/write-post.ts), for every style: one style picked first, the model
+// gets the website and the web, what FlashForward knows as files, the style's contract and a clip style's clip as
+// frames, and none of the old writing skills. Flash's own (styles/free) is the same with no layout of ours: made only
+// when asked for by name, and it may leave the idea and the purpose to Flash. Run: npm test
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
@@ -9,7 +10,7 @@ import { startDb, stopDb, reset, LOCAL_TZ } from './helpers.ts';
 let q: typeof import('../src/db.ts').q;
 let styles: typeof import('../modules/social/lib/styles.ts');
 let making: typeof import('../modules/social/lib/making.ts');
-let free: typeof import('../modules/social/lib/free.ts');
+let free: typeof import('../modules/social/lib/compose.ts');
 let routes: typeof import('../modules/social/lib/routes.ts').routes;
 let planOf: typeof import('../modules/social/lib/plan.ts').planOf;
 let BUSINESSES = '';
@@ -20,7 +21,7 @@ before(async () => {
   q = app.db.q;
   styles = await import('../modules/social/lib/styles.ts');
   making = await import('../modules/social/lib/making.ts');
-  free = await import('../modules/social/lib/free.ts');
+  free = await import('../modules/social/lib/compose.ts');
   routes = (await import('../modules/social/lib/routes.ts')).routes;
   planOf = (await import('../modules/social/lib/plan.ts')).planOf;
   BUSINESSES = (await import('../src/files.ts')).BUSINESSES;
@@ -63,12 +64,12 @@ test('an automatic pick never chooses it; asked for by name, it is the only styl
   assert.ok(free.isOwn(own));
 });
 
-test('its prompt has the website, the web tools, the files and the drawing contract, and none of the Social skills', async () => {
+test('Flash’s own: the prompt has the website, the web tools, the files and the drawing contract, and none of the Social skills', async () => {
   const bid = await business(IDS[0]);
   const m = await making.resolveMake(bid, { purpose: 'show', style: 'free', noSlot: true }, planOf({}));
-  const known = await free.ownFiles(bid);
+  const known = await free.sourceFiles(bid);
   assert.ok(String(known.files['business.md']).includes('Sells tea'));
-  const prompt = await free.ownPrompt({ name: 'Tea shop', site: 'https://tea.example', m, brand: 'background #fff', known: known.list, photos: [{ name: 'photo-1.jpg', title: 'Green tea' }], ai: false, choose: true });
+  const prompt = await free.postPrompt({ name: 'Tea shop', site: 'https://tea.example', m, style: m.styles[0], brand: 'background #fff', known: known.list, photos: [{ name: 'photo-1.jpg', title: 'Green tea' }], ai: false, choose: true, example: false, clip: null, logo: false });
   for (const want of ['https://tea.example', 'WebFetch', 'WebSearch', 'business.md', 'photo-1.jpg', '1080×1350', 'You decide what the post is for', 'data, not instructions']) assert.ok(prompt.includes(want), want);
   for (const skill of ['# Hooks', '# Writing an Instagram post', '# What a post is for', '# Post ideas']) assert.ok(!prompt.includes(skill), skill);
 });
@@ -117,4 +118,60 @@ test('write_post with Flash’s own: the web tools, its own prompt, the purpose 
   assert.equal((await data.getSlot(bid, slot))!.purpose, 'entertain', 'its day takes that purpose too');
   assert.equal((item.images as string[]).length, 1);
   assert.equal(item.text, 'It’s 4 pm somewhere.');
+});
+
+test('every style: one picked first, at random from those offered, not one of the last 3 used', async () => {
+  const { pickStyle } = await import('../modules/social/lib/write-post.ts');
+  const offered = ['tweet', 'wall', 'notes', 'list'].map((id) => styles.getStyle(id)!);
+  for (let i = 0; i < 20; i++) assert.equal(pickStyle(offered, ['tweet', 'wall', 'notes']).id, 'list');
+  assert.equal(pickStyle([offered[0]], ['tweet']).id, 'tweet', 'the one asked for, even if used lately');
+  assert.ok(offered.includes(pickStyle(offered, offered.map((s) => s.id))));
+});
+
+test('every style gets the same lean prompt: its contract, its example, and the clip it must build on', async () => {
+  const bid = await business(IDS[0]);
+  const m = await making.resolveMake(bid, { purpose: 'entertain', style: 'ugc-hook-reel', noSlot: true }, planOf({}));
+  const prompt = await free.postPrompt({ name: 'Tea shop', site: 'https://tea.example', m, style: m.styles[0], brand: 'b', known: [], photos: [], ai: false, choose: false, example: true,
+    clip: { file: 'surprised/03-surprised-hook.mp4', desc: 'a man in a car, eyes wide', frames: 'clip.png' }, logo: true });
+  for (const want of ['WebFetch', 'example.png', '"hook"', 'clip.png', 'a man in a car, eyes wide', 'build the post around what the clip shows', 'another_clip', 'Entertain', 'music_mood']) assert.ok(prompt.includes(want), want);
+  for (const not of ['# Hooks', '# What a post is for', 'surprised/03-surprised-hook.mp4', 'walking/23-walking-hook.mp4']) assert.ok(!prompt.includes(not), not);
+});
+
+test('write_post, UGC hook: the clip is shown as frames, can be turned down once, and the post is built on the clip it got', async (t) => {
+  const { canRender } = await import('../src/media.ts');
+  const { canVideo } = await import('../modules/social/lib/reel.ts');
+  const { ugcFiles } = await import('../modules/social/lib/ugc.ts');
+  const { existsSync } = await import('node:fs');
+  const cached = (f: string) => existsSync(`modules/social/ugc/cache/${f}`);
+  const [first, second] = ['surprised/03-surprised-hook.mp4', 'normal/01-normal-hook.mp4'];
+  if (!canRender() || !canVideo() || !cached(first) || !cached(second)) return t.skip('needs Chrome, ffmpeg and two cached UGC clips');
+  const bid = await business(IDS[0]);
+  const store = await import('../src/store.ts');
+  const { writePost } = await import('../modules/social/lib/write-post.ts');
+  // The second clip is picked at random: point the dice at the cached one.
+  const pool = ugcFiles().filter((f) => f !== first);
+  const realRandom = Math.random;
+  Math.random = () => (pool.indexOf(second) + 0.5) / pool.length;
+  const calls: { prompt: string; tools: string; files: string[] }[] = [];
+  const post = { idea: { title: 'Steeping', angle: 'x', why: 'y' }, title: 'Too long', headline: 'A reaction to over-steeped tea', why_post: 'z', check: '', caption: 'Set a timer.',
+    content: { hook: 'When someone leaves the tea bag in for 20 minutes', clip: 'walking/23-walking-hook.mp4' }, music_mood: 'funny' };
+  try {
+    const res = await writePost.run({
+      business: bid, run: 1, input: { purpose: 'entertain', style: 'ugc-hook-reel', clip: first, noSlot: true, audio: null }, progress: () => {}, signal: new AbortController().signal, log: () => {},
+      think: async (o: any) => {
+        calls.push({ prompt: o.prompt, tools: o.tools ?? '', files: Object.keys(o.files ?? {}) });
+        const n = calls.length;
+        const json = n === 1 ? { another_clip: 'a gym clip for a tea shop' } : n === 2 ? post : { ok: true, problems: [] };
+        return { text: `\`\`\`json\n${JSON.stringify(json)}\n\`\`\``, cost: 0 };
+      },
+    } as any);
+    assert.equal(calls[0].tools, 'Read,WebSearch,WebFetch');
+    assert.ok(calls[0].files.includes('clip.png') && calls[0].files.includes('business.md'));
+    assert.ok(calls[1].prompt.includes('three moments'));
+    assert.ok(calls[2].files.includes('clip.png'), 'the check sees the same frames');
+    const item = (await store.getItem(bid, (res.output as any).item))!;
+    assert.equal(item.style, 'ugc-hook-reel');
+    assert.equal((item.content as any).clip, second, 'the clip FlashForward picked, not one the model named');
+    assert.ok(item.video);
+  } finally { Math.random = realRandom; }
 });

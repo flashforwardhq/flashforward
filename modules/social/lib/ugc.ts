@@ -13,3 +13,6 @@ export const ugcPath = ugc.path;
 export const ugcList = ugc.list;
 /** Full catalog of UGC clips with preview URLs and descriptions, for the dashboard picker. */
 export const ugcCatalog = ugc.catalog;
+/** A clip at random for a post (skipping recent ones), and what a clip shows. */
+export const ugcPick = ugc.pick;
+export const ugcDescribe = ugc.describe;

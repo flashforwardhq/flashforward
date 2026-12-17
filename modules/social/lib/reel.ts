@@ -396,6 +396,21 @@ export async function clipStill(bid: number, clip: string, outRel: string): Prom
   return outRel;
 }
 
+/** Three stills from a clip (near the start, the middle and the end) side by side in one picture, so the model sees
+ *  what the clip does, not only one moment. A GIF works the same. */
+export async function clipFrames(bid: number, clip: string, outRel: string): Promise<string> {
+  const { seconds } = await probe(clip);
+  const out = pathIn(bid, outRel);
+  mkdirSync(dirname(out), { recursive: true });
+  const at = [0.12, 0.5, 0.88].map((f) => Math.max(0, seconds * f));
+  const args = ['-v', 'error', '-y'];
+  for (const t of at) args.push('-ss', t.toFixed(2), '-i', clip);
+  const scale = at.map((_, i) => `[${i}:v]scale=-2:640,setsar=1[f${i}]`).join(';');
+  args.push('-filter_complex', `${scale};[f0][f1][f2]hstack=inputs=3`, '-frames:v', '1', out);
+  await ffmpeg(args, 30_000);
+  return outRel;
+}
+
 /** A still from the video (for its thumbnail in the dashboard), inside the business folder. */
 export function posterOf(bid: number, videoRel: string, outRel: string, at = 1): Promise<string> {
   return new Promise((resolve, reject) => {

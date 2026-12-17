@@ -10,13 +10,13 @@ import { makeImage, imageMaker, listPhotos, canRender, noRenderMessage } from '.
 import { logoOf } from './logo.ts';
 import { PURPOSE, planOf } from './plan.ts';
 import * as data from './data.ts';
-import { clipStill } from './reel.ts';
-import { getStyle, clipPathFor, kitFor, layout, draw, drawReel, adPictureOf, adPrompt } from './styles.ts';
+import { clipFrames } from './reel.ts';
+import { getStyle, clipPathFor, kitFor, layout, draw, drawReel, adPictureOf, adPrompt, pickClip, clipDescription, isClipStyle, type Style } from './styles.ts';
 import { pickIgAudio, bakeReelAudio, type IgAudioTrack } from './audio.ts';
 import { DAY, brief, work, lastJson } from './shared.ts';
-import { moveIdea, makePrompt, checkPrompt, resolveMake, brandLine } from './making.ts';
+import { moveIdea, checkPrompt, resolveMake, brandLine } from './making.ts';
 import { noteChoice } from './lessons.ts';
-import { isOwn, ownFiles, ownPrompt, chosenPurpose, OWN } from './free.ts';
+import { isOwn, sourceFiles, exampleOf, postPrompt, chosenPurpose, type Clip } from './compose.ts';
 
 export const writePost: Step = {
   label: 'Making a post',
@@ -36,41 +36,64 @@ export const writePost: Step = {
     ctx.progress(out);
     const { text } = await brief(bid, String(ctx.input.replace ?? ''));
     const lib = listPhotos(bid).slice(0, 12);
-    const files: Record<string, Buffer> = {};
+    const files: Record<string, Buffer | string> = {};
     for (const ph of lib) try { files[basename(ph.file)] = readFileSync(pathIn(bid, ph.file)); } catch { /* gone */ }
     const ai = !!(await imageMaker(bid));
     const mine = (await store.listItems(bid)).filter((i) => i.tool === 'social' && i.styleName && i.status !== 'discarded');
-    const recent = mine.slice(-3).map((i) => String(i.styleName));
-    // Clips the last 10 posts used go to the back of the list, and each day gets its own order, so Flash doesn't pick the same clip every time.
     const usedClips = [...new Set(mine.slice(-10).map((i) => String((i.content as any)?.clip ?? '').trim()).filter(Boolean))];
-    const clipSeed = `${bid}-${m.slot?.id ?? Date.now()}`;
-    // A real photo is due when the library has some and the last 2 posts showed none (or the first-posts batch asks).
-    const lastTwo = mine.slice(-2);
-    const showedPhoto = (i: any) => ((i.assets as string[] | undefined) ?? []).some((a) => String(a).startsWith('library/'));
-    const photoDue = lib.length > 0 && (!!ctx.input.photo || (lastTwo.length === 2 && !lastTwo.some(showedPhoto)));
-    const again = ctx.input.replace ? `\n\nThe owner asked for this post again ${ctx.input.style ? `in the style “${m.styles[0]?.name}”` : 'with another ending'}: same idea, made fresh. It replaces the earlier version, so it isn't a repeat.` : '';
-    // A follow-up on the owner's comment (src/followup.ts) passes what the new version must do differently.
-    const direction = ctx.input.direction ? `\n\nThe owner commented on the last version of this post, and Flash decided the new one must: “${String(ctx.input.direction).slice(0, 800)}”. Follow it.` : '';
-    // Flash's own (lib/free.ts): the real website and the web, what FlashForward knows as files, and no rules beyond drawing.
+
+    // One style per post, decided before anything is written: the one asked for, else one at random from those that
+    // fit (not one of the last 3 used). The model then makes the post for that style (lib/compose.ts).
+    const style = pickStyle(m.styles, mine.slice(-3).map((i) => String(i.style ?? '')));
+    m.styles = [style];
+    out.style = style.name;
     const own = isOwn(m);
     const choose = own && !!ctx.input.choose;
-    const known = own ? await ownFiles(bid, String(ctx.input.replace ?? '')) : null;
+    const known = await sourceFiles(bid, String(ctx.input.replace ?? ''), { logo: own });
+    Object.assign(files, known.files);
+    const example = own ? null : exampleOf(bid, style);
+    if (example) files['example.png'] = example;
+    const id = store.newId('r');
+    const dir = `social/posts/${id}`;
+
+    // A clip style: the clip is picked at random (not one used lately) and the model sees frames from it first.
+    let clip: Clip | null = null;
+    const avoidClips = [...usedClips];
+    const takeClip = async (n: number) => {
+      const file = n === 1 && ctx.input.clip ? String(ctx.input.clip) : pickClip(style.maker, avoidClips);
+      if (!file) throw new Error(`There are no clips on this computer for “${style.name}”.`);
+      out.items.push({ k: 'row', id: `clip-${n}`, label: `Looking at the clip: ${clipDescription(style.maker, file) || file}`.slice(0, 120), tool: 'Clip', status: 'run' }); ctx.progress(out);
+      const path = await clipPathFor(style.maker, file, ctx.signal);
+      if (!path) throw new Error(`The clip “${file}” isn’t in the library.`);
+      const frames = await clipFrames(bid, path, `${dir}/clip-frames-${n}.png`);
+      files['clip.png'] = readFileSync(pathIn(bid, frames));
+      clip = { file, desc: clipDescription(style.maker, file), frames: 'clip.png' };
+      out.items.at(-1).status = 'ok'; ctx.progress(out);
+    };
+    if (isClipStyle(style)) await takeClip(1);
+
     const photoList = lib.map((x) => ({ name: basename(x.file), title: x.title }));
-    const ownAsk = async () => ownPrompt({ name: b.name, site: b.site ?? null, m, brand: brandLine(p), known: known?.list ?? [], photos: photoList, ai, choose });
-    const r = own
-      ? await work(ctx, { prompt: (await ownAsk()) + again + direction, tools: 'Read,WebSearch,WebFetch', files: { ...files, ...known!.files } }, () => {}, out)
-      : await work(ctx, { prompt: (await makePrompt(text, m, photoList, ai, recent, brandLine(p), { photoDue, logo: !!logoOf(bid), usedClips, clipSeed })) + again + direction, tools: 'Read', files }, () => {}, out);
-    const post = lastJson(r.text);
-    if (!post?.content || !post?.caption) throw new Error(r.error || 'Claude didn’t write a post this time.');
-    if (own) {
-      post.style = OWN;
-      // The owner left the purpose to Flash: the post (and its day) takes the one it chose.
-      const pick = choose ? chosenPurpose(post.purpose) : null;
-      if (pick) { m.purpose = pick; if (m.ending === pick) m.ending = ''; if (m.slot) await data.setSlot(bid, m.slot.id, { purpose: pick }); }
+    const again = ctx.input.replace ? `\n\nThe owner asked for this post again ${ctx.input.style ? `in the style “${style.name}”` : 'with another ending'}: same idea, made fresh. It replaces the earlier version, so it isn't a repeat.` : '';
+    // A follow-up on the owner's comment (src/followup.ts) passes what the new version must do differently.
+    const direction = ctx.input.direction ? `\n\nThe owner commented on the last version of this post, and Flash decided the new one must: “${String(ctx.input.direction).slice(0, 800)}”. Follow it.` : '';
+    const ask = async () => (await postPrompt({ name: b.name, site: b.site ?? null, m, style, brand: brandLine(p), known: known.list, photos: photoList,
+      ai, choose, example: !!example, clip, logo: !!logoOf(bid) })) + again + direction;
+    let r = await work(ctx, { prompt: await ask(), tools: 'Read,WebSearch,WebFetch', files }, () => {}, out);
+    let post = lastJson(r.text);
+    // The model may turn a clip down once (it can't work for this business): another one at random, and again.
+    if (clip && post?.another_clip && !post?.content) {
+      out.items.push({ k: 'note', text: `That clip doesn’t fit: ${String(post.another_clip).slice(0, 120)}. Trying another.` }); ctx.progress(out);
+      avoidClips.push((clip as Clip).file);
+      await takeClip(2);
+      r = await work(ctx, { prompt: await ask(), tools: 'Read,WebSearch,WebFetch', files }, () => {}, out);
+      post = lastJson(r.text);
     }
-    const style = m.styles.find((s) => s.id === post.style) ?? (m.styles.length === 1 ? m.styles[0] : null);
-    if (!style) throw new Error(`Claude picked a style that isn’t offered (“${String(post.style).slice(0, 40)}”).`);
-    out.style = style.name;
+    if (!post?.content || !post?.caption) throw new Error(r.error || 'Claude didn’t write a post this time.');
+    if (clip) post.content.clip = (clip as Clip).file;
+    post.style = style.id;
+    // The owner left the purpose to Flash: the post (and its day) takes the one it chose.
+    const pick = choose ? chosenPurpose(post.purpose) : null;
+    if (pick) { m.purpose = pick; if (m.ending === pick) m.ending = ''; if (m.slot) await data.setSlot(bid, m.slot.id, { purpose: pick }); }
 
     // The idea, when the day had none (or when created directly without a saved idea yet).
     let idea = m.idea?.id ? m.idea : null;
@@ -81,8 +104,6 @@ export const writePost: Step = {
       if (m.slot) await data.setSlot(bid, m.slot.id, { idea_id: id, state: 'idea' });
     }
 
-    const id = store.newId('r');
-    const dir = `social/posts/${id}`;
     // Pictures: product photos the content names, and AI pictures made here with your key.
     const assets: string[] = [];
     const named = JSON.stringify(post.content);
@@ -156,7 +177,7 @@ export const writePost: Step = {
     let finalContent = content;
     try { await layout(style, finalContent, kit); } catch (e: any) {
       out.items.push({ k: 'note', text: `Fixing the content: ${e.message}` }); ctx.progress(out);
-      const fix = await ctx.think({ prompt: `${own ? await ownAsk() : await makePrompt(text, { ...m, styles: [style] }, [], false, [], brandLine(p), { usedClips, clipSeed })}\n\nYou wrote this content for the style "${style.id}":\n${JSON.stringify(finalContent)}\n\nIt didn't fit: ${e.message}\nAnswer with the corrected JSON block (same shape as above, same pictures).` });
+      const fix = await ctx.think({ prompt: `${await ask()}\n\nYou wrote this content for the style "${style.id}":\n${JSON.stringify(finalContent)}\n\nIt didn't fit: ${e.message}\nAnswer with the corrected JSON block (same shape as above, same pictures).` });
       const fixed = lastJson(fix.text);
       if (!fixed?.content) throw new Error(`The content didn’t fit the style: ${e.message}`);
       await keepAd(finalContent, fixed.content);
@@ -170,19 +191,15 @@ export const writePost: Step = {
     // Flash looks at the slides before you do.
     out.stage = 'check'; out.items.push({ k: 'row', id: 'check', label: 'Looking over the slides', tool: 'Check', status: 'run' }); ctx.progress(out);
     let check: { ok: boolean | null; problems: string[]; fixed: boolean } = { ok: null, problems: [], fixed: false };
-    const runCheck = async (slides: string[], content: any, cap: string, stillSuffix = '') => {
-      const slideFiles: Record<string, Buffer> = {};
+    const runCheck = async (slides: string[], content: any, cap: string, _again = '') => {
+      const slideFiles: Record<string, Buffer | string> = {};
       for (const f of slides) slideFiles[basename(f)] = readFileSync(pathIn(bid, f));
-      let still = '';
-      if (style.maker === 'clip' || style.maker === 'ugc-clip') {
-        try {
-          const clip = await clipPathFor(style.maker, String(content?.clip ?? ''), ctx.signal);
-          if (clip) { still = await clipStill(bid, clip, `${dir}/clip-still${stillSuffix}.png`); slideFiles[basename(still)] = readFileSync(pathIn(bid, still)); }
-        } catch (e: any) { out.warn.push(`Flash couldn’t look at the clip (${String(e.message).slice(0, 100)}).`); }
-      }
-      const cr = await ctx.think({ prompt: await checkPrompt(text, { purpose: m.purpose, ending: m.ending, style, content, caption: cap, slides: slides.map((f) => basename(f)), still: still ? basename(still) : undefined, handle: kit.handle, usedClips }), tools: 'Read', files: slideFiles });
+      // The check sees the same frames from the clip as the writer did.
+      if (clip && files['clip.png']) slideFiles['clip.png'] = files['clip.png'];
+      const cr = await ctx.think({ prompt: await checkPrompt(text, { purpose: m.purpose, ending: m.ending, style, content, caption: cap, slides: slides.map((f) => basename(f)), frames: clip ? 'clip.png' : undefined, handle: kit.handle }), tools: 'Read', files: slideFiles });
       const cj = lastJson(cr.text);
       if (!cj) throw new Error(cr.error || 'no answer');
+      if (clip && cj.content && typeof cj.content === 'object') cj.content.clip = (clip as Clip).file;
       return cj;
     };
     try {
@@ -276,7 +293,7 @@ export const writePost: Step = {
     writeFile(bid, `${dir}/caption.txt`, `${caption}\n`);
     writeFile(bid, `${dir}/post.json`, JSON.stringify({ idea, purpose: m.purpose, ending: m.ending, slot: m.slot, style: style.id, ...post, content: finalContent, caption, check, ...(reel ? { reel } : {}), ...(audio ? { audio } : {}) }, null, 2));
     const title = String(post.title || idea?.title || 'Post').slice(0, 120);
-    const clip = (x: any, n: number) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+    const cut = (x: any, n: number) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
     const replaceOld = ctx.input.replace ? await store.getItem(bid, String(ctx.input.replace)) : null;
     const savedTargets = Array.isArray((replaceOld as any)?.targets) ? (replaceOld as any).targets : undefined;
     await store.putItem(bid, {
@@ -291,7 +308,7 @@ export const writePost: Step = {
       purpose: m.purpose, ending: m.ending, slot: m.slot?.id ?? null, style: style.id, styleName: style.name, content: finalContent, assets, check, redo: true,
       when: m.slot ? `Goes up ${DAY(m.slot.day)}, ${m.slot.at}` : undefined,
       // Ready for you's panel: the heading, why this post, and anything to check first (decided 2026-11-30).
-      sum: { headline: clip(post.headline || title, 90), why: clip(post.why_post || (Array.isArray(post.why) ? post.why[0]?.detail : ''), 320), check: clip(post.check, 260) },
+      sum: { headline: cut(post.headline || title, 90), why: cut(post.why_post || (Array.isArray(post.why) ? post.why[0]?.detail : ''), 320), check: cut(post.check, 260) },
     });
     if (m.slot && m.displace) await moveIdea(bid, m.displace, m.slot);
     if (idea) await store.setIdea(bid, idea.id, { status: 'used', item_id: id });
@@ -311,3 +328,11 @@ export const writePost: Step = {
     return { summary: `Made a ${style.name} ${reel ? `Reel (${reel.length} s)` : 'post'}: “${title}”`, output: out };
   },
 };
+
+/** The post's style: the only one offered, else one at random from those offered, not one of the last 3 used. */
+export function pickStyle(offered: Style[], recent: string[], rand = Math.random): Style {
+  if (offered.length === 1) return offered[0];
+  const fresh = offered.filter((s) => !recent.includes(s.id));
+  const from = fresh.length ? fresh : offered;
+  return from[Math.floor(rand() * from.length)];
+}

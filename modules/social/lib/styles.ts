@@ -9,8 +9,8 @@ import { basename } from 'node:path';
 import { SANS, SERIF, REEL_H, W, lookFor, brandMark, type Kit } from '../styles/kit.ts';
 import { logoOf } from './logo.ts';
 import { canVideo, renderReel, renderMeme, renderOverlayClip, posterOf, lengthOf, probe, musicFor, type Scene } from './reel.ts';
-import { memeFiles, memeList, memePath, memeCatalog } from './memes.ts';
-import { ugcFiles, ugcList, ugcPath, ugcCatalog } from './ugc.ts';
+import { memeFiles, memePath, memeCatalog, memePick, memeDescribe } from './memes.ts';
+import { ugcFiles, ugcPath, ugcCatalog, ugcPick, ugcDescribe } from './ugc.ts';
 import { PURPOSES, type Purpose, type PlanSettings, type Ending } from './plan.ts';
 
 export const STYLES_DIR = join(ROOT, 'modules', 'social', 'styles');
@@ -128,16 +128,20 @@ export function clipCatalogFor(maker: string) {
   return [];
 }
 
-/** The style's skill: how to write for it (and, for an ad-picture style, how to brief its picture; for a clip style, the clips). */
-export async function writeGuide(id: string, opts: { excludeClips?: string[]; seed?: string } = {}) {
-  const maker = getStyle(id)?.maker;
-  const clipOpts = { exclude: opts.excludeClips, seed: opts.seed };
-  const clips = maker === 'clip'
-    ? `Meme clips you can use, by mood (pick one by its file name; you can't watch them, so go by the mood and the name. Flash's check sees a still of the one you pick):\n${memeList(clipOpts)}`
-    : maker === 'ugc-clip'
-      ? `UGC creator clips you can use, by vibe (pick one by its file name and description—match the creator look and setting to the post's audience. Flash's check sees a still of the one you pick):\n${ugcList(clipOpts)}`
-      : '';
-  return [read(id, 'write.md'), read(id, 'picture.md'), clips].filter(Boolean).join('\n\n');
+/** The style's contract: what it looks like, its fields and limits, examples of the shape (write.md), and for an
+ *  ad-picture style how to brief its picture (picture.md). No writing advice: the model decides the post. */
+export async function styleGuide(id: string) {
+  return [read(id, 'write.md'), read(id, 'picture.md')].filter(Boolean).join('\n\n');
+}
+
+/** Clip styles: the post's clip is picked here at random (skipping `avoid`), never by the model from a list.
+ *  The model is shown frames from it and builds the post around what it shows. */
+export const isClipStyle = (s: Pick<Style, 'maker'>) => s.maker === 'clip' || s.maker === 'ugc-clip';
+export function pickClip(maker: string, avoid: string[] = [], rand = Math.random) {
+  return maker === 'ugc-clip' ? ugcPick(avoid, rand) : maker === 'clip' ? memePick(avoid, rand) : '';
+}
+export function clipDescription(maker: string, file: string) {
+  return maker === 'ugc-clip' ? ugcDescribe(file) : maker === 'clip' ? memeDescribe(file) : '';
 }
 
 /** Shapes the image models take. */

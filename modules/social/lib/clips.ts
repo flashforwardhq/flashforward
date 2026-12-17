@@ -87,5 +87,17 @@ export function clipLibrary(folder: string, label: string) {
     });
   }
 
-  return { dir, files, moodOf, path, list, catalog };
+  /** A clip at random, skipping `avoid` (recently used, or already turned down) while any other is left. */
+  function pick(avoid: string[] = [], rand = Math.random): string {
+    const all = files();
+    const skip = new Set(avoid);
+    const pool = all.filter((f) => !skip.has(f));
+    const from = pool.length ? pool : all;
+    return from.length ? from[Math.floor(rand() * from.length)] : '';
+  }
+
+  /** What a clip shows, from index.json (empty when it has no description). */
+  const describe = (file: string) => String(index().find((x) => x.file === file)?.desc ?? '').trim();
+
+  return { dir, files, moodOf, path, list, catalog, pick, describe };
 }
