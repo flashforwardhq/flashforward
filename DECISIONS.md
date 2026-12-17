@@ -8,6 +8,7 @@ How to add one: date, the decision in plain words, **Why**, and where it's built
 
 ## 2026-12-17
 
+- **Switching the agent CLI keeps SEO setup done where it can, and says why when it can't.** SEO keeps the Chrome check per agent and Keyword Planner per browser profile, counts the app's Chrome check for the chosen agent, and a setup task reopened by a switch says "You switched the agent to …" in its chat. Re-checking quietly on a switch (and picking the remembered Ads account by itself) is later, only if the Planner question keeps coming back. **Why:** switching from Antigravity to Claude Code reopened "Get your computer ready" and "Connect Google" as brand-new tasks with no reason, asking for work already done; switching back closed them again. *Built: SEO 1.24.1.*
 - **The card in Ready for you never shows a website preview:** it stays short (what changes, why, the buttons, and a
   warning when the site wouldn't build). The preview is in the panel behind "See exact changes": one picture, close up on
   what changed, with a Before / After switch, then the words, then everything else (phone, Google, code) in closed rows.

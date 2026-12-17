@@ -4,6 +4,16 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a check, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.24.1 (2026-12-19)
+
+**Switching the agent CLI no longer reopens finished setup tasks for no reason.**
+- The Chrome check is kept for each agent and Keyword Planner's connection for each browser profile, so switching the
+  agent and back finds them done again.
+- "Flash can use the connected Chrome" counts the app's own Chrome check for the chosen agent (Settings → Agent and
+  Chrome) when SEO hasn't run its own for that agent, so it's never asked twice.
+- When a setup task does come back because the agent changed, its chat says so ("You switched the agent to Claude
+  Code…") instead of "It was disconnected".
+
 ## 1.24.0 (2026-12-17)
 
 **See a website change before you approve it** (owner's call, 2026-12-17). Ready for you showed the new words and the

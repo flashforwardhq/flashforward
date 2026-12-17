@@ -404,7 +404,7 @@ export const setupFlows: Record<string, Flow> = {
       h = x.h; S = x.S;
       const g = groupOf(x.data, t);
       for (const s of g?.steps ?? []) if (s.done) W.told.add(`${t.id}:${s.id}`);
-      h.tell(t, `**${t.title}**\n\n${t.sub ?? ''}\n\nOne step at a time. I check each one really works before we move on. Ask me anything along the way.`, { type: 'mod', mod: 'seo', card: 'setup', task: t.id });
+      h.tell(t, `**${t.title}**\n\n${t.back_why && t.status !== 'done' ? t.back_why : t.sub ?? ''}\n\nOne step at a time. I check each one really works before we move on. Ask me anything along the way.`, { type: 'mod', mod: 'seo', card: 'setup', task: t.id });
     },
     restore(t, x) {
       h = x.h; S = x.S;
@@ -419,7 +419,7 @@ export const setupFlows: Record<string, Flow> = {
         W.told.delete(`${t.id}:all`);
         for (const s of g.steps) if (!s.done) W.told.delete(`${t.id}:${s.id}`);
         const todo = g.steps.filter((s: any) => !s.done).map((s: any) => `**${s.label}**`).join(' and ');
-        h.tell(t, `This needs doing again: ${todo}. It was disconnected, so I’ve opened it below. The other steps are kept.`, { type: 'mod', mod: 'seo', card: 'setup', task: t.id });
+        h.tell(t, t.back_why ? `This needs doing again: ${todo}. ${t.back_why}` : `This needs doing again: ${todo}. It was disconnected, so I’ve opened it below. The other steps are kept.`, { type: 'mod', mod: 'seo', card: 'setup', task: t.id });
       }
       for (const step of Object.keys(STEP_RUN)) {
         const r = liveRun(step);

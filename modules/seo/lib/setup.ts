@@ -4,15 +4,18 @@
 import { homedir } from 'node:os';
 import * as store from '../../../src/store.ts';
 import { q } from '../../../src/db.ts';
-import { defaultAgent, savedAgent, type AgentId } from '../../../src/agents.ts';
+import { AGENTS, defaultAgent, savedAgent, type AgentId } from '../../../src/agents.ts';
 import { getSite, type Site } from './store.ts';
 import { getSettings, prefsDone, existingDone, kitDone, type BacklinkSettings } from './backlinks.ts';
 
 type StepDef = { id: string; label: string; done: (s: Site, x: Extra) => boolean; note?: (s: Site, x: Extra) => string };
 type Group = { id: string; title: string; sub: string; unblocks: string; mins: number; conns?: string[]; position: number; ready?: (x: Extra) => boolean; steps: StepDef[] };
-type Extra = { pages: number; gscOn: boolean; websiteOn: boolean; agent: AgentId; bl: BacklinkSettings; hasKeywords: boolean };
+type Extra = { pages: number; gscOn: boolean; websiteOn: boolean; agent: AgentId; chromeOn: boolean; bl: BacklinkSettings; hasKeywords: boolean };
 
 const ok = (s: Site, id: string) => !!s.checks?.[id]?.ok;
+/** This agent's own Chrome check, if it was run with it (store.ts keeps one per agent). */
+const chromeCheck = (s: Site, x: Extra) => (s.checks.claude_chrome?.agent ?? 'claude') === x.agent ? s.checks.claude_chrome : undefined;
+const plannerProfileOf = (x: Extra) => (x.agent === 'claude' ? 'claude' : 'dedicated');
 export const GROUPS: Group[] = [
   {
     id: 'computer', title: 'Get your computer ready for SEO & AEO', position: 20, mins: 5,
@@ -20,8 +23,10 @@ export const GROUPS: Group[] = [
     unblocks: 'Keyword Planner, Search Console in Chrome, and AI answers for free',
     steps: [
       { id: 'claude_chrome', label: 'Flash can use the connected Chrome',
-        done: (s, x) => ok(s, 'claude_chrome') && (s.checks.claude_chrome?.agent ?? 'claude') === x.agent,
-        note: (s, x) => (s.checks.claude_chrome?.agent ?? 'claude') === x.agent ? s.checks.claude_chrome?.note ?? '' : '' },
+        // Its own check for this agent decides; without one, the app's Chrome check for it counts (1.24.1): choosing
+        // the agent in Settings already checked its Chrome, so switching agents doesn't ask for the same thing twice.
+        done: (s, x) => { const c = chromeCheck(s, x); return c ? !!c.ok : x.chromeOn; },
+        note: (s, x) => { const c = chromeCheck(s, x); return c ? c.note ?? '' : x.chromeOn ? `Chrome connected for ${AGENTS[x.agent].name}` : ''; } },
       { id: 'debug_chrome', label: 'Debug Chrome opens Google and ChatGPT, logged out', done: (s) => ok(s, 'debug_chrome'), note: (s) => s.checks.debug_chrome?.note ?? '' },
     ],
   },
@@ -44,7 +49,7 @@ export const GROUPS: Group[] = [
       { id: 'gsc', label: 'Google Search Console', done: (s, x) => !!s.gsc_property && (s.gsc_via === 'chrome' || x.gscOn),
         note: (s) => s.gsc_property ? `${s.gsc_property} · ${s.gsc_via === 'key' ? 'by key' : 'in Chrome'}` : '' },
       { id: 'planner', label: 'Google Keyword Planner in Chrome',
-        done: (s, x) => ok(s, 'planner') && (!s.checks.planner.profile || s.checks.planner.profile === (x.agent === 'claude' ? 'claude' : 'dedicated')),
+        done: (s, x) => ok(s, 'planner') && (!s.checks.planner.profile || s.checks.planner.profile === plannerProfileOf(x)),
         note: (s) => s.checks.planner?.note ?? '' },
     ],
   },
@@ -75,7 +80,20 @@ async function extra(bid: number): Promise<Extra> {
     getSettings(bid),
     q(`SELECT EXISTS (SELECT 1 FROM seo_keywords WHERE business_id = $1 AND status = 'target') AS ok`, [bid]),
   ]);
-  return { pages: p.n, gscOn: conns.some((c) => c.id === 'gsc'), websiteOn: conns.some((c) => c.id === 'website'), agent: agent?.id ?? defaultAgent(), bl, hasKeywords: !!kw?.ok };
+  return { pages: p.n, gscOn: conns.some((c) => c.id === 'gsc'), websiteOn: conns.some((c) => c.id === 'website'), agent: agent?.id ?? defaultAgent(),
+    chromeOn: agent?.browser === 'connected', bl, hasKeywords: !!kw?.ok };
+}
+
+/** Why a finished setup task came back, when it's because the agent CLI changed (1.24.1): it works in another
+ *  browser, so the steps tied to the browser need checking there once. Empty for anything else. */
+function whyBack(group: string, steps: { id: string; done: boolean; label: string }[], site: Site, x: Extra) {
+  const name = AGENTS[x.agent].name;
+  const moved = steps.filter((st) => !st.done && (
+    st.id === 'claude_chrome' && !!site.checks.claude_chrome && !chromeCheck(site, x)
+    || st.id === 'planner' && !!site.checks.planner?.profile && site.checks.planner.profile !== plannerProfileOf(x)));
+  if (!moved.length || moved.length < steps.filter((st) => !st.done).length) return '';
+  const what = moved.map((st) => st.id === 'planner' ? 'Keyword Planner' : 'Chrome').join(' and ');
+  return `You switched the agent to ${name}. It works in ${x.agent === 'claude' ? 'your own Chrome' : 'FlashForward’s own Chrome'}, so ${what} needs checking there once. Everything else is kept${group === 'google' ? ', and the Ads account you chose before is the one to pick' : ''}.`;
 }
 
 /**
@@ -104,7 +122,10 @@ export async function syncSetup(bid: number) {
       t = { id, status: 'open' };
     }
     if (t && all && t.status !== 'done') { await store.setTask(bid, t.id, 'done', steps.map((s) => s.note).filter(Boolean).join(' · ').slice(0, 300)); t.status = 'done'; setupDone?.(bid); }
-    if (t && !all && t.status === 'done') await store.setTask(bid, t.id, 'open'); // something stopped working: the task comes back
+    if (t && !all && t.status === 'done') { // something stopped working: the task comes back, saying why
+      await store.setTask(bid, t.id, 'open');
+      await store.patchTask(bid, t.id, { back_why: whyBack(g.id, steps, site, x) });
+    }
     out.push({ id: g.id, title: g.title, task: t?.id ?? '', status: t?.status ?? '', steps, done: all });
   }
   return out;
