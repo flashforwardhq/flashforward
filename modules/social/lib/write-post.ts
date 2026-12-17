@@ -48,7 +48,7 @@ export const writePost: Step = {
     m.styles = [style];
     out.style = style.name;
     const own = isOwn(m);
-    const choose = own && !!ctx.input.choose;
+    const choose = !!ctx.input.choose;
     const known = await sourceFiles(bid, String(ctx.input.replace ?? ''), { logo: own });
     Object.assign(files, known.files);
     const example = own ? null : exampleOf(bid, style);

@@ -85,9 +85,31 @@ test('Create post with Flash’s own needs no idea or purpose, and leaves both t
   await routes.create!(bid, { style: 'free', when: 'plan' });
   const all = await q(`SELECT input FROM runs WHERE business_id = $1 AND tool = 'social' AND step = 'write_post' ORDER BY id`, [bid]);
   assert.equal(all[1].input.noSlot, true);
-  // Any other style still needs both.
-  await assert.rejects(routes.create!(bid, { style: 'tweet', purpose: '', when: 'now' }), /Pick what the post is for/);
-  await assert.rejects(routes.create!(bid, { style: 'tweet', purpose: 'teach', when: 'now' }), /Write an idea/);
+});
+
+test('Create post, style first: any style needs no idea or purpose; a chosen clip goes through, an unknown one is refused', async () => {
+  const bid = await business(IDS[1]);
+  const { ugcFiles } = await import('../modules/social/lib/ugc.ts');
+  const clip = ugcFiles()[0];
+  await routes.create!(bid, { style: 'tweet', purpose: '', when: 'now' });
+  await routes.create!(bid, { style: 'ugc-hook-reel', clip, when: 'now' });
+  await routes.create!(bid, { style: 'wall', purpose: 'teach', ideaTitle: 'Steeping times', when: 'plan' });
+  const rows = await q(`SELECT input FROM runs WHERE business_id = $1 AND tool = 'social' AND step = 'write_post' ORDER BY id`, [bid]);
+  assert.equal(rows[0].input.choose, true);
+  assert.equal(rows[1].input.clip, clip);
+  assert.ok(!rows[2].input.choose && rows[2].input.idea, 'an idea and a purpose given: used as they are');
+  await assert.rejects(routes.create!(bid, { style: 'ugc-hook-reel', clip: 'nope/not-a-clip.mp4', when: 'now' }), /isn’t in the library/);
+  await assert.rejects(routes.create!(bid, { style: 'tweet', clip, when: 'now' }), /isn’t in the library/);
+});
+
+test('Let Flash pick, with the purpose left to Flash: any style may carry the post', async () => {
+  const bid = await business(IDS[0]);
+  const p = planOf({});
+  const open = await making.resolveMake(bid, { purpose: 'show', choose: true, noSlot: true }, p);
+  const fixed = await making.resolveMake(bid, { purpose: 'show', noSlot: true }, p);
+  assert.ok(open.styles.length > fixed.styles.length, 'more styles when the purpose is open');
+  assert.ok(fixed.styles.every((s) => s.purposes.includes('show')));
+  assert.ok(!open.styles.some((s) => s.id === 'free' || s.id === 'designed'));
 });
 
 test('write_post with Flash’s own: the web tools, its own prompt, the purpose it chose, and slides drawn as it wrote them', async (t) => {

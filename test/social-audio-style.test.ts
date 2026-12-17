@@ -52,7 +52,6 @@ test('social module registers suggest_ideas step, write_post, and create route',
   assert.equal(social.steps.suggest_ideas.manual, true);
   assert.ok(social.steps.write_post);
   assert.equal(typeof social.routes?.create, 'function');
-  await assert.rejects(() => social.routes!.create(6, {}), /Pick what the post is for/);
   const prompt = suggestIdeasPrompt('Brief', [], 'entertain', '@reel', 'weekend offer', 'Mon Dec 7 2026');
   assert.ok(prompt.includes('weekend offer'));
   assert.ok(prompt.includes('Reel'));

@@ -234,16 +234,18 @@ export async function resolveMake(bid: number, input: any, p: ReturnType<typeof 
   const photosOk = listPhotos(bid).length > 0 || !!(await imageMaker(bid));
   const ideaStyle = idea?.id ? await data.getIdeaStyle(bid, idea.id) : '';
   const spec = String(input.style ?? slot?.style ?? ideaStyle ?? '').trim();
+  // When Flash decides the purpose (input.choose), any style may carry the post.
+  const fits = (s: Style) => !!input.choose || s.purposes.includes(purpose);
   let styles: Style[] = [];
   let forced = false;
   if (spec === '@reel') {
     forced = true;
-    styles = all.filter((s) => s.kind === 'reel' && !p.stylesOff.includes(s.id) && s.purposes.includes(purpose) && (s.pictures !== 'required' || photosOk) && s.id !== input.not);
+    styles = all.filter((s) => s.kind === 'reel' && !p.stylesOff.includes(s.id) && fits(s) && (s.pictures !== 'required' || photosOk) && s.id !== input.not);
     if (!styles.length) styles = all.filter((s) => s.kind === 'reel' && !p.stylesOff.includes(s.id));
     if (!styles.length) styles = all.filter((s) => s.kind === 'reel');
   } else if (spec === '@post') {
     forced = true;
-    styles = all.filter((s) => s.kind !== 'reel' && !ownLayout(s.id) && !p.stylesOff.includes(s.id) && s.purposes.includes(purpose) && (s.pictures !== 'required' || photosOk) && s.id !== input.not);
+    styles = all.filter((s) => s.kind !== 'reel' && !ownLayout(s.id) && !p.stylesOff.includes(s.id) && fits(s) && (s.pictures !== 'required' || photosOk) && s.id !== input.not);
     if (!styles.length) styles = all.filter((s) => s.kind !== 'reel' && s.id !== 'free' && !p.stylesOff.includes(s.id));
   } else if (spec) {
     const s = all.find((x) => x.id === spec);
@@ -251,7 +253,7 @@ export async function resolveMake(bid: number, input: any, p: ReturnType<typeof 
   }
   // "Designed by Flash" (free HTML) only when no named style fits: named styles are tested and look the same every time.
   // "Flash's own" only when it's asked for by name (it has its own prompt: lib/free.ts).
-  if (!styles.length) styles = all.filter((s) => !ownLayout(s.id) && !p.stylesOff.includes(s.id) && s.purposes.includes(purpose) && (s.pictures !== 'required' || photosOk) && s.id !== input.not);
+  if (!styles.length) styles = all.filter((s) => !ownLayout(s.id) && !p.stylesOff.includes(s.id) && fits(s) && (s.pictures !== 'required' || photosOk) && s.id !== input.not);
   // Optional weekly Reel target: steer unpinned slots toward Reels (or away when 0) to hit the target.
   if (!forced && !input.not && p.reelsTarget != null && slot) {
     const mon = mondayOf(new Date(`${slot.day}T12:00:00`));

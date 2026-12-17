@@ -55,8 +55,9 @@ const ui = {
   musicModal: null as null | { itemId: string; query: string; tracks: any[]; loading: boolean; error: string; playingUrl: string; saving?: boolean; req?: number },
   clipModal: null as null | { itemId: string; maker: string; query: string; clips: any[]; loading: boolean; error: string; busyClip: string },
   createModal: null as null | {
-    ideaMode: 'own' | 'list' | 'flash'; ideaId: number; ideaTitle: string; ideaAngle: string;
-    topic: string; suggesting: boolean; suggestions: any[];
+    step: 'style' | 'details'; kind: 'all' | 'post' | 'reel'; picked: boolean;
+    clip: string; clipOpen: boolean; clips: any[]; clipsLoading: boolean; clipQuery: string;
+    ideaId: number; ideaTitle: string;
     purpose: string; ending: string; style: string; note: string;
     when: 'now' | 'custom' | 'plan'; day: string; at: string;
     audio: any; audioQuery: string; audioTracks: any[]; audioLoading: boolean; audioSearched: boolean; audioError: string; audioReq: number; playingUrl: string; busy: boolean;
@@ -1377,63 +1378,98 @@ function clipModalHtml(r?: any) {
     </div></div>`;
 }
 
+/** Create post, style first (decided 2026-12-17): 1. pick a style from its previews; 2. its clip (random, or chosen) and
+ *  anything to steer it, all optional. Flash then comes up with the idea for that style (lib/compose.ts). */
+const CLIP_MAKERS = ['clip', 'ugc-clip'];
+function createStyleCard(s: any, m: any) {
+  const on = m.picked && m.style === s.id;
+  const pv = s.preview ? `<img src="${e(s.preview)}" alt="${e(s.name)}" loading="lazy">`
+    : `<div class="sty-cm">${ic(s.id === '' ? 'refresh' : s.kind === 'reel' ? 'play' : 'sparkle', 26)}<b>${e(s.name)}</b><span>${s.id === '' ? 'Any of the styles below' : s.maker === 'html' ? 'Flash designs every slide' : 'No preview yet'}</span></div>`;
+  return `<button type="button" class="cr-sty${on ? ' on' : ''}${s.usable ? '' : ' off'}" data-act="socCreatePickStyle" data-arg="${e(s.id)}" ${s.usable ? '' : 'disabled'}>
+    <div class="sty-pv${s.kind === 'reel' ? ' is-reel' : ''}">${pv}</div>
+    <div class="cr-sty-b"><b>${e(s.name)}</b><span class="chip ${s.kind === 'reel' ? 'c-purple' : 'c-gray'}">${s.kind === 'reel' ? 'Reel' : 'Post'}</span>
+      <span class="muted sm-t">${e(s.usable ? s.desc : s.makerName)}</span></div>
+  </button>`;
+}
 function createModalHtml() {
   const m = ui.createModal;
   if (!m) return '';
   const d = C.data;
+  const all = ((d.styles ?? []) as any[]).filter((s) => s.usable || s.status === 'ready');
+  const sel = all.find((s: any) => s.id === m.style);
+  const head = (title: string, sub: string) => `<div class="soc-modal-h"><div class="grow"><h3>${title}</h3><span class="muted sm-t">${sub}</span></div>
+        <button class="icon-btn" data-act="socCloseModal" aria-label="Close">${ic('x', 14)}</button></div>`;
+
+  if (m.step === 'style') {
+    const list = all.filter((s: any) => m.kind === 'all' || s.kind === m.kind);
+    const own = list.filter((s: any) => s.id === 'free');
+    const rest = list.filter((s: any) => s.id !== 'free').sort((a: any, b: any) => Number(b.usable) - Number(a.usable));
+    const auto = { id: '', name: 'Let Flash pick', desc: 'One of the styles that fit, at random', kind: m.kind === 'reel' ? 'reel' : 'post', usable: true, maker: 'html', preview: '' };
+    return `<div class="soc-modal-wrap">
+    <div class="soc-modal-bg" data-act="socCloseModal"></div>
+    <div class="soc-modal soc-modal-lg" role="dialog" aria-modal="true">
+      ${head('Create a post', 'Step 1 of 2: pick how it looks. Flash comes up with the post for that style.')}
+      <div class="soc-modal-b">
+        <div class="seg" role="tablist">${([['all', 'All'], ['post', 'Posts'], ['reel', 'Reels']] as const).map(([k, t]) => `<button class="${m.kind === k ? 'on' : ''}" data-act="socCreateKind" data-arg="${k}">${t}</button>`).join('')}</div>
+        <div class="cr-stys">${[...own, auto, ...rest].map((s) => createStyleCard(s, m)).join('')}</div>
+      </div>
+    </div></div>`;
+  }
+
   const purposes = Object.keys(d.purposes);
-  const savedIdeas = (C.S.ideas ?? []).filter((i: any) => i.status === 'new' || i.status === 'liked').slice(0, 20);
-  const selStyle = (d.styles ?? []).find((s: any) => s.id === m.style);
-  const isReel = m.style === '@reel' || selStyle?.kind === 'reel';
-  const showMusic = !!d.igAudio && (isReel || m.style === '');
-  // Flash's own (style `free`) decides the idea and the purpose itself when they're left empty.
-  const own = m.style === 'free';
-  const canSubmit = !m.busy && !m.suggesting && (own || (m.ideaMode === 'list' ? m.ideaId > 0 : m.ideaTitle.trim().length > 0));
+  const savedIdeas = (C.S.ideas ?? []).filter((i: any) => i.status === 'new' || i.status === 'liked').slice(0, 30);
+  const isReel = sel?.kind === 'reel';
+  const showMusic = !!d.igAudio && (isReel || !m.style);
+  const isClip = !!sel && CLIP_MAKERS.includes(sel.maker);
+  const q = m.clipQuery.trim().toLowerCase();
+  const clips = q ? m.clips.filter((c: any) => `${c.file} ${c.mood} ${c.desc}`.toLowerCase().includes(q)) : m.clips;
+  const picked = m.clips.find((c: any) => c.file === m.clip);
+  const clipSec = isClip ? `<div class="brief-sec">
+          <h4>The clip</h4>
+          <p class="muted sm-t">Flash looks at the clip first and builds the post around what it shows.</p>
+          <div class="seg" role="tablist">
+            <button class="${!m.clipOpen && !m.clip ? 'on' : ''}" data-act="socCreateClip" data-arg="">Random clip</button>
+            <button class="${m.clipOpen || m.clip ? 'on' : ''}" data-act="socCreateClipOpen">Choose a clip</button>
+          </div>
+          ${m.clip ? `<p class="sm-t">Chosen: <b>${e(picked?.desc || m.clip)}</b> <button type="button" class="btn sm ghost" data-act="socCreateClipOpen">Change</button></p>` : ''}
+          ${m.clipOpen ? `<input class="in" value="${e(m.clipQuery)}" placeholder="Filter (surprised, walking, happy…)" data-input="socCreateClipQuery">
+            ${m.clipsLoading ? '<p class="muted sm-t"><i class="rn-spin"></i> Loading clips…</p>' : ''}
+            <div class="clip-pick-grid">${clips.slice(0, 48).map((cl: any) => {
+              const isVid = /\.(mp4|mov|webm|m4v)$/i.test(cl.file);
+              return `<div class="clip-pick${m.clip === cl.file ? ' on' : ''}">
+                ${cl.url ? (isVid ? `<video src="${e(cl.url)}" muted loop playsinline preload="none" data-pv></video>` : `<img src="${e(cl.url)}" alt="${e(cl.file)}" loading="lazy">`) : ''}
+                <div class="clip-pick-b"><b>${e(cl.mood)}</b><span class="muted sm-t">${e(cl.desc || cl.file)}</span>
+                  ${m.clip === cl.file ? '<span class="chip c-green">Chosen</span>' : `<button type="button" class="btn sm" data-act="socCreateClip" data-arg="${e(cl.file)}">Use this clip</button>`}</div>
+              </div>`;
+            }).join('')}</div>` : ''}
+        </div>` : '';
 
   return `<div class="soc-modal-wrap">
     <div class="soc-modal-bg" data-act="socCloseModal"></div>
     <div class="soc-modal soc-modal-lg" role="dialog" aria-modal="true">
-      <div class="soc-modal-h"><div class="grow"><h3>Create a post</h3><span class="muted sm-t">Make a post for today or any day — independent of Flash’s weekly plan.</span></div>
-        <button class="icon-btn" data-act="socCloseModal" aria-label="Close">${ic('x', 14)}</button></div>
+      ${head('Create a post', 'Step 2 of 2: everything here is optional. Leave it and Flash decides.')}
       <div class="soc-modal-b">
-        <div class="brief-sec">
-          <h4>1. Idea${own ? ' <span class="muted sm-t">(optional: Flash’s own can decide)</span>' : ''}</h4>
-          <div class="seg" role="tablist">
-            <button class="${m.ideaMode === 'own' ? 'on' : ''}" data-act="socCreateIdeaMode" data-arg="own">Write your own</button>
-            <button class="${m.ideaMode === 'list' ? 'on' : ''}" data-act="socCreateIdeaMode" data-arg="list">Saved ideas (${savedIdeas.length})</button>
-            <button class="${m.ideaMode === 'flash' ? 'on' : ''}" data-act="socCreateIdeaMode" data-arg="flash">Ask Flash for 3 ideas</button>
-          </div>
-          ${m.ideaMode === 'own' ? `
-            <input class="in" value="${e(m.ideaTitle)}" placeholder="What’s the post about? e.g. “₹69 weekend starter pack”" data-input="socCreateInput" data-arg="ideaTitle">
-            <input class="in" value="${e(m.ideaAngle)}" placeholder="Optional angle or direction (e.g. compare with subscription apps)" data-input="socCreateInput" data-arg="ideaAngle">`
-          : m.ideaMode === 'list' ? `
-            <div class="cr-ideas">${savedIdeas.length ? savedIdeas.map((i: any) => `<button class="cr-idea${m.ideaId === i.id ? ' on' : ''}" data-act="socCreatePickIdea" data-arg="${i.id}">
-              <div class="grow"><b>${e(i.title)}</b>${i.angle ? `<span class="muted sm-t">${e(i.angle)}</span>` : ''}</div>
-              ${pchip(i.purpose)}${d.ideaStyles?.[i.id] ? `<span class="chip c-purple">${e(styleBadge(d.ideaStyles[i.id]))}</span>` : ''}
-            </button>`).join('') : '<p class="muted sm-t">No saved ideas right now. Write your own or ask Flash.</p>'}</div>`
-          : `
-            <div class="row wrap"><input class="in grow" value="${e(m.topic)}" placeholder="Optional topic or angle (leave empty for Flash to pick from research)" data-input="socCreateInput" data-arg="topic">
-              <button class="btn sm primary" data-act="socCreateSuggest" ${m.suggesting ? 'disabled' : ''}>${m.suggesting ? '<i class="rn-spin"></i> Thinking…' : `${ic('sparkle', 13)} Get 3 ideas`}</button></div>
-            ${m.suggestions.length ? `<div class="cr-ideas">${m.suggestions.map((sg: any, idx: number) => `<button class="cr-idea${m.ideaTitle === sg.title ? ' on' : ''}" data-act="socCreatePickSug" data-arg="${idx}">
-              <div class="grow"><b>${e(sg.title)}</b>${sg.angle ? `<span class="muted sm-t">${e(sg.angle)}</span>` : ''}</div>
-              ${pchip(sg.purpose)}
-            </button>`).join('')}</div>` : ''}`}
-        </div>
+        <div class="cr-sel">${sel?.preview ? `<img src="${e(sel.preview)}" alt="">` : `<span class="cr-sel-ic">${ic(sel?.kind === 'reel' ? 'play' : 'sparkle', 18)}</span>`}
+          <div class="grow"><b>${e(sel?.name ?? 'Let Flash pick')}</b><span class="muted sm-t">${e(sel?.desc ?? 'One of the styles that fit, at random')}</span></div>
+          <button type="button" class="btn sm ghost" data-act="socCreateBack">← Change style</button></div>
+
+        ${clipSec}
 
         <div class="brief-sec">
-          <h4>2. Purpose & style</h4>
+          <h4>Steer it</h4>
+          <input class="in" value="${e(m.ideaTitle)}" placeholder="A topic or idea, e.g. “our new weekend menu” (empty: Flash decides)" data-input="socCreateInput" data-arg="ideaTitle">
+          ${savedIdeas.length ? `<select class="in" data-change="socCreatePickIdea"><option value="0">Or start from a saved idea…</option>${savedIdeas.map((i: any) => `<option value="${i.id}" ${m.ideaId === i.id ? 'selected' : ''}>${e(i.title)}</option>`).join('')}</select>` : ''}
           <div class="sd-f two">
-            <label>What it’s for<select class="in" data-change="socCreateInput" data-arg="purpose">${own ? `<option value="" ${!m.purpose ? 'selected' : ''}>Let Flash decide</option>` : ''}${purposes.map((p) => `<option value="${p}" ${m.purpose === p ? 'selected' : ''}>${e(pname(p))}</option>`).join('')}</select></label>
+            <label>What it’s for<select class="in" data-change="socCreateInput" data-arg="purpose"><option value="" ${!m.purpose ? 'selected' : ''}>Let Flash decide</option>${purposes.map((p) => `<option value="${p}" ${m.purpose === p ? 'selected' : ''}>${e(pname(p))}</option>`).join('')}</select></label>
             <label>Ends with<select class="in" data-change="socCreateInput" data-arg="ending" ${!m.purpose || m.purpose === 'connect' || m.purpose === 'sell' ? 'disabled' : ''}>
               <option value="" ${!m.ending ? 'selected' : ''}>Nothing extra</option>
               ${['sell', 'connect', 'show'].filter((x) => x !== m.purpose).map((x) => `<option value="${x}" ${m.ending === x ? 'selected' : ''}>${e(pname(x))}</option>`).join('')}</select></label>
-            <label>Style<select class="in" data-change="socCreateInput" data-arg="style">${styleSelectOpts(m.purpose, m.style)}</select></label>
-            <label>Extra note (optional)<input class="in" value="${e(m.note)}" placeholder="e.g. punchy Hinglish, mention ₹69" data-input="socCreateInput" data-arg="note"></label>
           </div>
+          <input class="in" value="${e(m.note)}" placeholder="A note for Flash (optional), e.g. “in Hinglish”, “mention the free trial”" data-input="socCreateInput" data-arg="note">
         </div>
 
         ${showMusic ? `<div class="brief-sec">
-          <h4>3. Music (for Reels)</h4>
+          <h4>Music</h4>
           <div class="row wrap"><input class="in grow" id="soc-cr-mus-q" value="${e(m.audioQuery)}" placeholder="Search mood (upbeat, chill, warm…)" data-input="socCreateInput" data-arg="audioQuery">
             <button type="button" class="btn sm" data-act="socCreateAudioSearch" ${m.audioLoading ? 'disabled' : ''}>${m.audioLoading ? '<i class="rn-spin"></i>' : ic('search', 13)} Find tracks</button>
             ${m.audio ? `<button type="button" class="btn sm ghost" data-act="socCreateAudioPick" data-arg="-1">Reset to Auto</button>` : ''}</div>
@@ -1453,7 +1489,7 @@ function createModalHtml() {
         </div>` : ''}
 
         <div class="brief-sec">
-          <h4>${showMusic ? '4.' : '3.'} When to publish</h4>
+          <h4>When to publish</h4>
           <div class="seg" role="tablist">
             <button class="${m.when === 'now' ? 'on' : ''}" data-act="socCreateWhen" data-arg="now">Today (post after approval)</button>
             <button class="${m.when === 'custom' ? 'on' : ''}" data-act="socCreateWhen" data-arg="custom">Pick day & time</button>
@@ -1465,9 +1501,9 @@ function createModalHtml() {
           </div>` : ''}
         </div>
 
-        <div class="row wrap"><span class="grow"></span>
+        <div class="row wrap"><button type="button" class="btn ghost" data-act="socCreateBack">← Back</button><span class="grow"></span>
           <button type="button" class="btn ghost" data-act="socCloseModal">Cancel</button>
-          <button type="button" class="btn primary" data-act="socCreateSubmit" data-arg="make" ${canSubmit ? '' : 'disabled'}>${m.busy ? '<i class="rn-spin"></i> Making…' : `${ic('sparkle')} Make post`}</button>
+          <button type="button" class="btn primary" data-act="socCreateSubmit" data-arg="make" ${m.busy ? 'disabled' : ''}>${m.busy ? '<i class="rn-spin"></i> Making…' : `${ic('sparkle')} Make post`}</button>
         </div>
       </div>
     </div></div>`;
@@ -1747,51 +1783,50 @@ register(T, {
       const p = C.data?.plan ?? {};
       stopPreviewAudio();
       ui.createModal = {
-        ideaMode: 'own', ideaId: 0, ideaTitle: '', ideaAngle: '', topic: '', suggesting: false, suggestions: [],
-        purpose: Object.keys(C.data?.purposes ?? {})[0] ?? 'show', ending: '', style: '', note: '',
+        step: 'style', kind: 'all', picked: false, clip: '', clipOpen: false, clips: [], clipsLoading: false, clipQuery: '',
+        ideaId: 0, ideaTitle: '',
+        purpose: '', ending: '', style: '', note: '',
         when: 'now', day: C.data?.today ?? '', at: p.times?.[0] ?? '19:30',
         audio: null, audioQuery: 'upbeat', audioTracks: [], audioLoading: false, audioSearched: false, audioError: '', audioReq: 0, playingUrl: '', busy: false,
       };
       renderNow();
     },
-    socCreateIdeaMode: (a) => { if (ui.createModal) { ui.createModal.ideaMode = a as any; renderNow(); } },
-    socCreatePickIdea: (a) => {
+    socCreateKind: (a) => { if (ui.createModal) { ui.createModal.kind = a as any; renderNow(); } },
+    socCreatePickStyle: (a) => {
       const m = ui.createModal; if (!m) return;
-      const id = Number(a);
+      if (m.style !== a) { m.clip = ''; m.clipOpen = false; m.clips = []; }
+      m.style = a; m.picked = true; m.step = 'details'; renderNow();
+    },
+    socCreateBack: () => { if (ui.createModal) { ui.createModal.step = 'style'; renderNow(); } },
+    socCreateClip: (a) => { const m = ui.createModal; if (!m) return; m.clip = a; m.clipOpen = false; renderNow(); },
+    socCreateClipOpen: () => {
+      const m = ui.createModal; if (!m) return;
+      const maker = ((C.data?.styles ?? []) as any[]).find((s) => s.id === m.style)?.maker ?? '';
+      m.clipOpen = true;
+      if (!m.clips.length) {
+        m.clipsLoading = true;
+        void C.h.call(T, 'clips', { maker }).then((res) => {
+          if (!ui.createModal) return;
+          ui.createModal.clipsLoading = false; ui.createModal.clips = res?.clips ?? []; renderNow();
+        }).catch((er: any) => { if (ui.createModal) { ui.createModal.clipsLoading = false; C.h.toast(e(er.message), 'alert'); renderNow(); } });
+      }
+      renderNow();
+    },
+    socCreateClipQuery: (_a, el) => { if (ui.createModal) { ui.createModal.clipQuery = (el as HTMLInputElement).value; renderNow(); } },
+    socCreatePickIdea: (_a, el) => {
+      const m = ui.createModal; if (!m) return;
+      const id = Number((el as HTMLSelectElement).value) || 0;
       const it = (C.S.ideas ?? []).find((x: any) => x.id === id);
       m.ideaId = id;
-      if (it?.purpose) m.purpose = it.purpose;
-      if (C.data?.ideaStyles?.[id]) m.style = C.data.ideaStyles[id];
+      if (it) { m.ideaTitle = ''; if (it.purpose) m.purpose = it.purpose; }
       renderNow();
-    },
-    socCreatePickSug: (a) => {
-      const m = ui.createModal; const sg = m?.suggestions[Number(a)];
-      if (!m || !sg) return;
-      m.ideaTitle = sg.title; m.ideaAngle = sg.angle || ''; m.ideaId = 0;
-      if (sg.purpose) m.purpose = sg.purpose;
-      renderNow();
-    },
-    socCreateSuggest: () => {
-      const m = ui.createModal; if (!m || m.suggesting) return;
-      m.suggesting = true; renderNow();
-      void C.h.runStep(T, 'suggest_ideas', { purpose: m.purpose, style: m.style, topic: m.topic }).then(({ run }) => {
-        C.h.watchRun(run, (r) => {
-          if (!ui.createModal) return;
-          ui.createModal.suggesting = false;
-          if (r.status === 'done' && Array.isArray(r.output?.ideas)) ui.createModal.suggestions = r.output.ideas;
-          else if (r.status === 'failed') C.h.toast(`Couldn’t suggest ideas: ${e(r.error)}`, 'alert');
-          renderNow();
-        });
-      }).catch((er: any) => { if (ui.createModal) { ui.createModal.suggesting = false; C.h.toast(e(er.message), 'alert'); renderNow(); } });
     },
     socCreateInput: (a, el) => {
       const m = ui.createModal as any; if (!m) return;
       m[a] = (el as HTMLInputElement | HTMLSelectElement).value;
+      if (a === 'ideaTitle' && m.ideaTitle.trim()) m.ideaId = 0;
       if (a === 'purpose' && (!m.purpose || m.ending === m.purpose || m.purpose === 'connect' || m.purpose === 'sell')) m.ending = '';
-      // Flash's own starts with everything left to Flash; another style needs a purpose again.
-      if (a === 'style' && m.style === 'free') { m.purpose = ''; m.ending = ''; }
-      if (a === 'style' && m.style !== 'free' && !m.purpose) m.purpose = Object.keys(C.data?.purposes ?? {})[0] ?? 'show';
-      if (['purpose', 'style'].includes(a)) renderNow();
+      if (a === 'purpose') renderNow();
     },
     socCreateWhen: (a) => { if (ui.createModal) { ui.createModal.when = a as any; renderNow(); } },
     socCreateAudioSearch: () => runCreateAudioSearch(),
@@ -1811,8 +1846,8 @@ register(T, {
     socCreateSubmit: () => {
       const m = ui.createModal; if (!m || m.busy) return;
       const payload: Record<string, unknown> = {
-        ...(m.ideaMode === 'list' ? { ideaId: m.ideaId } : { ideaTitle: m.ideaTitle.trim(), ideaAngle: m.ideaAngle.trim() }),
-        purpose: m.purpose, ending: m.ending, style: m.style, note: m.note,
+        ...(m.ideaId ? { ideaId: m.ideaId } : { ideaTitle: m.ideaTitle.trim() }),
+        purpose: m.purpose, ending: m.ending, style: m.style, note: m.note, ...(m.clip ? { clip: m.clip } : {}),
         when: m.when, day: m.day, at: m.at,
         ...(m.audio ? { audio: m.audio } : {}),
       };

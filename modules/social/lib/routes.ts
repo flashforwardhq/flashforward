@@ -184,11 +184,14 @@ export const routes: NonNullable<Tool['routes']> = {
   /** Dedicated Create post workflow: combine idea, style, music, and schedule (today/custom/plan) without consuming weekly Plan caps. */
   async create(bid, body) {
     const style = body.style !== undefined ? parseStyleSpec(body.style) : '';
-    // Flash's own (lib/free.ts) may decide what the post is for and what it's about.
-    const own = style === 'free';
-    const choose = own && !data.isPurpose(body.purpose);
-    if (!data.isPurpose(body.purpose) && !choose) throw new Error('Pick what the post is for.');
+    // Style first (decided 2026-12-17): the idea and the purpose are optional for every style. Left out, Flash decides
+    // them while making the post for this style (lib/compose.ts).
+    const choose = !data.isPurpose(body.purpose);
     const purpose: Purpose = choose ? 'show' : body.purpose;
+    // A clip the owner chose for a clip style (else one is picked at random when the post is made).
+    const st = style && !style.startsWith('@') ? getStyle(style) : null;
+    const clip = String(body.clip ?? '').trim();
+    if (clip && !(st && clipCatalogFor(st.maker).some((c) => c.file === clip))) throw new Error('That clip isn’t in the library for this style.');
     const ending: Ending = !choose && data.isEnding(body.ending) && body.ending !== purpose ? body.ending : '';
     const note = String(body.note ?? '').trim().slice(0, 300);
     const when = body.when === 'now' || body.when === 'custom' ? body.when : 'plan';
@@ -199,12 +202,11 @@ export const routes: NonNullable<Tool['routes']> = {
     const ideaIdParam = Number(body.ideaId) || 0;
     const ideaTitle = String(body.ideaTitle ?? '').trim().slice(0, 140);
     const ideaAngle = String(body.ideaAngle ?? '').trim().slice(0, 300);
-    if (!ideaIdParam && !ideaTitle && !own) throw new Error('Write an idea or pick one first.');
 
     const audio = body.audio !== undefined ? body.audio : undefined;
     let ideaId = ideaIdParam;
     if (!ideaId && ideaTitle) {
-      ideaId = await store.addIdea(bid, { title: ideaTitle, angle: ideaAngle, purpose, ending }, 'you');
+      ideaId = await store.addIdea(bid, { title: ideaTitle, angle: ideaAngle, purpose: choose ? '' : purpose, ending }, 'you');
       if (style) await data.setIdeaStyle(bid, ideaId, style);
     }
     let slotId: number | undefined;
@@ -220,8 +222,9 @@ export const routes: NonNullable<Tool['routes']> = {
       ...(audio !== undefined ? { audio } : {}),
       ...(when === 'plan' ? {} : { purpose, ending }),
       ...(choose ? { choose: true } : {}),
+      ...(clip ? { clip } : {}),
       // With no idea and no day of its own, it mustn't take the next planned day and that day's idea: it gets a day once made.
-      ...(own && !ideaId && !slotId ? { noSlot: true } : {}),
+      ...(!ideaId && !slotId ? { noSlot: true } : {}),
     };
     return { run: await startSocial(bid, 'write_post', input, 'You created a post') };
   },
