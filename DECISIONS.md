@@ -31,6 +31,7 @@ How to add one: date, the decision in plain words, **Why**, and where it's built
   thing on four cards. *Built: SEO 1.22.0.*
 - **An update must work for people already using FlashForward: they pull, and nothing breaks or needs doing by hand.**
   Here, answers given before the update are picked up by themselves. **Why:** people run it on their own computers.
+- **Antigravity runs site-folder working chats in "Allow everything" inside its offline terminal sandbox.** `src/brain.ts` and `src/other-agents.ts` allow `agy` working chats (`o.ask`) in `mode === 'all'` using `agy --sandbox` (`toolPermission: 'proceed-in-sandbox'`, `enableTerminalSandbox: true`, `unsandboxed(*)` denied) with `--output-format stream-json` live tool rows, and `frontend/lib/dashboard/flash.ts` / `src/server.ts` / `src/flash.ts` default unset working-chat modes to `'all'` for Codex and Antigravity. **Why:** Antigravity `agy` supports `--sandbox` + `--settings` + `--output-format stream-json` without requiring Allow/Deny card hooks, while `"Ask me first"` and `"Auto"` remain Claude Code-only. *Built: app 1.17.0.*
 
 ## 2026-12-16
 

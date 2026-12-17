@@ -529,7 +529,7 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
         const send = proposing(raw);
         let last: Promise<void> = Promise.resolve();
         const stop = watchPermits(bid, scope, (p) => raw({ t: 'permit', permit: p }));
-        try { await withLabel({ business: bid, module: String(task.tool), step: 'chat', run: null }, () => workChat({ ctx, task, turns: b.turns, work, bid, scope, mode: (['ask', 'auto', 'all'] as const).find((x) => x === b.mode) ?? 'auto' }, (o) => { last = last.then(() => send(o)); }, sig)); await last; }
+        try { await withLabel({ business: bid, module: String(task.tool), step: 'chat', run: null }, () => workChat({ ctx, task, turns: b.turns, work, bid, scope, mode: (['ask', 'auto', 'all'] as const).find((x) => x === b.mode) }, (o) => { last = last.then(() => send(o)); }, sig)); await last; }
         finally { stop(); await closeScope(bid, scope); }
       });
     }

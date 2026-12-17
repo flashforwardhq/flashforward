@@ -33,19 +33,27 @@ test('a Chrome step without Chrome connected fails at once, pointing at Settings
   assert.match(r.error, /Settings → Agent and Chrome/);
 });
 
-test('working chats: Ask and Auto need Claude Code; Codex works in Allow everything, sandboxed', async () => {
+test('working chats: Ask and Auto need Claude Code; Codex and Antigravity require Allow everything', async () => {
   const { think } = await import('../src/brain.ts');
-  await saveAgent({ id: 'codex', version: 'x', browser: 'connected', revision: 'r1' });
-  for (const mode of ['ask', 'auto'] as const) {
-    const r = await think({ prompt: 'fix it', ask: { bid: 1, scope: 'chat:x' }, mode });
-    assert.equal(r.ok, false);
-    assert.match(r.error, /need Claude Code/);
-    assert.match(r.error, /Allow everything/);
+  for (const [id, label] of [['codex', 'Codex'], ['agy', 'Antigravity']] as const) {
+    await saveAgent({ id, version: 'x', browser: 'connected', revision: 'r1' });
+    for (const mode of ['ask', 'auto'] as const) {
+      const r = await think({ prompt: 'fix it', ask: { bid: 1, scope: 'chat:x' }, mode });
+      assert.equal(r.ok, false);
+      assert.match(r.error, /need Claude Code/);
+      assert.match(r.error, /Allow everything/);
+      assert.match(r.error, new RegExp(label));
+    }
   }
-  await saveAgent({ id: 'agy', version: 'x', browser: 'connected', revision: 'r1' });
-  const a = await think({ prompt: 'fix it', ask: { bid: 1, scope: 'chat:x' }, mode: 'all' });
-  assert.equal(a.ok, false);
-  assert.match(a.error, /need Claude Code or Codex/);
+});
+
+test('agyToolEvent normalizes Antigravity stream-json tool calls to FlashForward shapes', async () => {
+  const { agyToolEvent } = await import('../src/other-agents.ts');
+  assert.deepEqual(agyToolEvent({ tool_info: { name: 'run_command', parameters: { CommandLine: 'git status' } } }), { name: 'Bash', input: { command: 'git status' } });
+  assert.deepEqual(agyToolEvent({ tool_info: { name: 'read_file', parameters: { Path: '/repo/a.ts' } } }), { name: 'Read', input: { file_path: '/repo/a.ts' } });
+  assert.deepEqual(agyToolEvent({ tool_info: { name: 'write_to_file', parameters: { TargetFile: '/repo/b.ts' } } }), { name: 'Edit', input: { file_path: '/repo/b.ts' } });
+  assert.deepEqual(agyToolEvent({ tool_info: { name: 'grep_search', parameters: { Query: 'foo' } } }), { name: 'Grep', input: { pattern: 'foo' } });
+  assert.deepEqual(agyToolEvent({ tool_info: { name: 'list_dir', parameters: { DirectoryPath: '/repo' } } }), { name: 'Glob', input: { pattern: '/repo' } });
 });
 
 test('usage records an agent call whose cost isn’t reported', async () => {
