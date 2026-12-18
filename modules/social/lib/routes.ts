@@ -1,5 +1,5 @@
 // Social posts: the dashboard’s routes (/api/b/<id>/social/...): the Plan, ideas, styles, music, pictures, metrics.
-import { rmSync } from 'node:fs';
+import { rmSync, readdirSync, readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import * as store from '../../../src/store.ts';
 import * as conn from '../../../src/connectors.ts';
@@ -11,7 +11,7 @@ import * as data from './data.ts';
 import { listMusic, saveMusic, deleteMusic } from './reel.ts';
 import { canIgAudio, parseIgAudio, searchIgAudio, bakeReelAudio, type IgAudioTrack } from './audio.ts';
 import { parseStyleSpec, nowHM } from './making.ts';
-import { getStyle, clipCatalogFor, clampTextScale, kitFor, layout, previewSample, draw, drawReel, sizeOf, withLogo } from './styles.ts';
+import { getStyle, styleRefs, STYLES_DIR, clipCatalogFor, clampTextScale, kitFor, layout, previewSample, draw, drawReel, sizeOf, withLogo } from './styles.ts';
 import { saveLogo, removeLogo, prepareLogo } from './logo.ts';
 import { startFirstPosts } from './first-posts.ts';
 import { LESSONS, DAY, startSocial } from './shared.ts';
@@ -256,6 +256,15 @@ export const routes: NonNullable<Tool['routes']> = {
       await store.patchItem(bid, item.id, { dryVideo, files: [dryVideo], video: mediaUrl(bid, dryVideo), audio: null });
     }
     return { item: await store.getItem(bid, item.id) };
+  },
+  /** Each style's reference posts (styles/<id>/refs/), as pictures for the style picker to cycle through. */
+  async refs() {
+    const out: Record<string, string[]> = {};
+    for (const id of readdirSync(STYLES_DIR)) {
+      const r = styleRefs(id).slice(0, 4);
+      if (r.length) out[id] = r.map((x) => `data:image/${/\.png$/i.test(x.file) ? 'png' : /\.webp$/i.test(x.file) ? 'webp' : 'jpeg'};base64,${readFileSync(x.path).toString('base64')}`);
+    }
+    return { refs: out };
   },
   /** List available UGC or meme clips for the dashboard picker. */
   async clips(_bid, body) {

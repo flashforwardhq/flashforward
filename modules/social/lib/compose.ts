@@ -9,12 +9,13 @@
 // It decides the post. Our prompt keeps only what the app needs and the hard rules: simple setups get better as the
 // models do. "Flash's own" (styles/free) is the same with no layout of ours.
 import { basename } from 'node:path';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import * as store from '../../../src/store.ts';
 import { pathIn, readText, exists } from '../../../src/files.ts';
 import { PURPOSES, PURPOSE, type Purpose, type Ending } from './plan.ts';
 import * as data from './data.ts';
-import { styleGuide, type Style } from './styles.ts';
+import { styleGuide, styleRefs, type Style } from './styles.ts';
+import { screenshotPage } from '../../../src/media.ts';
 import { DAY, LESSONS, latestDoc } from './shared.ts';
 import { logoOf } from './logo.ts';
 import type { Make } from './making.ts';
@@ -48,13 +49,35 @@ export function exampleOf(bid: number, style: Style): Buffer | null {
   try { return exists(bid, f) ? readFileSync(pathIn(bid, f)) : null; } catch { return null; }
 }
 
+/**
+ * Great posts in this style from other accounts, kept on this computer in styles/<id>/refs/ (refs.json: file and why
+ * it works; the folder is git-ignored). The model sees them as ref-1.png… with the why: the bar to beat.
+ */
+export function refsOf(style: Pick<Style, 'id'>): { files: Record<string, Buffer>; lines: string[] } {
+  const files: Record<string, Buffer> = {};
+  const lines: string[] = [];
+  for (const [i, r] of styleRefs(style.id).slice(0, 4).entries()) {
+    try { files[`ref-${i + 1}.png`] = readFileSync(r.path); lines.push(`- ref-${i + 1}.png: ${r.why || 'a post that works'}`); } catch { /* gone */ }
+  }
+  return { files, lines };
+}
+
+/** A screenshot of the business's website as a phone sees it (social/site.png), taken again after a week. */
+export async function siteShot(bid: number, site: string): Promise<string> {
+  const f = 'social/site.png';
+  try {
+    if (exists(bid, f) && Date.now() - statSync(pathIn(bid, f)).mtimeMs < 7 * 86_400_000) return f;
+    return await screenshotPage(bid, site, f);
+  } catch { return exists(bid, f) ? f : ''; }
+}
+
 export type Clip = { file: string; desc: string; frames: string; why?: string };
 /** What the planning turn decided for a clip style: the idea, what it found, and the clips it shortlisted. */
 export type Planned = { idea: { title: string; angle: string; why: string }; notes: string; others: { title: string; angle: string }[] };
 
 type Ask = {
   name: string; site: string | null; m: Make; style: Style; brand: string; known: string[]; photos: { name: string; title: string }[];
-  choose: boolean; example: boolean;
+  choose: boolean; example: boolean; refs?: string[];
 };
 
 const HARD_RULES = `Hard rules:
@@ -83,7 +106,12 @@ ${asked}
 The brand's colours and type: ${o.brand}.
 
 The kind of post is "${style.name}".${o.example ? ' example.png in your folder shows what it looks like in this brand (a sample: the look, not words to reuse).' : ''}
-
+${o.refs?.length ? `
+Great posts of this kind from other accounts, in your folder. They show the bar to beat; look at them first:
+${o.refs.join('\n')}
+Take what makes them work (the idea, the tone, the rhythm, how words and picture play together), never their words,
+names or pictures. FlashForward's layout draws your post, so it won't look exactly like them.
+` : ''}
 ${await styleGuide(style.id)}`;
 }
 
@@ -127,7 +155,7 @@ export async function postPrompt(o: Ask & { ai: boolean; clips: Clip[]; logo: bo
     ? `\nThe clip for this post: ${o.clips[0].desc || 'a short clip'}. ${o.clips[0].frames} shows four moments from it, left to right. Look at it before you write, and build the post around what the clip shows.\n`
     : `\nThe clips you shortlisted, as frames (four moments each, left to right):\n${o.clips.map((c, i) => `${i + 1}. ${c.frames}: ${c.desc || c.file}`).join('\n')}\nLook at them, use the one that fits the idea best (normally the first), and build the post around what it shows. Say which in \`clip\`.\n`;
   return `${await context(o, idea)}
-${clips}${style.mark ? `\nFlashForward puts the business's ${o.logo ? 'logo' : 'name'} on the first slide and on the ending by itself: don't add one.\n` : ''}${pictures ? '\nYou can ask for up to 3 AI pictures (an image model makes them, the owner pays for each). They come back as "<id>.png" files you can use in the content.\n' : ''}
+${clips}${style.ad && !o.ai ? '\nNo image model is connected, so no picture can be made: use a photo from your folder for the picture.\n' : ''}${style.mark ? `\nFlashForward puts the business's ${o.logo ? 'logo' : 'name'} on the first slide and on the ending by itself: don't add one.\n` : ''}${pictures ? '\nYou can ask for up to 3 AI pictures (an image model makes them, the owner pays for each). They come back as "<id>.png" files you can use in the content.\n' : ''}
 ${HARD_RULES}
 
 Answer with one JSON block and nothing else:

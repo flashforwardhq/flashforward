@@ -160,6 +160,27 @@ export async function toJpeg(bid: number, rel: string, outRel: string) {
   return out;
 }
 
+/**
+ * A screenshot of a web page (the business's own site), as a phone sees its first screen: 430×932 at 2× by default.
+ * Unlike slides this loads from the web. Writes the PNG to `outRel` in the business folder and returns it.
+ */
+export async function screenshotPage(bid: number, url: string, outRel: string, size: { w: number; h: number; scale?: number } = { w: 430, h: 932, scale: 2 }) {
+  if (!chromeBin()) throw new Error(noRenderMessage('a screenshot'));
+  if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
+  const dir = mkdtempSync(join(tmpdir(), 'ff-shot-'));
+  try {
+    const png = join(dir, 'shot.png');
+    await chrome(['--headless=new', '--disable-gpu', '--run-all-compositor-stages-before-draw', '--hide-scrollbars', '--no-first-run', '--no-default-browser-check',
+      `--force-device-scale-factor=${size.scale ?? 1}`, `--window-size=${size.w},${size.h}`, `--user-data-dir=${join(dir, 'profile')}`,
+      '--virtual-time-budget=8000', `--screenshot=${png}`, url], 60_000);
+    if (!existsSync(png)) throw new Error('Chrome didn’t take the screenshot.');
+    writeFile(bid, outRel, readFileSync(png));
+    return outRel;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 /** Put a picture on the web for a while (ImgBB), so Instagram can fetch it. Returns its public address. */
 export async function hostImage(key: string, bytes: Buffer, name: string, signal?: AbortSignal) {
   const form = new FormData();

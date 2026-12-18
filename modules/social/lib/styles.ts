@@ -159,6 +159,16 @@ export function clipMenu(maker: string, avoid: string[] = []): string {
   return [...by].map(([m, lines]) => `${m}:\n${lines.join('\n')}`).join('\n\n') || '(none)';
 }
 
+/** A style's reference posts from other accounts: styles/<id>/refs/refs.json, `[{ "file": "1.png", "why": "…" }]`. */
+export function styleRefs(id: string): { file: string; path: string; why: string }[] {
+  const dir = join(STYLES_DIR, id, 'refs');
+  try {
+    const j = JSON.parse(readFileSync(join(dir, 'refs.json'), 'utf8'));
+    return (Array.isArray(j) ? j : []).filter((r: any) => typeof r?.file === 'string' && /^[\w.-]+\.(png|jpe?g|webp)$/i.test(r.file) && existsSync(join(dir, r.file)))
+      .map((r: any) => ({ file: r.file, path: join(dir, r.file), why: String(r.why ?? '').trim().slice(0, 300) }));
+  } catch { return []; }
+}
+
 /** Shapes the image models take. */
 export const ASPECTS = ['1:1', '4:5', '3:4', '2:3', '9:16', '16:9', '3:2', '4:3', '21:9'];
 export type AdPicture = { headline: string; subline: string; scene: string; ref: string };
@@ -167,7 +177,8 @@ export function adPictureOf(content: any): AdPicture | null {
   const p = content?.picture;
   const s = (x: unknown, n: number) => (typeof x === 'string' ? x.replace(/\s+/g, ' ').trim().slice(0, n) : '');
   const out = { headline: s(p?.headline, 80), subline: s(p?.subline, 90), scene: s(p?.scene, 400), ref: s(p?.ref, 80) };
-  return out.headline ? out : null;
+  // A designed ad has a headline; a picture with no words (Tweet with a picture) has only a scene.
+  return out.headline || out.scene ? out : null;
 }
 /**
  * The prompt for an ad-picture style: the ```prompt block in its picture.md, filled in from what Claude wrote and

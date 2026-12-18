@@ -447,3 +447,19 @@
 .alt-clip { display: flex; gap: 8px; align-items: flex-start; max-width: 300px; padding: 6px; border: 1px solid var(--line, rgba(255,255,255,.1)); border-radius: 10px; }
 .alt-clip video { width: 54px; height: 96px; object-fit: cover; border-radius: 6px; flex: none; background: #000; }
 .alt-clip-b { display: grid; gap: 6px; align-content: start; }
+
+/* Style picker: a style with reference posts cycles through its preview and them */
+.cyc { position: relative; width: 100%; aspect-ratio: 4 / 5; overflow: hidden; background: #0b0b0c; }
+.sty-pv.is-reel .cyc { aspect-ratio: 9 / 16; }
+.cyc img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; animation-iteration-count: infinite; animation-timing-function: ease-in-out; }
+.cyc img.ref { object-fit: contain; }
+.cyc img:first-child { opacity: 1; }
+.cyc.n2 img { animation-name: cyc2; animation-duration: 5s; }
+.cyc.n3 img { animation-name: cyc3; animation-duration: 7.5s; }
+.cyc.n4 img { animation-name: cyc4; animation-duration: 10s; }
+.cyc.n5 img { animation-name: cyc5; animation-duration: 12.5s; }
+@keyframes cyc2 { 0%, 46% { opacity: 1; } 50%, 96% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes cyc3 { 0%, 30% { opacity: 1; } 34%, 96% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes cyc4 { 0%, 22% { opacity: 1; } 25%, 97% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes cyc5 { 0%, 17% { opacity: 1; } 20%, 97% { opacity: 0; } 100% { opacity: 1; } }
+.cyc-tag { position: absolute; left: 8px; bottom: 8px; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: rgba(0,0,0,.65); color: #fff; }

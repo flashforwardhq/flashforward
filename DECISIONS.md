@@ -6,6 +6,11 @@ Older decisions (before 2026-12-09) are in `GAMEPLAN.md`, `PLAN.md` and `modules
 
 How to add one: date, the decision in plain words, **Why**, and where it's built (version) if it is.
 
+## 2026-12-18
+
+- **Each style can have reference posts from other accounts, which the style picker cycles through and the model sees as the bar to beat.** They're kept in `styles/<id>/refs/` (with a note on why each works), git-ignored for now: the owner is testing on their own business, and inspired versions of our own will ship later. The model takes the idea, tone and rhythm, never the words, names or pictures. **Why:** the single preview the model saw was a bakery sample, and it leaked into posts; great real posts show the bar better than a description. *Built: Social 1.5.0.*
+- **New style: Tweet with a picture** (a post on X, dark or light, a few lines that tell a story or make an offer, and one picture that lands it; optionally cut with "Show more"). The picture is the owner's photo, a screenshot of the business's website or app, or one the image model makes (a designed ad with words, or a picture with none); without an image model it's a photo or the screenshot. First references: two of Greg Isenberg's posts, TSA Tekk's sell post and Duolingo's newsjack. **Why:** these posts give users the aha moment, and Tweet card is text only. *Built: Social 1.5.0, app 1.17.0 (`screenshotPage`).*
+
 ## 2026-12-17
 
 - **How a post is made: the owner picks the kind of post (the style); Flash does the rest.** It learns the business (website, web, files), thinks of 3 or 4 ideas for that kind of post and makes the best (the others show on the approval). A clip style plans first: the idea, then 3 clips for it chosen from the library as text (each clip's mood and what happens in it); Flash then sees frames of only those 3 and writes on the one that fits; the other 2 show on the approval with "Use this clip instead" (a swap keeps the words, no agent run). The owner can still choose a clip in Create post. The UGC clip descriptions were rewritten from their frames to say what happens, the feeling and what each fits. **Why:** a random clip bent the idea to fit it, and picking from descriptions of what people wore picked the wrong moment; Flash shouldn't have to watch every clip, so it chooses from good descriptions and checks only its shortlist. *Built: Social 1.5.0.*

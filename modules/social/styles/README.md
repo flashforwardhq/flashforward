@@ -9,6 +9,11 @@ only those 3 and writes on the one that fits. The other two show on the approval
 
 Each style is a folder:
 
+A style may also have `refs/`: great posts of its kind from other accounts (screenshots, and `refs.json` with
+`[{ "file": "1.png", "why": "what makes it work" }]`). The model sees them as the bar to beat and Create post cycles
+through them. The folder is git-ignored: references stay on the computer they were collected on.
+
+
 | File | What it is |
 |---|---|
 | `style.json` | Name, one-line description, `maker`, which `purposes` it fits, `format` (single, carousel or either), `pictures` (none, optional, required), `status`, and a `sample` content used for its preview |

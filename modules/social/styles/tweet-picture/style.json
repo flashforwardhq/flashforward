@@ -1,0 +1,31 @@
+{
+  "name": "Tweet with a picture",
+  "desc": "A post on X from your account: a few lines that tell a story or make an offer, and a picture under them that lands it.",
+  "kind": "post",
+  "group": "posts",
+  "maker": "page",
+  "purposes": [
+    "entertain",
+    "connect",
+    "show",
+    "prove",
+    "teach",
+    "sell"
+  ],
+  "format": "single",
+  "pictures": "optional",
+  "ad": {
+    "aspect": "4:3"
+  },
+  "honest": "People in a made picture are illustrative, never presented as customers.",
+  "status": "ready",
+  "sample": {
+    "mode": "dark",
+    "text": "We ran out of the chocolate one by 11 am. Again.\n\nSo from Monday:\n1. two trays instead of one\n2. a waitlist for the 3 pm batch\n3. no, we won't share the recipe",
+    "picture": {
+      "headline": "Two trays from Monday.",
+      "scene": "a tray of glossy chocolate cookies cooling on a wire rack, warm kitchen light",
+      "ref": ""
+    }
+  }
+}

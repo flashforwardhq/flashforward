@@ -54,6 +54,8 @@ const ui = {
   styleModal: null as null | { id: string; images: string[]; loading: boolean; error: string },
   musicModal: null as null | { itemId: string; query: string; tracks: any[]; loading: boolean; error: string; playingUrl: string; saving?: boolean; req?: number },
   clipModal: null as null | { itemId: string; maker: string; query: string; clips: any[]; loading: boolean; error: string; busyClip: string },
+  /** Reference posts per style (from the `refs` route), for the style picker. */
+  refs: null as null | Record<string, string[]>,
   createModal: null as null | {
     step: 'style' | 'details'; kind: 'all' | 'post' | 'reel'; picked: boolean;
     clip: string; clipOpen: boolean; clips: any[]; clipsLoading: boolean; clipQuery: string;
@@ -1397,7 +1399,11 @@ function clipModalHtml(r?: any) {
 const CLIP_MAKERS = ['clip', 'ugc-clip'];
 function createStyleCard(s: any, m: any) {
   const on = m.picked && m.style === s.id;
-  const pv = s.preview ? `<img src="${e(s.preview)}" alt="${e(s.name)}" loading="lazy">`
+  const refs: string[] = ui.refs?.[s.id] ?? [];
+  // A style with reference posts cycles through them after its own preview (in your brand).
+  const frames = [...(s.preview ? [s.preview] : []), ...refs].slice(0, 5);
+  const pv = frames.length > 1 ? `<div class="cyc n${frames.length}">${frames.map((src, i) => `<img src="${e(src)}" alt="" style="animation-delay:${i * 2.5}s"${i >= (s.preview ? 1 : 0) ? ' class="ref"' : ''}>`).join('')}${refs.length ? '<span class="cyc-tag">+ examples</span>' : ''}</div>`
+    : s.preview ? `<img src="${e(s.preview)}" alt="${e(s.name)}" loading="lazy">`
     : `<div class="sty-cm">${ic(s.id === '' ? 'refresh' : s.kind === 'reel' ? 'play' : 'sparkle', 26)}<b>${e(s.name)}</b><span>${s.id === '' ? 'Any of the styles below' : s.maker === 'html' ? 'Flash designs every slide' : 'No preview yet'}</span></div>`;
   return `<button type="button" class="cr-sty${on ? ' on' : ''}${s.usable ? '' : ' off'}" data-act="socCreatePickStyle" data-arg="${e(s.id)}" ${s.usable ? '' : 'disabled'}>
     <div class="sty-pv${s.kind === 'reel' ? ' is-reel' : ''}">${pv}</div>
@@ -1796,6 +1802,7 @@ register(T, {
     socOpenCreate: () => {
       const p = C.data?.plan ?? {};
       stopPreviewAudio();
+      if (!ui.refs) void C.h.call(T, 'refs', {}).then((r) => { ui.refs = r?.refs ?? {}; renderNow(); }).catch(() => { ui.refs = {}; });
       ui.createModal = {
         step: 'style', kind: 'all', picked: false, clip: '', clipOpen: false, clips: [], clipsLoading: false, clipQuery: '',
         ideaId: 0, ideaTitle: '',

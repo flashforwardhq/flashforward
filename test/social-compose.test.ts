@@ -214,3 +214,31 @@ test('write_post, UGC hook: Flash plans the idea and 3 clips, sees only those, a
   assert.equal(item.text, 'Set a timer, trust us.');
   assert.ok(item.video);
 });
+
+test('Tweet with a picture: a photo as it is, a made picture shown whole, or the headline drawn; dark or light', async () => {
+  const st = styles.getStyle('tweet-picture')!;
+  assert.ok(st.usable && st.ad, 'built, and the image model can make its picture');
+  const kit = styles.kitFor('Tea shop', planOf({}), 'teashop', ['photo-1.jpg', 'site.png', 'ad-1.png'], '');
+  const [photo] = await styles.layout(st, { text: 'New this week', picture: { photo: 'photo-1.jpg' } }, kit);
+  assert.ok(photo.includes('src="photo-1.jpg"') && photo.includes('#000'), 'a photo, dark by default');
+  const [site] = await styles.layout(st, { text: 'Our site', mode: 'light', more: true, picture: { photo: 'site.png' } }, kit);
+  assert.ok(site.includes('class="pic site"') && site.includes('Show more') && site.includes('#fff'));
+  const [made] = await styles.layout(st, { text: 'Sale', picture: { headline: '20% off', scene: 'a cup', file: 'ad-1.png' } }, kit);
+  assert.ok(made.includes('class="pic fit"') && made.includes('src="ad-1.png"'), 'a made picture is shown whole');
+  const [drawn] = await styles.layout(st, { text: 'Sale', picture: { headline: '20% off', scene: 'a cup' } }, kit);
+  assert.ok(drawn.includes('20% off') && drawn.includes('class="drawn"'), 'no picture made: the headline is drawn');
+  await assert.rejects(() => styles.layout(st, { text: 'x', picture: {} }, kit), /picture/);
+  assert.ok(styles.adPictureOf({ picture: { scene: 'a cup' } }), 'a picture with no words is still made');
+});
+
+test('every style can bring reference posts, and a style with a picture says when no image model is connected', async () => {
+  const bid = await business(IDS[0]);
+  const m = await making.resolveMake(bid, { purpose: 'sell', style: 'tweet-picture', noSlot: true }, planOf({}));
+  const refs = free.refsOf(m.styles[0]);
+  const prompt = await free.postPrompt({ name: 'Tea shop', site: null, m, style: m.styles[0], brand: 'b', known: [], photos: [], ai: false, choose: false, example: false,
+    clips: [], logo: false, refs: ['- ref-1.png: a hook, then a list'] });
+  assert.ok(prompt.includes('ref-1.png: a hook, then a list') && prompt.includes('the bar to beat'));
+  assert.ok(prompt.includes('No image model is connected'));
+  assert.equal(Object.keys(refs.files).length, refs.lines.length, 'one line per reference file (none in a fresh copy)');
+  assert.deepEqual(free.refsOf({ id: 'tweet' }).lines, [], 'a style without refs gets none');
+});

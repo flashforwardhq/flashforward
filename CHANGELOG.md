@@ -14,6 +14,7 @@ and [RELEASING.md](RELEASING.md).
 
 The first posts happen in front of the owner (the owner's ask of 2026-12-16: an aha moment right after setting up).
 
+- **`screenshotPage()`** (`src/media.ts`): a screenshot of a web page as a phone sees it, for modules that show the business's own site in a post (Social's Tweet with a picture). Added to the helpers modules may import.
 - **Working chats on Antigravity** (`src/brain.ts`, `src/other-agents.ts`, `src/flash.ts`, `src/server.ts`, `frontend/lib/dashboard/flash.ts`, `frontend/screens/flash/Flash.tsx`): site-folder working chats now run on Antigravity in **Allow everything** mode inside `agy --sandbox` (`proceed-in-sandbox`, no network, `BypassSandbox` denied) with `--output-format stream-json` live tool rows, and unset chat modes on the client/server now fall back to `'all'` for Codex and Antigravity.
 
 - **Slide drawing: more fonts and full paints** (`src/media.ts`): the slides Chrome draws offline now also have `Inter` italic, `Instrument Serif` italic and `JetBrains Mono` (600), and Chrome finishes every part of the page before the screenshot (`--run-all-compositor-stages-before-draw`), so slides no longer come out half drawn.
