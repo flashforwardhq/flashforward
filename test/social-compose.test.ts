@@ -292,6 +292,15 @@ test('Green screen meme: a scene full-screen, the caption at the top, the reacti
   assert.ok(menu.includes('utha-le-re-baba.mp4') && /\d s\./.test(menu), 'reactions as text, with what is said and how long');
 });
 
+test('the clip list is shuffled for every post, so new businesses don’t all get the same clips', () => {
+  const seeded = (seed: number) => () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const a = styles.clipMenu('ugc-clip', [], seeded(1)), b = styles.clipMenu('ugc-clip', [], seeded(2));
+  const files = (m: string) => [...m.matchAll(/`([^`]+)`/g)].map((x) => x[1]);
+  if (files(a).length < 3) return;
+  assert.notEqual(a, b, 'another order');
+  assert.deepEqual(files(a).sort(), files(b).sort(), 'the same clips');
+});
+
 test('write_post, Green screen meme: the plan picks reactions, the post names a scene, the Reel keeps the clip sound', async (t) => {
   const { canRender } = await import('../src/media.ts');
   const { canVideo } = await import('../modules/social/lib/reel.ts');

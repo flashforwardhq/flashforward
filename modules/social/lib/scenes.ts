@@ -19,10 +19,13 @@ export function sceneList(): SceneEntry[] {
   } catch { return []; }
 }
 
-/** The scenes as text, grouped by setting: what Flash reads to pick one. */
-export function sceneMenu(): string {
+/** The scenes as text, grouped by setting: what Flash reads to pick one. Shuffled every time, so the same scenes
+ *  aren't picked for every business. */
+export function sceneMenu(rand = Math.random): string {
   const by = new Map<string, string[]>();
-  for (const s of sceneList()) {
+  const all = sceneList();
+  for (let i = all.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [all[i], all[j]] = [all[j], all[i]]; }
+  for (const s of all) {
     if (!by.has(s.setting)) by.set(s.setting, []);
     by.get(s.setting)!.push(`\`${s.file}\` (${s.desc})`);
   }

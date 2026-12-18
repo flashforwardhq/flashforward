@@ -160,9 +160,10 @@ export function clipDescription(maker: string, file: string) {
   return maker === 'ugc-clip' ? ugcDescribe(file) : maker === 'hook-clip' ? hookDescribe(file) : maker === 'clip' ? memeDescribe(file) : maker === 'scene-clip' ? reactionDescribe(file) : '';
 }
 /** The clip library as text, grouped by mood: one line per clip (its file and what happens in it). Clips in `avoid`
- *  (used lately) are left out while enough others are left. */
-export function clipMenu(maker: string, avoid: string[] = []): string {
-  const all = clipCatalogFor(maker);
+ *  (used lately) are left out while enough others are left. Shuffled every time (the moods and the clips in each):
+ *  in the same order, the model picked the same clips for every new business. */
+export function clipMenu(maker: string, avoid: string[] = [], rand = Math.random): string {
+  const all = shuffled(clipCatalogFor(maker), rand);
   const skip = new Set(avoid);
   const fresh = all.filter((c) => !skip.has(c.file));
   const list = fresh.length >= 6 ? fresh : all;
@@ -172,6 +173,13 @@ export function clipMenu(maker: string, avoid: string[] = []): string {
     by.get(c.mood)!.push(c.desc ? `- \`${c.file}\`: ${c.desc}` : `- \`${c.file}\``);
   }
   return [...by].map(([m, lines]) => `${m}:\n${lines.join('\n')}`).join('\n\n') || '(none)';
+}
+
+/** A copy of `xs` in random order. */
+export function shuffled<T>(xs: T[], rand = Math.random): T[] {
+  const a = [...xs];
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
 }
 
 /** A style's reference posts from other accounts: styles/<id>/refs/refs.json, `[{ "file": "1.png", "why": "…" }]`. */
