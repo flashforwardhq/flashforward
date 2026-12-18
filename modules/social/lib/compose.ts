@@ -155,7 +155,7 @@ export async function postPrompt(o: Ask & { ai: boolean; clips: Clip[]; logo: bo
     ? `\nThe clip for this post: ${o.clips[0].desc || 'a short clip'}. ${o.clips[0].frames} shows four moments from it, left to right. Look at it before you write, and build the post around what the clip shows.\n`
     : `\nThe clips you shortlisted, as frames (four moments each, left to right):\n${o.clips.map((c, i) => `${i + 1}. ${c.frames}: ${c.desc || c.file}`).join('\n')}\nLook at them, use the one that fits the idea best (normally the first), and build the post around what it shows. Say which in \`clip\`.\n`;
   return `${await context(o, idea)}
-${clips}${style.ad && !o.ai ? '\nNo image model is connected, so no picture can be made: use a photo from your folder for the picture.\n' : ''}${style.mark ? `\nFlashForward puts the business's ${o.logo ? 'logo' : 'name'} on the first slide and on the ending by itself: don't add one.\n` : ''}${pictures ? '\nYou can ask for up to 3 AI pictures (an image model makes them, the owner pays for each). They come back as "<id>.png" files you can use in the content.\n' : ''}
+${clips}${style.ad ? (o.ai ? '\nAn image model is connected: a picture can be made when no photo fits (each costs the owner a little).\n' : '\nNo image model is connected, so no picture can be made: use a photo from your folder for the picture.\n') : ''}${style.mark ? `\nFlashForward puts the business's ${o.logo ? 'logo' : 'name'} on the first slide and on the ending by itself: don't add one.\n` : ''}${pictures ? '\nYou can ask for up to 3 AI pictures (an image model makes them, the owner pays for each). They come back as "<id>.png" files you can use in the content.\n' : ''}
 ${HARD_RULES}
 
 Answer with one JSON block and nothing else:

@@ -15,6 +15,12 @@ picture under them. The words set it up; the picture lands it (shows the thing, 
     With a headline it's a designed ad (an offer, a launch, a price); without one it's a picture with no words (a
     scene, a mood, the joke). Only when an image model is connected (it says so below).
 
+Which picture, as a rule of thumb (break it when the idea needs something else):
+1. a real photo that fits the idea (the product, a character, the place): real pictures build trust;
+2. `site.png` when the post is about the product or app itself;
+3. a designed ad around a real photo (`headline` + `ref`) when the post sells: an offer, a price, a launch;
+4. a picture made from scratch only when nothing real fits (a joke, a scene).
+
 Content:
 ```json
 { "text": "<the post>", "mode": "dark", "picture": { "photo": "<file name>" }, "ending": { "line": "<the ending's line>", "cta": "<2–5 words>" } }
