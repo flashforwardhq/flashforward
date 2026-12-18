@@ -1,5 +1,5 @@
 // A new business's first posts: once the owner has finished setting up with Flash (profile, competitors), Flash makes
-// 3 different posts at once, so they see what it does straight away: a Teach post as a Tweet card, then two
+// 3 different posts at once, so they see what it does straight away: a Show post as a Tweet with a picture, then two
 // Entertain Reels, a UGC hook (with music when there is a track) and a GIF Reel (a meme clip). Each goes on one of the
 // next open calendar days, given the purpose it's made for, and is made at once (startNow: any hour, past the daily
 // limit, tried once). The logo is looked for first, so the posts carry it rather than the business's name.
@@ -19,7 +19,7 @@ export type FirstPost = { run: number; label: string; style: string; slot: numbe
 /** What the batch is made of, in the order they're made. A style that can't be made here (no meme clips on this
  *  computer, no ffmpeg) is replaced by the first of its fallbacks that can, never by a second UGC hook. */
 export const KINDS: { label: string; style: string; purpose: Purpose; fallbacks: string[] }[] = [
-  { label: 'Teach post', style: 'tweet', purpose: 'teach', fallbacks: ['@post'] },
+  { label: 'Tweet with a picture', style: 'tweet-picture', purpose: 'show', fallbacks: ['tweet', '@post'] },
   { label: 'UGC hook Reel', style: 'ugc-hook-reel', purpose: 'entertain', fallbacks: ['slideshow-reel', '@reel'] },
   { label: 'GIF Reel', style: 'green-screen-meme-reel', purpose: 'entertain', fallbacks: ['tweet-reaction-reel', 'slideshow-reel', '@reel'] },
 ];
