@@ -11,7 +11,8 @@ import { logoOf } from './logo.ts';
 import { PURPOSE, planOf } from './plan.ts';
 import * as data from './data.ts';
 import { clipFrames } from './reel.ts';
-import { getStyle, clipPathFor, clipCatalogFor, clipMenu, kitFor, layout, draw, drawReel, adPictureOf, adPrompt, pickClip, clipDescription, isClipStyle, type Style } from './styles.ts';
+import { getStyle, clipPathFor, clipCatalogFor, clipMenu, kitFor, layout, draw, drawReel, adPictureOf, adPrompt, pickClip, clipDescription, isClipStyle, isOverlayClip, type Style } from './styles.ts';
+import { hookCaption } from './hooks.ts';
 import { pickIgAudio, bakeReelAudio, type IgAudioTrack } from './audio.ts';
 import { DAY, brief, work, lastJson } from './shared.ts';
 import { moveIdea, checkPrompt, resolveMake, brandLine } from './making.ts';
@@ -115,6 +116,8 @@ export const writePost: Step = {
     const clip: Clip | null = clips[at] ?? null;
     const altClips = clips.filter((_, i) => i !== at).map((c) => ({ file: c.file, desc: c.desc, why: c.why ?? '', url: clipCatalogFor(style.maker).find((x) => x.file === c.file)?.url ?? '' }));
     if (clip) post.content.clip = clip.file;
+    // A hook with words already burned in gets no more words over it.
+    if (clip && style.maker === 'hook-clip' && hookCaption(clip.file) && post.content && typeof post.content === 'object') delete post.content.hook;
     if (planned) { post.idea = planned.idea; post.other_ideas = planned.others; }
     const otherIdeas = ideasOf(post.other_ideas);
     post.style = style.id;
@@ -197,7 +200,7 @@ export const writePost: Step = {
     };
     if (style.ad) await makeAd(content);
     const kit = kitFor(b.name, p, (await conn.secretOf(bid, 'instagram_api'))?.data?.username ?? '', assets.map((a) => basename(a)), m.ending);
-    if (style.maker === 'ugc-clip') kit.overlay = true;
+    if (isOverlayClip(style.maker)) kit.overlay = true;
 
     // Lay it out; content that doesn't fit the style goes back to Claude once.
     if (!canRender()) throw new Error(noRenderMessage());

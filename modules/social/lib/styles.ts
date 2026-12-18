@@ -9,9 +9,10 @@ import { pathIn } from '../../../src/files.ts';
 import { basename } from 'node:path';
 import { SANS, SERIF, REEL_H, W, lookFor, brandMark, type Kit } from '../styles/kit.ts';
 import { logoOf } from './logo.ts';
-import { canVideo, renderReel, renderMeme, renderOverlayClip, posterOf, stillWith, lengthOf, probe, musicFor, type Scene } from './reel.ts';
+import { canVideo, renderReel, renderMeme, renderOverlayClip, renderHookReel, posterOf, stillWith, stackHalves, lengthOf, probe, musicFor, type Scene } from './reel.ts';
 import { memeFiles, memePath, memeCatalog, memePick, memeDescribe } from './memes.ts';
 import { ugcFiles, ugcPath, ugcCatalog, ugcPick, ugcDescribe } from './ugc.ts';
+import { hookFiles, hookPath, hookCatalog, hookPick, hookDescribe } from './hooks.ts';
 import { PURPOSES, type Purpose, type PlanSettings, type Ending } from './plan.ts';
 
 export const STYLES_DIR = join(ROOT, 'modules', 'social', 'styles');
@@ -30,13 +31,13 @@ export function stylesStamp(): string {
   return parts.join(',');
 }
 /** Makers built so far. A style for a maker that isn't built yet stays out of Flash's choices. */
-export const MAKERS: Record<string, string> = { page: 'Drawn from a layout', html: 'Designed by Flash', 'reel-slides': 'Screens made into a Reel', clip: 'Your words with a meme clip', 'ugc-clip': 'Your words over a UGC clip' };
+export const MAKERS: Record<string, string> = { page: 'Drawn from a layout', html: 'Designed by Flash', 'reel-slides': 'Screens made into a Reel', clip: 'Your words with a meme clip', 'ugc-clip': 'Your words over a UGC clip', 'hook-clip': 'A hook clip, then your pictures' };
 /** Makers that need something on this machine: ffmpeg for Reels, and clips for clip/ugc-clip makers. */
-const READY: Record<string, () => boolean> = { 'reel-slides': canVideo, clip: () => canVideo() && memeFiles().length > 0, 'ugc-clip': () => canVideo() && ugcFiles().length > 0 };
+const READY: Record<string, () => boolean> = { 'reel-slides': canVideo, clip: () => canVideo() && memeFiles().length > 0, 'ugc-clip': () => canVideo() && ugcFiles().length > 0, 'hook-clip': () => canVideo() && hookFiles().length > 0 };
 /** What a style that can't be made yet is waiting for. */
 export const WAITING: Record<string, string> = {
   page: 'Layout coming soon', 'ai-scene': 'Needs AI image maker (Gemini or OpenRouter)', 'reel-slides': 'Needs ffmpeg on this computer',
-  clip: 'Needs ffmpeg and reaction clips', 'ugc-clip': 'Needs ffmpeg and UGC clips', 'ai-video': 'Needs AI video', footage: 'Needs your own clips',
+  clip: 'Needs ffmpeg and reaction clips', 'ugc-clip': 'Needs ffmpeg and UGC clips', 'hook-clip': 'Needs ffmpeg and hook clips', 'ai-video': 'Needs AI video', footage: 'Needs your own clips',
 };
 /** Groups in the library, in order. */
 export const GROUPS: Record<string, { kind: 'post' | 'reel'; name: string; d: string }> = {
@@ -81,7 +82,7 @@ function toStyle(id: string, j: any, built: boolean): Style {
     pictures: ['none', 'required'].includes(j.pictures) ? j.pictures : 'optional',
     status, honest: String(j.honest ?? ''), sample: j.sample ?? null, kind, group, need: String(j.need ?? ''), next: j.next === true, example: null,
     ad: built && existsSync(join(STYLES_DIR, id, 'picture.md')) ? { aspect: ASPECTS.includes(j.ad?.aspect) ? j.ad.aspect : '4:5' } : null,
-    mark: j.mark !== false && maker !== 'ugc-clip',
+    mark: j.mark !== false && maker !== 'ugc-clip' && maker !== 'hook-clip',
     box: maker === 'clip' ? (['x', 'y', 'w', 'h'].every((k) => Number.isFinite(j.box?.[k])) ? { x: +j.box.x, y: +j.box.y, w: +j.box.w, h: +j.box.h } : { x: 0, y: 760, w: 1080, h: 760 }) : null,
     usable: built && status === 'ready' && maker in MAKERS && (READY[maker]?.() ?? true) && existsSync(join(STYLES_DIR, id, 'render.ts')),
   };
@@ -119,12 +120,14 @@ const read = (id: string, f: string) => { try { return readFileSync(join(STYLES_
 /** Resolve a clip file name for a `clip` or `ugc-clip` style, fetching & caching it on first use. */
 export async function clipPathFor(maker: string, file: string, signal?: AbortSignal): Promise<string> {
   if (maker === 'ugc-clip') return ugcPath(file, signal);
+  if (maker === 'hook-clip') return hookPath(file, signal);
   if (maker === 'clip') return memePath(file, signal);
   return '';
 }
 /** List available clips with preview URLs and descriptions for the dashboard picker. */
 export function clipCatalogFor(maker: string) {
   if (maker === 'ugc-clip') return ugcCatalog();
+  if (maker === 'hook-clip') return hookCatalog();
   if (maker === 'clip') return memeCatalog();
   return [];
 }
@@ -138,12 +141,15 @@ export async function styleGuide(id: string) {
 /** Clip styles: the model thinks of the idea, then shortlists clips for it from `clipMenu` (moods and descriptions,
  *  as text), and is shown frames of only those before it writes (lib/write-post.ts). `pickClip` (at random) is the
  *  fallback when the shortlist names no real clip. */
-export const isClipStyle = (s: Pick<Style, 'maker'>) => s.maker === 'clip' || s.maker === 'ugc-clip';
+export const CLIP_MAKERS = ['clip', 'ugc-clip', 'hook-clip'];
+export const isClipStyle = (s: Pick<Style, 'maker'>) => CLIP_MAKERS.includes(s.maker);
+/** Clip makers whose words are a see-through layer drawn over the full-screen clip. */
+export const isOverlayClip = (maker: string) => maker === 'ugc-clip' || maker === 'hook-clip';
 export function pickClip(maker: string, avoid: string[] = [], rand = Math.random) {
-  return maker === 'ugc-clip' ? ugcPick(avoid, rand) : maker === 'clip' ? memePick(avoid, rand) : '';
+  return maker === 'ugc-clip' ? ugcPick(avoid, rand) : maker === 'hook-clip' ? hookPick(avoid, rand) : maker === 'clip' ? memePick(avoid, rand) : '';
 }
 export function clipDescription(maker: string, file: string) {
-  return maker === 'ugc-clip' ? ugcDescribe(file) : maker === 'clip' ? memeDescribe(file) : '';
+  return maker === 'ugc-clip' ? ugcDescribe(file) : maker === 'hook-clip' ? hookDescribe(file) : maker === 'clip' ? memeDescribe(file) : '';
 }
 /** The clip library as text, grouped by mood: one line per clip (its file and what happens in it). Clips in `avoid`
  *  (used lately) are left out while enough others are left. */
@@ -232,8 +238,8 @@ export function kitFor(name: string, p: PlanSettings, handle: string, pictures: 
  *  require one: the preview only draws the slides, never the clip, so any clip name on this computer (or a stand-in) will do. */
 export function previewSample(style: Style): any {
   const s = style.sample;
-  if (!s || typeof s !== 'object' || (style.maker !== 'clip' && style.maker !== 'ugc-clip') || String(s.clip ?? '').trim()) return s;
-  const files: string[] = style.maker === 'clip' ? memeFiles() : ugcFiles();
+  if (!s || typeof s !== 'object' || !isClipStyle(style) || String(s.clip ?? '').trim()) return s;
+  const files: string[] = style.maker === 'clip' ? memeFiles() : style.maker === 'hook-clip' ? hookFiles() : ugcFiles();
   return { ...s, clip: files[0] ?? 'preview' };
 }
 
@@ -265,11 +271,22 @@ export function withLogo(bid: number, kit: Kit, assets: string[] = []): { kit: K
  *  sample clip, so the card shows a person and not text on a backdrop; without the clip, the drawn screen alone. */
 export async function drawPreview(bid: number, style: Style, kit: Kit, assets: string[], outRel: string): Promise<void> {
   const sample = previewSample(style);
-  const clip = style.maker === 'ugc-clip' && canVideo() ? await clipPathFor(style.maker, String(sample?.clip ?? '')).catch(() => '') : '';
+  const clip = isOverlayClip(style.maker) && canVideo() ? await clipPathFor(style.maker, String(sample?.clip ?? '')).catch(() => '') : '';
   if (clip) {
     const html = await layout(style, sample, { ...kit, overlay: true });
     const tmp = outRel.replace(/\.png$/i, '-overlay.png');
     await renderSlides(bid, [html[0]], assets, () => tmp, { w: W, h: REEL_H, transparent: true });
+    if (style.maker === 'hook-clip' && html.length > 1) {
+      // The hook on top, the first shot after the cut below, like its reference posts.
+      const shot = outRel.replace(/\.png$/i, '-shot.png');
+      const hook = outRel.replace(/\.png$/i, '-hook.png');
+      try {
+        await renderSlides(bid, [html[1]], assets, () => shot, { w: W, h: REEL_H });
+        await stillWith(bid, clip, tmp, hook, 1);
+        await stackHalves(bid, hook, shot, outRel);
+      } finally { for (const f of [tmp, shot, hook]) rmSync(pathIn(bid, f), { force: true }); }
+      return;
+    }
     try { await stillWith(bid, clip, tmp, outRel, 1); } finally { rmSync(pathIn(bid, tmp), { force: true }); }
     return;
   }
@@ -280,7 +297,7 @@ export async function drawPreview(bid: number, style: Style, kit: Kit, assets: s
 /** Draw a post: content → slides (PNG files in the business folder). `assets` are the pictures it may use. */
 export async function draw(bid: number, style: Style, content: any, kitIn: Kit, assetsIn: string[], outRel: (i: number) => string) {
   const { kit, assets } = withLogo(bid, kitIn, assetsIn);
-  const overlay = style.maker === 'ugc-clip';
+  const overlay = isOverlayClip(style.maker);
   const html = await layout(style, content, overlay ? { ...kit, overlay: true } : kit);
   const sz = sizeOf(style);
   return renderSlides(bid, html, assets, outRel, sz ? { ...sz, transparent: overlay } : undefined);
@@ -293,6 +310,21 @@ export async function draw(bid: number, style: Style, content: any, kitIn: Kit, 
 export async function drawReel(bid: number, style: Style, content: any, kit: Kit, screens: string[], outRel: string, o: { mood?: string; signal?: AbortSignal } = {}): Promise<{ video: string; length: number; frames: string[]; hasAudio: boolean }> {
   // The music: the owner's own tracks, else one from the linked CC0 library in the post's mood (lib/reel.ts).
   const music = () => musicFor(outRel, o.mood ?? '', o.signal);
+  // Hook + product: screen 1 is the words over the hook (see-through), then one screen per shot, then the ending.
+  if (style.maker === 'hook-clip') {
+    const clip = await clipPathFor(style.maker, String(content?.clip ?? ''));
+    if (!clip) throw new Error(`The content names a hook that isn’t in the list (“${String(content?.clip ?? '').slice(0, 60)}”).`);
+    const hasEnd = Boolean(content?.ending && typeof content.ending === 'object' && String(content.ending.line ?? '').trim());
+    const shotFiles = screens.slice(1, hasEnd ? -1 : undefined);
+    const { seconds } = await renderer(style.id);
+    const want = seconds ? seconds(content) : [];
+    const shots = shotFiles.map((file, i) => ({ file, seconds: Number(want[i]) || 1.1 }));
+    const words = typeof content?.hook === 'string' && content.hook.trim();
+    const hasAudio = await probe(clip).then((i) => i.audio).catch(() => false);
+    const length = await renderHookReel(bid, { clip, ...(words ? { screen: screens[0] } : {}), shots, end: hasEnd ? screens[screens.length - 1] : undefined, track: await music() }, outRel);
+    const poster = await posterOf(bid, outRel, outRel.replace(/\.mp4$/i, '-poster.png'), 1);
+    return { video: outRel, length, frames: [poster, ...shotFiles, ...(hasEnd ? [screens[screens.length - 1]] : [])], hasAudio };
+  }
   // A clip style: the first screen is the caption/overlay for the clip, the second (if any) the ending.
   if (style.maker === 'clip' || style.maker === 'ugc-clip') {
     const clip = await clipPathFor(style.maker, String(content?.clip ?? ''));

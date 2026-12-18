@@ -1,0 +1,32 @@
+{
+  "name": "Hook + product",
+  "desc": "A scroll-stopping hook clip (a stunt, a near miss, something odd), then a hard cut to your pictures, then your logo.",
+  "kind": "reel",
+  "group": "clip",
+  "maker": "hook-clip",
+  "purposes": [
+    "entertain",
+    "show",
+    "sell"
+  ],
+  "format": "reel",
+  "pictures": "optional",
+  "honest": "The hook is an attention clip with nothing to do with the business: never shown as the business's own work, a customer or an endorsement.",
+  "status": "ready",
+  "sample": {
+    "hook": "wait for it 👀",
+    "clip": "near-miss/19-giant-snowball.mp4",
+    "shots": [
+      {
+        "words": "Now meet us."
+      },
+      {
+        "words": "Made for you."
+      }
+    ],
+    "ending": {
+      "line": "Worth the wait.",
+      "cta": "See more"
+    }
+  }
+}

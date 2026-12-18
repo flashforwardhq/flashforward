@@ -55,6 +55,12 @@ logo themselves, and the logo never goes to the image model.
   composites the overlay cleanly over the clip (with a track from `data/music/` when the clip is silent) plus an
   optional ending slide. Clips come from `modules/social/ugc/` (`index.json` links hosted on R2, cached locally on first
   use, plus any custom files placed in `ugc/`). `ugc-hook-reel` ("UGC hook") is the first.
+- `hook-clip`: a hook clip (a few seconds of a stunt, a near miss, something odd or satisfying, with nothing to do with
+  the business), a hard cut to the business's own shots (its pictures with a word or two, about a second each, with a
+  slight zoom), then the ending with the logo. Screen 1 is a see-through layer of words over the hook (empty when the
+  hook already has words burned in); each shot is a screen; ffmpeg plays the hook with its own sound, cuts on the
+  music, and evens the loudness out (`renderHookReel` in `lib/reel.ts`). Hooks live in `modules/social/hooks/` (on this
+  computer only, described in its `index.json`). `hook-reel` ("Hook + product") is the first.
 
 Coming: `ai-scene` (an image model draws a scene with the line in it), `ai-video` (storyboard → AI clips → voice →
 captions), and clip styles over stock footage (Pexels) once the clip library has it. A style whose maker isn't built yet stays out of

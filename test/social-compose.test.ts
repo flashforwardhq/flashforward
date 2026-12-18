@@ -215,6 +215,51 @@ test('write_post, UGC hook: Flash plans the idea and 3 clips, sees only those, a
   assert.ok(item.video);
 });
 
+test('Hook + product: hooks are picked as text (with words already on them), the shots are drawn, the ending is required', async () => {
+  const st = styles.getStyle('hook-reel')!;
+  assert.equal(st.maker, 'hook-clip');
+  assert.ok(styles.isClipStyle(st) && styles.isOverlayClip(st.maker) && !st.mark, 'a clip style, words over the clip, no brand mark on the hook');
+  const kit = { ...styles.kitFor('Tea shop', planOf({}), '', ['photo-1.jpg'], ''), overlay: true };
+  const html = await styles.layout(st, { hook: 'wait for it', clip: 'x.mp4', shots: [{ picture: 'photo-1.jpg', words: 'Crispy' }, { words: 'Open late' }, { picture: 'not-mine.jpg' }], ending: { line: 'Come by.', cta: 'Visit' } }, kit);
+  assert.equal(html.length, 4, 'the hook layer, 2 shots (a picture it may not use is dropped), the ending');
+  assert.ok(html[0].includes('wait for it') && html[1].includes('src="photo-1.jpg"') && html[1].includes('Crispy') && html[2].includes('Open late'));
+  await assert.rejects(() => styles.layout(st, { clip: 'x.mp4', shots: [{ words: 'a' }, { words: 'b' }] }, kit), /ending/);
+  await assert.rejects(() => styles.layout(st, { clip: 'x.mp4', shots: [{ words: 'a' }], ending: { line: 'x' } }, kit), /shots/);
+  if (!st.usable) return;
+  const menu = styles.clipMenu('hook-clip');
+  assert.ok(menu.includes('near miss:') && menu.includes('Already has words on screen'), 'moods, and the words a hook already shows');
+});
+
+test('write_post, Hook + product: the plan picks a hook, the Reel is the hook then the shots then the ending', async (t) => {
+  const { canRender } = await import('../src/media.ts');
+  const { canVideo } = await import('../modules/social/lib/reel.ts');
+  const st = styles.getStyle('hook-reel')!;
+  const [first, second] = ['near-miss/19-giant-snowball.mp4', 'wait-for-it/05-wait-for-it-bottle.mp4'];
+  const have = new Set(styles.clipCatalogFor('hook-clip').map((c) => c.file));
+  if (!canRender() || !canVideo() || !st.usable || !have.has(first) || !have.has(second)) return t.skip('needs Chrome, ffmpeg and the hook clips');
+  const bid = await business(IDS[0]);
+  const store = await import('../src/store.ts');
+  const { writePost } = await import('../modules/social/lib/write-post.ts');
+  const calls: { prompt: string; files: string[] }[] = [];
+  const plan = { purpose: 'show', idea: { title: 'Late tea', angle: 'Open till midnight', why: 'y' }, other_ideas: [], notes: 'Open late (site)', clips: [{ file: first, why: 'a near miss' }, { file: second, why: 'the wait' }] };
+  const post = { clip: 2, title: 'Worth the wait', caption: 'Tea till midnight.', content: { hook: 'not over burned-in words', shots: [{ words: 'Fresh tea' }, { words: 'Till midnight' }], ending: { line: 'Worth the wait.', cta: 'Come by' } }, music_mood: 'upbeat' };
+  const res = await writePost.run({
+    business: bid, run: 1, input: { purpose: '', choose: true, style: 'hook-reel', noSlot: true, audio: null }, progress: () => {}, signal: new AbortController().signal, log: () => {},
+    think: async (o: any) => {
+      calls.push({ prompt: o.prompt, files: Object.keys(o.files ?? {}) });
+      const json = calls.length === 1 ? plan : calls.length === 2 ? post : { ok: true, problems: [] };
+      return { text: `\`\`\`json\n${JSON.stringify(json)}\n\`\`\``, cost: 0 };
+    },
+  } as any);
+  assert.ok(calls[0].prompt.includes('grab attention') && calls[0].prompt.includes('giant snowball'), 'the plan reads the hooks as text');
+  assert.ok(calls[1].files.includes('clip-1.png') && calls[1].files.includes('clip-2.png'));
+  assert.ok(calls[2].prompt.includes('see-through layer of words over the hook'), 'the check knows the shape');
+  const item = (await store.getItem(bid, (res.output as any).item))!;
+  assert.equal((item.content as any).clip, second);
+  assert.equal((item.content as any).hook, undefined, 'a hook with words burned in gets none over it');
+  assert.ok(item.video && Number((item as any).seconds) > 9, 'hook (7 s), 2 shots, the ending');
+});
+
 test('Tweet with a picture: a photo as it is, a made picture shown whole, or the headline drawn; dark or light', async () => {
   const st = styles.getStyle('tweet-picture')!;
   assert.ok(st.usable && st.ad, 'built, and the image model can make its picture');

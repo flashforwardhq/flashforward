@@ -1,6 +1,6 @@
 // Social posts: the dashboard’s routes (/api/b/<id>/social/...): the Plan, ideas, styles, music, pictures, metrics.
 import { rmSync, readdirSync, readFileSync } from 'node:fs';
-import { basename } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import * as store from '../../../src/store.ts';
 import * as conn from '../../../src/connectors.ts';
 import { pathIn, writeFile, writeDoc, readText, exists, mediaUrl, today } from '../../../src/files.ts';
@@ -8,10 +8,10 @@ import { listPhotos, canRender, noRenderMessage, renderSlides } from '../../../s
 import { type Tool } from '../../../src/tools/types.ts';
 import { planOf, mergePlan, dateOf, type Ending, type Purpose } from './plan.ts';
 import * as data from './data.ts';
-import { listMusic, saveMusic, deleteMusic } from './reel.ts';
+import { listMusic, saveMusic, deleteMusic, canVideo, clipPoster } from './reel.ts';
 import { canIgAudio, parseIgAudio, searchIgAudio, bakeReelAudio, type IgAudioTrack } from './audio.ts';
 import { parseStyleSpec, nowHM } from './making.ts';
-import { getStyle, styleRefs, STYLES_DIR, clipCatalogFor, clampTextScale, kitFor, layout, previewSample, draw, drawReel, sizeOf, withLogo } from './styles.ts';
+import { getStyle, styleRefs, STYLES_DIR, CLIP_MAKERS, clipCatalogFor, clipPathFor, clampTextScale, kitFor, layout, previewSample, draw, drawReel, sizeOf, withLogo } from './styles.ts';
 import { saveLogo, removeLogo, prepareLogo } from './logo.ts';
 import { startFirstPosts } from './first-posts.ts';
 import { LESSONS, DAY, startSocial } from './shared.ts';
@@ -269,18 +269,28 @@ export const routes: NonNullable<Tool['routes']> = {
   /** List available UGC or meme clips for the dashboard picker. */
   async clips(_bid, body) {
     const maker = String(body.maker ?? '');
-    if (maker !== 'ugc-clip' && maker !== 'clip') return { clips: [] };
+    if (!CLIP_MAKERS.includes(maker)) return { clips: [] };
     const q = String(body.query ?? '').trim().toLowerCase();
     const all = clipCatalogFor(maker);
-    const filtered = q ? all.filter((c) => c.file.toLowerCase().includes(q) || c.mood.toLowerCase().includes(q) || c.desc.toLowerCase().includes(q)) : all;
-    return { clips: filtered.slice(0, 80) };
+    const filtered = (q ? all.filter((c) => c.file.toLowerCase().includes(q) || c.mood.toLowerCase().includes(q) || c.desc.toLowerCase().includes(q)) : all).slice(0, 80);
+    // A clip with no link (on this computer only, like the hooks) gets a still to show instead.
+    const clips = await Promise.all(filtered.map(async (c) => {
+      if (c.url || !canVideo()) return c;
+      try {
+        const path = await clipPathFor(maker, c.file);
+        if (!path) return c;
+        const still = await clipPoster(path, join(dirname(path), '.posters', `${basename(path)}.jpg`));
+        return { ...c, poster: `data:image/jpeg;base64,${readFileSync(still).toString('base64')}` };
+      } catch { return c; }
+    }));
+    return { clips };
   },
   /** Swap the background clip on a clip Reel in Ready for you (fast ffmpeg re-render, no Claude call). */
   async swapClip(bid, body) {
     const item = await store.getItem(bid, String(body.item ?? ''));
     if (!item || item.tool !== 'social' || item.status !== 'ready') throw new Error('Only a post waiting for you can swap its clip.');
     const style = getStyle(String(item.style ?? ''));
-    if (!style || (style.maker !== 'ugc-clip' && style.maker !== 'clip')) throw new Error('This style doesn’t use a clip.');
+    if (!style || !CLIP_MAKERS.includes(style.maker)) throw new Error('This style doesn’t use a clip.');
     const clip = String(body.clip ?? '').trim();
     if (!clip) throw new Error('Choose a clip.');
     const b = (await store.getBusinessRow(bid))!;

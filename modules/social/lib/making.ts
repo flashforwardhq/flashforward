@@ -172,7 +172,12 @@ moment. If they don't, fix the words; if the clip itself is unsafe, say so in pr
 On Screen 1 only, the text is a transparent overlay drawn on top of the full-screen clip of a person (any later ending screen plays after the clip).${m.frames ? ` ${m.frames} shows three moments from that clip: look at it with the Read tool.
 Make sure the clip is safe and tasteful for a business's account, that the words and what the person does make one
 moment, and that the text doesn't cover their face. If the words don't fit the clip, fix the words; if the clip itself
-is unsafe, say so in problems.` : ''}` : ''}` : ''}
+is unsafe, say so in problems.` : ''}` : ''}${m.style.maker === 'hook-clip' ? `
+Screen 1 is a see-through layer of words over the hook clip (it may be empty: the hook can carry the start alone).${m.frames ? ` ${m.frames} shows three moments from that hook: look at it with the Read tool.` : ''}
+The Reel plays the hook, then cuts to the screens after it (the business's shots, about a second each), then the
+ending. Make sure the hook is safe and tasteful for a business's account, that the cut from the hook to the first shot
+reads as a reveal, that each shot's words are short and readable, and that the pictures are the business's own (not
+the hook's). If the words don't work, fix them; if the hook itself is unsafe, say so in problems.` : ''}` : ''}
 
 The caption:
 ${m.caption}

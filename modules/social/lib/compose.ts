@@ -115,6 +115,12 @@ names or pictures. FlashForward's layout draws your post, so it won't look exact
 ${await styleGuide(style.id)}`;
 }
 
+/** What a clip is in each clip maker, for the planning step. */
+const CLIP_KIND: Record<string, string> = {
+  'ugc-clip': "Each is a few seconds of a person; the text over it carries the post, and the clip's moment and feeling must match it.",
+  clip: "Each is a short reaction; the caption is what it reacts to, so the clip's feeling must match it.",
+  'hook-clip': "Each is a few seconds that grab attention (it has nothing to do with the business) and ends just before its payoff; then the Reel cuts to the business. Pick hooks whose tension or feeling leads into the idea, so the cut feels like a reveal.",
+};
 /** A clip style, first turn: the idea, then the clips for it, chosen from the library as text. No post yet. */
 export async function planPrompt(o: Ask & { menu: string }) {
   const idea = o.m.idea
@@ -125,7 +131,7 @@ export async function planPrompt(o: Ask & { menu: string }) {
 This is the planning step: don't write the post yet.
 1. Learn the business: its website, the web, the files.
 ${o.m.idea ? '2. Shape the idea for this kind of post.' : '2. Think of 3 or 4 ideas that fit this kind of post for this business, and pick the best one.'}
-3. Pick the 3 clips from the library below that fit that idea best, best first. Each is a few seconds of a person; the text over it carries the post, and the clip's moment and feeling must match it. Next you'll see frames from those 3, and write the post on the one that fits.
+3. Pick the 3 clips from the library below that fit that idea best, best first. ${CLIP_KIND[o.style.maker] ?? CLIP_KIND.clip} Next you'll see frames from those 3, and write the post on the one that fits.
 
 The clip library (file: what happens in it):
 ${o.menu}
