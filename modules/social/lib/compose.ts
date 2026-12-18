@@ -65,10 +65,11 @@ export function refsOf(style: Pick<Style, 'id'>): { files: Record<string, Buffer
 
 /** A screenshot of the business's website as a phone sees it (social/site.png), taken again after a week. */
 export async function siteShot(bid: number, site: string): Promise<string> {
-  const f = 'social/site.png';
+  // 500 px wide, as a phone: Chrome won't lay a page out narrower, so a 430 px shot cut the right side off.
+  const f = 'social/shots/site.png';
   try {
     if (exists(bid, f) && Date.now() - statSync(pathIn(bid, f)).mtimeMs < 7 * 86_400_000) return f;
-    return await screenshotPage(bid, site, f);
+    return await screenshotPage(bid, site, f, { w: 500, h: 1084, scale: 2 });
   } catch { return exists(bid, f) ? f : ''; }
 }
 

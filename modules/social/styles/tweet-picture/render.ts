@@ -24,7 +24,8 @@ export default function render(c: any, k: Kit): string[] {
   const dark = str(c.mode, 10) !== 'light';
   const t = dark ? { bg: '#000', ink: '#E7E9EA', dim: '#71767B', line: '#2F3336', link: '#1D9BF0' } : { bg: '#fff', ink: '#0F1419', dim: '#536471', line: '#EFF3F4', link: '#1D9BF0' };
   const css = `
-.w{position:absolute;inset:0;background:${t.bg};color:${t.ink};display:flex;flex-direction:column;padding:64px 56px 48px;gap:28px}
+.w{position:absolute;inset:0;background:${t.bg};color:${t.ink};display:flex;flex-direction:column;justify-content:center;padding:64px 56px 48px;gap:28px}
+.w>*{flex:none}
 .who{display:flex;gap:22px;align-items:center}
 .av{width:96px;height:96px;border-radius:50%;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;font-weight:800;font-size:46px;flex:none;overflow:hidden}
 .av img{width:100%;height:100%;object-fit:cover;display:block}
@@ -33,11 +34,15 @@ export default function render(c: any, k: Kit): string[] {
 .nm{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:34px;line-height:1.2}
 .nm b{font-weight:760}
 .nm span{color:${t.dim}}
-.dots{margin-left:auto;font-size:40px;color:${t.dim};letter-spacing:2px;align-self:flex-start}
+.dots{margin-left:auto;flex:none;white-space:nowrap;font-size:40px;color:${t.dim};letter-spacing:2px;align-self:flex-start}
 .tx{line-height:1.32;font-weight:420;white-space:normal}
 .tx .more{color:${t.link};font-weight:500}
-.pic{position:relative;flex:1;min-height:420px;border-radius:30px;overflow:hidden;border:2px solid ${t.line};background:${t.line}}
+/* The picture's box takes the picture's own shape (the hidden .size copy sets its height), so the post hugs it like
+   a real one; a picture too tall for the space left makes the box shrink to fit, never past 360 px. */
+.w>.pic{position:relative;flex:0 1 auto;min-height:360px;border-radius:30px;overflow:hidden;border:2px solid ${t.line};background:${t.line}}
+.w>.pic.draw{flex:1 1 auto;min-height:420px}
 .pic img{object-fit:cover}
+.pic img.size{position:static;display:block;width:100%;height:auto;visibility:hidden}
 .pic.fit .blur{filter:blur(48px) brightness(.55) saturate(1.2);transform:scale(1.25)}
 .pic.fit .front{object-fit:contain}
 .pic.site img{object-position:top center !important}
@@ -54,19 +59,21 @@ export default function render(c: any, k: Kit): string[] {
   const avatar = k.logo ? `<div class="av${k.logoSolid ? '' : ' lg'}"><img src="${esc(k.logo)}" alt=""></div>` : `<div class="av">${initial}</div>`;
   const handle = k.handle ? `@${esc(k.handle)} · ` : '';
 
+  // The hidden copy that gives the box the picture's own shape.
+  const size = (f: string) => `<img class="size" src="${esc(f)}" alt="">`;
   // The picture: a made one (shown whole, words and all), a photo as it is, else the headline drawn in the brand.
   let inner = '';
-  let cls = '';
+  let cls = ' draw';
   const made = str(pic.file, 80);
   const photo = str(pic.photo, 80) || str(pic.ref, 80);
   if (made && picture(k, made)) {
     cls = ' fit';
-    inner = `${picture(k, made).replace('<img ', '<img class="blur" ')}${picture(k, made, 'object-fit:contain').replace('<img ', '<img class="front" ')}`;
+    inner = `${size(made)}${picture(k, made).replace('<img ', '<img class="blur" ')}${picture(k, made, 'object-fit:contain').replace('<img ', '<img class="front" ')}`;
   } else if (photo && picture(k, photo)) {
     // A photo is shown whole (never cropped through a face), a blurred copy of it filling the rest of the frame.
     // The website screenshot is the exception: it's tall, so it fills the frame from the top.
-    if (/^site/.test(photo)) { cls = ' site'; inner = picture(k, photo); }
-    else { cls = ' fit'; inner = `${picture(k, photo).replace('<img ', '<img class="blur" ')}${picture(k, photo, 'object-fit:contain').replace('<img ', '<img class="front" ')}`; }
+    if (/^site/.test(photo)) { cls = ' site'; inner = `${size(photo)}${picture(k, photo)}`; }
+    else { cls = ' fit'; inner = `${size(photo)}${picture(k, photo).replace('<img ', '<img class="blur" ')}${picture(k, photo, 'object-fit:contain').replace('<img ', '<img class="front" ')}`; }
   } else {
     need(headline, '"picture": a photo from the folder (none of the names matched), or a headline');
     inner = `<div class="drawn"><span class="bar"></span><div class="h" style="font-size:${fit(headline, [[20, 84], [35, 70], [55, 58], [80, 48]])}px;max-width:${photo ? '52%' : '100%'}">${lines(headline)}</div>${subline ? `<small style="max-width:52%">${esc(subline)}</small>` : ''}</div>`;
