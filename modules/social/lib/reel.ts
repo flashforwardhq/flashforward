@@ -411,6 +411,17 @@ export async function clipFrames(bid: number, clip: string, outRel: string): Pro
   return outRel;
 }
 
+/** A still from a clip (an absolute path) filling the Reel's frame, with a drawn overlay (a business file) on top: a
+ *  clip style's preview, so the picker shows the person and the words together. */
+export async function stillWith(bid: number, clip: string, overlayRel: string, outRel: string, at = 1): Promise<string> {
+  const out = pathIn(bid, outRel);
+  mkdirSync(dirname(out), { recursive: true });
+  await ffmpeg(['-v', 'error', '-y', '-ss', String(at), '-i', clip, '-i', pathIn(bid, overlayRel), '-filter_complex',
+    `[0:v]scale=${REEL_W}:${REEL_H}:force_original_aspect_ratio=increase,crop=${REEL_W}:${REEL_H},setsar=1[v];[1:v]scale=${REEL_W}:${REEL_H}[o];[v][o]overlay=0:0`,
+    '-frames:v', '1', out], 30_000);
+  return outRel;
+}
+
 /** A still from the video (for its thumbnail in the dashboard), inside the business folder. */
 export function posterOf(bid: number, videoRel: string, outRel: string, at = 1): Promise<string> {
   return new Promise((resolve, reject) => {

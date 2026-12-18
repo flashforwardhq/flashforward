@@ -1,14 +1,15 @@
 // The style library (modules/social/styles/): each folder is a style with style.json, write.md and
 // render.ts. Read fresh on every use, so editing a style needs no restart.
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ROOT, config } from '../../../src/config.ts';
 import { renderSlides } from '../../../src/media.ts';
+import { pathIn } from '../../../src/files.ts';
 import { basename } from 'node:path';
 import { SANS, SERIF, REEL_H, W, lookFor, brandMark, type Kit } from '../styles/kit.ts';
 import { logoOf } from './logo.ts';
-import { canVideo, renderReel, renderMeme, renderOverlayClip, posterOf, lengthOf, probe, musicFor, type Scene } from './reel.ts';
+import { canVideo, renderReel, renderMeme, renderOverlayClip, posterOf, stillWith, lengthOf, probe, musicFor, type Scene } from './reel.ts';
 import { memeFiles, memePath, memeCatalog, memePick, memeDescribe } from './memes.ts';
 import { ugcFiles, ugcPath, ugcCatalog, ugcPick, ugcDescribe } from './ugc.ts';
 import { PURPOSES, type Purpose, type PlanSettings, type Ending } from './plan.ts';
@@ -258,6 +259,22 @@ export function withLogo(bid: number, kit: Kit, assets: string[] = []): { kit: K
   const l = logoOf(bid);
   if (!l) return { kit, assets };
   return { kit: { ...kit, logo: basename(l.file), logoTone: l.tone ?? 'dark', logoSolid: !!l.solid }, assets: assets.includes(l.file) ? assets : [...assets, l.file] };
+}
+
+/** A style's preview picture (its sample's first screen) at `outRel`. A UGC hook's words go over a still from its
+ *  sample clip, so the card shows a person and not text on a backdrop; without the clip, the drawn screen alone. */
+export async function drawPreview(bid: number, style: Style, kit: Kit, assets: string[], outRel: string): Promise<void> {
+  const sample = previewSample(style);
+  const clip = style.maker === 'ugc-clip' && canVideo() ? await clipPathFor(style.maker, String(sample?.clip ?? '')).catch(() => '') : '';
+  if (clip) {
+    const html = await layout(style, sample, { ...kit, overlay: true });
+    const tmp = outRel.replace(/\.png$/i, '-overlay.png');
+    await renderSlides(bid, [html[0]], assets, () => tmp, { w: W, h: REEL_H, transparent: true });
+    try { await stillWith(bid, clip, tmp, outRel, 1); } finally { rmSync(pathIn(bid, tmp), { force: true }); }
+    return;
+  }
+  const html = await layout(style, sample, kit);
+  await renderSlides(bid, [html[0]], assets, () => outRel, sizeOf(style));
 }
 
 /** Draw a post: content → slides (PNG files in the business folder). `assets` are the pictures it may use. */

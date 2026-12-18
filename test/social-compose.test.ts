@@ -232,6 +232,16 @@ test('Tweet with a picture: a photo as it is, a made picture shown whole, or the
   assert.ok(styles.adPictureOf({ picture: { scene: 'a cup' } }), 'a picture with no words is still made');
 });
 
+test('UGC hook: native text near the top; the payoff shows up lower while the hook stays', async () => {
+  const st = styles.getStyle('ugc-hook-reel')!;
+  const kit = { ...styles.kitFor('Tea shop', planOf({}), '', [], ''), overlay: true };
+  const [one, two] = await styles.layout(st, { hook: 'wait, tea can do this???', payoff: 'ok I am hooked', clip: 'surprised/03-surprised-hook.mp4' }, kit);
+  assert.ok(one.includes('class="top"') && one.includes('wait, tea can do this???') && !one.includes('ok I am hooked'));
+  assert.ok(two.includes('wait, tea can do this???') && two.includes('class="low"') && two.includes('ok I am hooked'), 'the hook stays');
+  assert.ok(!one.includes('-webkit-text-stroke'), 'no heavy outline');
+  assert.equal(styles.previewSample(st).clip, 'surprised/03-surprised-hook.mp4', 'its preview is drawn over its sample clip');
+});
+
 test('every style can bring reference posts, and a style with a picture says when no image model is connected', async () => {
   const bid = await business(IDS[0]);
   const m = await making.resolveMake(bid, { purpose: 'sell', style: 'tweet-picture', noSlot: true }, planOf({}));
