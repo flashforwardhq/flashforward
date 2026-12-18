@@ -1,7 +1,7 @@
 import { type Kit, backdrop, slide, endSlide, endingOf, esc, lines, fit, str, need, picture, hashSeed } from '../kit.ts';
 
 // A post on X from the business's account, as a screenshot (dark or light): the name and logo, the text (optionally
-// cut with "Show more"), and one picture. The picture is a photo as it is (one of the owner's, or site.png), or one
+// cut with "Show more"), and one picture, always shown whole (except the website screenshot). The picture is a photo as it is (one of the owner's, or site.png), or one
 // the image model made (content.picture.file, set by FlashForward). Without either, a picture with a headline is
 // drawn here in the brand's colours.
 const ICON = {
@@ -38,9 +38,9 @@ export default function render(c: any, k: Kit): string[] {
 .tx .more{color:${t.link};font-weight:500}
 .pic{position:relative;flex:1;min-height:420px;border-radius:30px;overflow:hidden;border:2px solid ${t.line};background:${t.line}}
 .pic img{object-fit:cover}
-.pic.fit .blur{filter:blur(40px) brightness(.8);transform:scale(1.2)}
+.pic.fit .blur{filter:blur(48px) brightness(.55) saturate(1.2);transform:scale(1.25)}
 .pic.fit .front{object-fit:contain}
-.pic.site img{object-position:top center}
+.pic.site img{object-position:top center !important}
 .drawn{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;gap:22px;padding:56px 64px;background:${backdrop(k)};color:var(--ink)}
 .drawn .bar{width:60px;height:6px;border-radius:3px;background:var(--accent)}
 .drawn .h{font-family:var(--display);font-weight:800;line-height:1.05;letter-spacing:-.015em}
@@ -61,10 +61,12 @@ export default function render(c: any, k: Kit): string[] {
   const photo = str(pic.photo, 80) || str(pic.ref, 80);
   if (made && picture(k, made)) {
     cls = ' fit';
-    inner = `${picture(k, made).replace('<img ', '<img class="blur" ')}${picture(k, made).replace('<img ', '<img class="front" ')}`;
+    inner = `${picture(k, made).replace('<img ', '<img class="blur" ')}${picture(k, made, 'object-fit:contain').replace('<img ', '<img class="front" ')}`;
   } else if (photo && picture(k, photo)) {
-    cls = /^site/.test(photo) ? ' site' : '';
-    inner = picture(k, photo);
+    // A photo is shown whole (never cropped through a face), a blurred copy of it filling the rest of the frame.
+    // The website screenshot is the exception: it's tall, so it fills the frame from the top.
+    if (/^site/.test(photo)) { cls = ' site'; inner = picture(k, photo); }
+    else { cls = ' fit'; inner = `${picture(k, photo).replace('<img ', '<img class="blur" ')}${picture(k, photo, 'object-fit:contain').replace('<img ', '<img class="front" ')}`; }
   } else {
     need(headline, '"picture": a photo from the folder (none of the names matched), or a headline');
     inner = `<div class="drawn"><span class="bar"></span><div class="h" style="font-size:${fit(headline, [[20, 84], [35, 70], [55, 58], [80, 48]])}px;max-width:${photo ? '52%' : '100%'}">${lines(headline)}</div>${subline ? `<small style="max-width:52%">${esc(subline)}</small>` : ''}</div>`;

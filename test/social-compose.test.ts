@@ -221,6 +221,7 @@ test('Tweet with a picture: a photo as it is, a made picture shown whole, or the
   const kit = styles.kitFor('Tea shop', planOf({}), 'teashop', ['photo-1.jpg', 'site.png', 'ad-1.png'], '');
   const [photo] = await styles.layout(st, { text: 'New this week', picture: { photo: 'photo-1.jpg' } }, kit);
   assert.ok(photo.includes('src="photo-1.jpg"') && photo.includes('#000'), 'a photo, dark by default');
+  assert.ok(photo.includes('class="pic fit"') && /class="front"[^>]*object-fit:contain/.test(photo), 'a photo is shown whole, never cropped');
   const [site] = await styles.layout(st, { text: 'Our site', mode: 'light', more: true, picture: { photo: 'site.png' } }, kit);
   assert.ok(site.includes('class="pic site"') && site.includes('Show more') && site.includes('#fff'));
   const [made] = await styles.layout(st, { text: 'Sale', picture: { headline: '20% off', scene: 'a cup', file: 'ad-1.png' } }, kit);
