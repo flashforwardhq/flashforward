@@ -164,7 +164,12 @@ The post is for: ${purposeLine(m.purpose, m.ending)}. Its style is "${m.style.na
 The slides are these picture files, in order: ${m.slides.join(', ')}. Look at each one with the Read tool.${m.handle ? `
 Note: any "@${m.handle}" handle printed on a slide comes from the Brand settings (not from content), so never fail check solely to ask content to edit that handle.` : ''}${m.style.kind === 'reel' ? `
 This is a Reel: the slides are its screens, 1080×1920, each shown for 2 to 5 seconds, one after another. Each must
-read at a glance, and no words may sit in the bottom 420 px or the top 220 px (Instagram's buttons and caption cover them).${m.style.box ? `
+read at a glance, and no words may sit in the bottom 420 px or the top 220 px (Instagram's buttons and caption cover them).${m.style.box && m.style.maker === 'scene-clip' ? `
+Screen 1 is the scene and the caption; the reaction (a person, green screen removed) stands over the scene's lower two thirds, from y ${m.style.box.y} down, so the caption must sit above it.${m.frames ? ` ${m.frames} shows three moments from that clip: look at it with the Read tool.` : ''}
+The reaction must be safe on a business's account (nothing crude, sexual, violent, political or mocking a group, and
+no famous person shown as if they back the product). The caption must set up what the reaction says or does, so the
+two make one joke, and the scene must be a place the caption happens in. If they don't, fix the words (or the scene);
+if the clip itself is unsafe, say so in problems.` : m.style.box ? `
 On Screen 1 only, the empty area from y ${m.style.box.y} to ${m.style.box.y + m.style.box.h} is where the reaction clip plays (it's meant to be empty on Screen 1; any later ending screen plays after the clip, so its text sits in the middle).${m.frames ? ` ${m.frames} shows three moments from that clip: look at it with the Read tool.
 The clip must be safe on a business's account (nothing crude, sexual, violent, about drink or drugs, political, or
 mocking a group, and no famous person shown as if they back the product), and the words and the clip must make one

@@ -260,6 +260,55 @@ test('write_post, Hook + product: the plan picks a hook, the Reel is the hook th
   assert.ok(item.video && Number((item as any).seconds) > 9, 'hook (7 s), 2 shots, the ending');
 });
 
+test('Green screen meme: a scene full-screen, the caption at the top, the reaction stands on the bottom', async () => {
+  const st = styles.getStyle('green-screen-scene-reel')!;
+  assert.equal(st.maker, 'scene-clip');
+  assert.ok(styles.isClipStyle(st) && !styles.isOverlayClip(st.maker) && !st.mark, 'a clip style drawn under the clip, no brand mark');
+  assert.equal(st.box?.anchor, 'bottom');
+  const kit = styles.kitFor('Tea shop', planOf({}), '', ['photo-1.jpg', 'cafe-4.jpg'], '');
+  const [scene] = await styles.layout(st, { top: 'Me when the chai is free', scene: 'cafe-4.jpg', clip: 'x.mp4' }, kit);
+  assert.ok(scene.includes('src="cafe-4.jpg"') && scene.includes('Me when the chai is free'));
+  const [plain] = await styles.layout(st, { top: 'No scene', scene: 'not-mine.jpg', clip: 'x.mp4' }, kit);
+  assert.ok(!plain.includes('<img') && plain.includes('class="back"'), 'a scene it may not use: a plain backdrop');
+  const two = await styles.layout(st, { top: 'x', clip: 'x.mp4', ending: { line: 'Come by.', cta: 'Visit' } }, kit);
+  assert.equal(two.length, 2);
+  await assert.rejects(() => styles.layout(st, { clip: 'x.mp4' }, kit), /top/);
+  if (!st.usable) return;
+  const menu = styles.clipMenu('scene-clip');
+  assert.ok(menu.includes('utha-le-re-baba.mp4') && /\d s\./.test(menu), 'reactions as text, with what is said and how long');
+});
+
+test('write_post, Green screen meme: the plan picks reactions, the post names a scene, the Reel keeps the clip sound', async (t) => {
+  const { canRender } = await import('../src/media.ts');
+  const { canVideo } = await import('../modules/social/lib/reel.ts');
+  const { sceneList } = await import('../modules/social/lib/scenes.ts');
+  const st = styles.getStyle('green-screen-scene-reel')!;
+  const [first, second] = ['shocked-guy.mp4', 'utha-le-re-baba.mp4'];
+  const have = new Set(styles.clipCatalogFor('scene-clip').map((c) => c.file));
+  const scene = sceneList().find((s) => s.file === 'cafe-4.jpg');
+  if (!canRender() || !canVideo() || !st.usable || !have.has(first) || !have.has(second) || !scene) return t.skip('needs Chrome, ffmpeg, the reactions and the scenes');
+  const bid = await business(IDS[0]);
+  const store = await import('../src/store.ts');
+  const { writePost } = await import('../modules/social/lib/write-post.ts');
+  const calls: { prompt: string; files: string[] }[] = [];
+  const plan = { purpose: 'entertain', idea: { title: 'Free chai', angle: 'Everyone shows up', why: 'y' }, other_ideas: [], notes: '', clips: [{ file: first, why: 'shock' }, { file: second, why: 'fed up' }] };
+  const post = { clip: 2, title: 'Free chai', caption: 'Chai on us.', content: { top: 'When the whole office hears the chai is free', scene: 'cafe-4.jpg' }, music_mood: 'funny' };
+  const res = await writePost.run({
+    business: bid, run: 1, input: { purpose: '', choose: true, style: 'green-screen-scene-reel', noSlot: true, audio: null }, progress: () => {}, signal: new AbortController().signal, log: () => {},
+    think: async (o: any) => {
+      calls.push({ prompt: o.prompt, files: Object.keys(o.files ?? {}) });
+      const json = calls.length === 1 ? plan : calls.length === 2 ? post : { ok: true, problems: [] };
+      return { text: `\`\`\`json\n${JSON.stringify(json)}\n\`\`\``, cost: 0 };
+    },
+  } as any);
+  assert.ok(calls[0].prompt.includes('green screen') && calls[0].prompt.includes('Utha le re baba'), 'the plan reads the reactions as text');
+  assert.ok(calls[1].prompt.includes('Scene photos for `scene`') && calls[1].prompt.includes('cafe-4.jpg'), 'the writer sees the scenes');
+  assert.ok(calls[2].prompt.includes('stands over the scene'), 'the check knows the shape');
+  const item = (await store.getItem(bid, (res.output as any).item))!;
+  assert.equal((item.content as any).clip, second);
+  assert.ok(item.video && (item as any).has_audio !== false, 'a Reel with the clip’s own sound');
+});
+
 test('Tweet with a picture: a photo as it is, a made picture shown whole, or the headline drawn; dark or light', async () => {
   const st = styles.getStyle('tweet-picture')!;
   assert.ok(st.usable && st.ad, 'built, and the image model can make its picture');

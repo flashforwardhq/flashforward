@@ -19,6 +19,7 @@ import { screenshotPage } from '../../../src/media.ts';
 import { DAY, LESSONS, latestDoc } from './shared.ts';
 import { logoOf } from './logo.ts';
 import type { Make } from './making.ts';
+import { sceneMenu } from './scenes.ts';
 
 export const OWN = 'free';
 export const isOwn = (m: Pick<Make, 'styles'>) => m.styles.length === 1 && m.styles[0].id === OWN;
@@ -119,6 +120,7 @@ ${await styleGuide(style.id)}`;
 const CLIP_KIND: Record<string, string> = {
   'ugc-clip': "Each is a few seconds of a person; the text over it carries the post, and the clip's moment and feeling must match it.",
   clip: "Each is a short reaction; the caption is what it reacts to, so the clip's feeling must match it.",
+  'scene-clip': "Each is a famous reaction on a green screen, with its own sound (what's said is in its description); the caption sets it up and the reaction's line or face is the punchline, so pick ones whose line lands the idea.",
   'hook-clip': "Each is a few seconds that grab attention (it has nothing to do with the business) and ends just before its payoff; then the Reel cuts to the business. Pick hooks whose tension or feeling leads into the idea, so the cut feels like a reveal.",
 };
 /** A clip style, first turn: the idea, then the clips for it, chosen from the library as text. No post yet. */
@@ -161,7 +163,7 @@ export async function postPrompt(o: Ask & { ai: boolean; clips: Clip[]; logo: bo
     ? `\nThe clip for this post: ${o.clips[0].desc || 'a short clip'}. ${o.clips[0].frames} shows four moments from it, left to right. Look at it before you write, and build the post around what the clip shows.\n`
     : `\nThe clips you shortlisted, as frames (four moments each, left to right):\n${o.clips.map((c, i) => `${i + 1}. ${c.frames}: ${c.desc || c.file}`).join('\n')}\nLook at them, use the one that fits the idea best (normally the first), and build the post around what it shows. Say which in \`clip\`.\n`;
   return `${await context(o, idea)}
-${clips}${style.ad ? (o.ai ? '\nAn image model is connected: a picture can be made when no photo fits (each costs the owner a little).\n' : '\nNo image model is connected, so no picture can be made: use a photo from your folder for the picture.\n') : ''}${style.mark ? `\nFlashForward puts the business's ${o.logo ? 'logo' : 'name'} on the first slide and on the ending by itself: don't add one.\n` : ''}${pictures ? '\nYou can ask for up to 3 AI pictures (an image model makes them, the owner pays for each). They come back as "<id>.png" files you can use in the content.\n' : ''}
+${clips}${style.maker === 'scene-clip' ? `\nScene photos for \`scene\` (file: what it shows):\n${sceneMenu()}\n` : ''}${style.ad ? (o.ai ? '\nAn image model is connected: a picture can be made when no photo fits (each costs the owner a little).\n' : '\nNo image model is connected, so no picture can be made: use a photo from your folder for the picture.\n') : ''}${style.mark ? `\nFlashForward puts the business's ${o.logo ? 'logo' : 'name'} on the first slide and on the ending by itself: don't add one.\n` : ''}${pictures ? '\nYou can ask for up to 3 AI pictures (an image model makes them, the owner pays for each). They come back as "<id>.png" files you can use in the content.\n' : ''}
 ${HARD_RULES}
 
 Answer with one JSON block and nothing else:

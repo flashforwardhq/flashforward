@@ -266,8 +266,9 @@ export type MemeCut = {
   screen: string;
   /** The meme clip: an absolute path. */
   clip: string;
-  /** Where the clip goes on the screen: it's fitted inside this box, centred, at the top (right under the caption). */
-  box: { x: number; y: number; w: number; h: number };
+  /** Where the clip goes on the screen: it's fitted inside this box, centred, at the top (right under the caption),
+   *  or standing on its bottom edge with `anchor: 'bottom'` (a person keyed over a scene). */
+  box: { x: number; y: number; w: number; h: number; anchor?: 'top' | 'bottom' };
   /** An end screen (the ending), shown after the clip. */
   end?: string;
   /** The music for a silent clip, by its full path (musicFor()); without it, one from data/music/. */
@@ -331,7 +332,7 @@ export async function renderMeme(bid: number, m: MemeCut, outRel: string): Promi
     ? `,format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='if(gt(abs(X-W/2),W/2-28)*gt(abs(Y-H/2),H/2-28),clip(255*(28-hypot(abs(X-W/2)-(W/2-28),abs(Y-H/2)-(H/2-28))),0,255),255)'`
     : '';
   f.push(`[1:v]fps=${FPS},${key ? `chromakey=${key}:0.13:0.06,despill=type=green,` : ''}scale=${fw}:${fh}:flags=lanczos${round},format=yuva420p,setsar=1[fg]`);
-  f.push(`[bg][fg]overlay=x=${m.box.x}+(${m.box.w}-w)/2:y=${m.box.y}:shortest=1,format=yuv420p[main]`);
+  f.push(`[bg][fg]overlay=x=${m.box.x}+(${m.box.w}-w)/2:y=${m.box.anchor === 'bottom' ? `${m.box.y + m.box.h}-h` : m.box.y}:shortest=1,format=yuv420p[main]`);
   const v = m.end ? appendEndFade(f, 'main', 2, clipS, endS, fade) : 'main';
   appendAudioMix(args, f, 1, info.audio, clipS, total, outRel, m.track);
   await writeMp4(args, f, v, 'aout', total, pathIn(bid, outRel));

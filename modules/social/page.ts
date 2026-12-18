@@ -1396,7 +1396,7 @@ function clipModalHtml(r?: any) {
 
 /** Create post, style first (decided 2026-12-17): 1. pick a style from its previews; 2. its clip (random, or chosen) and
  *  anything to steer it, all optional. Flash then comes up with the idea for that style (lib/compose.ts). */
-const CLIP_MAKERS = ['clip', 'ugc-clip', 'hook-clip'];
+const CLIP_MAKERS = ['clip', 'ugc-clip', 'hook-clip', 'scene-clip'];
 function createStyleCard(s: any, m: any) {
   const on = m.picked && m.style === s.id;
   const refs: string[] = ui.refs?.[s.id] ?? [];
@@ -1452,7 +1452,7 @@ function createModalHtml() {
             <button class="${m.clipOpen || m.clip ? 'on' : ''}" data-act="socCreateClipOpen">Choose a clip</button>
           </div>
           ${m.clip ? `<p class="sm-t">Chosen: <b>${e(picked?.desc || m.clip)}</b> <button type="button" class="btn sm ghost" data-act="socCreateClipOpen">Change</button></p>` : ''}
-          ${m.clipOpen ? `<input class="in" value="${e(m.clipQuery)}" placeholder="${sel?.maker === 'hook-clip' ? 'Filter (stunt, wait for it, near miss…)' : 'Filter (surprised, walking, happy…)'}" data-input="socCreateClipQuery">
+          ${m.clipOpen ? `<input class="in" value="${e(m.clipQuery)}" placeholder="${sel?.maker === 'hook-clip' ? 'Filter (stunt, wait for it, near miss…)' : sel?.maker === 'scene-clip' ? 'Filter (shock, confused, utha le…)' : 'Filter (surprised, walking, happy…)'}" data-input="socCreateClipQuery">
             ${m.clipsLoading ? '<p class="muted sm-t"><i class="rn-spin"></i> Loading clips…</p>' : ''}
             <div class="clip-pick-grid">${clips.slice(0, 48).map((cl: any) => {
               const isVid = /\.(mp4|mov|webm|m4v)$/i.test(cl.file);

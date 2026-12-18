@@ -1,0 +1,243 @@
+{
+ "items": [
+  {
+   "file": "emotional-damage.mp4",
+   "mood": "roast",
+   "seconds": 2.3,
+   "desc": "Steven He points and shouts \"Emotional damage!\"",
+   "sound": true
+  },
+  {
+   "file": "ive-been-waiting.mp4",
+   "mood": "hype",
+   "seconds": 6.4,
+   "desc": "Keegan-Michael Key, excited, rubbing his hands: \"Ooo, I been waiting for this!\"",
+   "sound": true
+  },
+  {
+   "file": "holt-oh-no.mp4",
+   "mood": "shock",
+   "seconds": 8.0,
+   "desc": "Captain Holt (Brooklyn Nine-Nine), calm then alarmed: \"Oh! Oh no!\"",
+   "sound": true
+  },
+  {
+   "file": "michael-scott-no.mp4",
+   "mood": "despair",
+   "seconds": 8.0,
+   "desc": "Michael Scott (The Office) screaming \"No, God! Please, no! Noooo!\"",
+   "sound": true
+  },
+  {
+   "file": "thats-what-she-said.mp4",
+   "mood": "cheeky",
+   "seconds": 4.3,
+   "desc": "Michael Scott, deadpan then laughing: \"That's what she said!\"",
+   "sound": true
+  },
+  {
+   "file": "ramsay-noooo.mp4",
+   "mood": "despair",
+   "seconds": 5.0,
+   "desc": "Gordon Ramsay throws his head back screaming \"NOOOOO!\"",
+   "sound": true
+  },
+  {
+   "file": "kazoo-kid-who-are-you.mp4",
+   "mood": "confused",
+   "seconds": 6.9,
+   "desc": "Kazoo Kid turns round: \"Wait a minute... who are you?\"",
+   "sound": true
+  },
+  {
+   "file": "why-are-you-running.mp4",
+   "mood": "chaos",
+   "seconds": 8.0,
+   "desc": "A woman runs off screen, a man shouts \"Why are you running?!\"",
+   "sound": true
+  },
+  {
+   "file": "sheesh.mp4",
+   "mood": "impressed",
+   "seconds": 4.4,
+   "desc": "xQc leaning back, dragging out \"Sheeeesh\"",
+   "sound": true
+  },
+  {
+   "file": "wow-guy.mp4",
+   "mood": "impressed",
+   "seconds": 4.2,
+   "desc": "A grinning man rises into frame: \"Wow.\"",
+   "sound": true
+  },
+  {
+   "file": "once-again-asking.mp4",
+   "mood": "begging",
+   "seconds": 4.1,
+   "desc": "Bernie Sanders in mittens: \"I am once again asking for your financial support.\" (words already on screen)",
+   "sound": true,
+   "caption": "I am once again asking for your financial support."
+  },
+  {
+   "file": "dicaprio-pointing.mp4",
+   "mood": "recognition",
+   "seconds": 6.8,
+   "desc": "Leonardo DiCaprio lounging with a drink sits up and points at the TV: \"that's me / I know that\"",
+   "sound": true
+  },
+  {
+   "file": "spongebob-imma-head-out.mp4",
+   "mood": "leaving",
+   "seconds": 8.0,
+   "desc": "SpongeBob gets up from his chair: \"Ight, imma head out.\"",
+   "sound": true
+  },
+  {
+   "file": "cena-are-you-sure.mp4",
+   "mood": "doubt",
+   "seconds": 6.4,
+   "desc": "John Cena's face zooms in, staring: \"Are you sure about that?\"",
+   "sound": true
+  },
+  {
+   "file": "hello-there.mp4",
+   "mood": "greeting",
+   "seconds": 8.0,
+   "desc": "Obi-Wan Kenobi drops his hood: \"Hello there.\"",
+   "sound": true
+  },
+  {
+   "file": "let-him-cook.mp4",
+   "mood": "impressed",
+   "seconds": 5.8,
+   "desc": "Thierry Henry, watching, impressed: \"He's cooking.\"",
+   "sound": true
+  },
+  {
+   "file": "oh-hell-nah.mp4",
+   "mood": "outrage",
+   "seconds": 8.0,
+   "desc": "An angry old man shouts \"WHAT?! Oh hell nah!\"",
+   "sound": true
+  },
+  {
+   "file": "mr-bean-waiting.mp4",
+   "mood": "impatient",
+   "seconds": 4.2,
+   "desc": "Mr Bean taps his foot and checks his watch, waiting",
+   "sound": true
+  },
+  {
+   "file": "nick-young-confused.mp4",
+   "mood": "confused",
+   "seconds": 5.7,
+   "desc": "Nick Young turns to camera, puzzled, question marks around him",
+   "sound": true
+  },
+  {
+   "file": "kevin-hart-look.mp4",
+   "mood": "pointing out",
+   "seconds": 8.0,
+   "desc": "Kevin Hart on stage pointing: \"Look! Look! Look!\"",
+   "sound": true
+  },
+  {
+   "file": "erin-i-dont-get-it.mp4",
+   "mood": "confused",
+   "seconds": 4.8,
+   "desc": "Erin (The Office), hands up, baffled: \"I don't get it.\"",
+   "sound": true
+  },
+  {
+   "file": "westbrook-what.mp4",
+   "mood": "disbelief",
+   "seconds": 4.6,
+   "desc": "Russell Westbrook, squinting in disbelief: \"What?\"",
+   "sound": true
+  },
+  {
+   "file": "vegeta-enough-lies.mp4",
+   "mood": "outrage",
+   "seconds": 8.0,
+   "desc": "Vegeta (Dragon Ball Z, cartoon) shouts \"That's enough of your lies!\"",
+   "sound": true
+  },
+  {
+   "file": "shut-up-take-my-money.mp4",
+   "mood": "want it",
+   "seconds": 3.9,
+   "desc": "Fry (Futurama, cartoon) waving cash: \"Shut up and take my money!\"",
+   "sound": true
+  },
+  {
+   "file": "shocked-guy.mp4",
+   "mood": "shock",
+   "seconds": 4.5,
+   "desc": "A young man grabs his head in total shock",
+   "sound": true
+  },
+  {
+   "file": "michael-this-is-the-worst.mp4",
+   "mood": "disgust",
+   "seconds": 8.0,
+   "desc": "Michael Scott, pained: \"This is the worst.\"",
+   "sound": true
+  },
+  {
+   "file": "screaming-cat.mp4",
+   "mood": "drama",
+   "seconds": 6.1,
+   "desc": "A kitten stands up and screams dramatically",
+   "sound": true
+  },
+  {
+   "file": "utha-le-re-baba.mp4",
+   "mood": "fed up",
+   "seconds": 7.6,
+   "desc": "Baburao (Hera Pheri) looks up to the sky: \"Utha le re baba... mereko nahi, in dono ko utha le\"",
+   "sound": true
+  },
+  {
+   "file": "kehna-kya-chahte-ho.mp4",
+   "mood": "confused",
+   "seconds": 2.2,
+   "desc": "An old man in glasses, puzzled and stern: \"Kehna kya chahte ho?\"",
+   "sound": true
+  },
+  {
+   "file": "jethalal-achhe-ke-liye.mp4",
+   "mood": "resigned",
+   "seconds": 4.2,
+   "desc": "Jethalal (Taarak Mehta) shrugs it off: \"Jo hota hai achhe ke liye hota hai\"",
+   "sound": true
+  },
+  {
+   "file": "bhai-kya-kar-raha-hai.mp4",
+   "mood": "disbelief",
+   "seconds": 8.0,
+   "desc": "Ashneer Grover (Shark Tank India) in his chair: \"Bhai kya kar raha hai tu?\"",
+   "sound": true
+  },
+  {
+   "file": "burp-excuse-me.mp4",
+   "mood": "awkward",
+   "seconds": 6.3,
+   "desc": "A woman burps, then politely: \"Excuse me.\"",
+   "sound": true
+  },
+  {
+   "file": "mirzapur-glare.mp4",
+   "mood": "threat",
+   "seconds": 4.5,
+   "desc": "A man in a vest from Mirzapur glares straight at the camera, menacing",
+   "sound": true
+  },
+  {
+   "file": "pushpa-jhukega-nahi.mp4",
+   "mood": "attitude",
+   "seconds": 6.2,
+   "desc": "Pushpa (Allu Arjun) brushes his chin: \"Main jhukega nahi\"",
+   "sound": true
+  }
+ ]
+}

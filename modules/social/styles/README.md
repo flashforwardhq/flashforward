@@ -61,6 +61,11 @@ logo themselves, and the logo never goes to the image model.
   hook already has words burned in); each shot is a screen; ffmpeg plays the hook with its own sound, cuts on the
   music, and evens the loudness out (`renderHookReel` in `lib/reel.ts`). Hooks live in `modules/social/hooks/` (on this
   computer only, described in its `index.json`). `hook-reel` ("Hook + product") is the first.
+- `scene-clip`: a green-screen reaction keyed over a scene photo. Screen 1 is the scene (`scene`: a library photo from
+  `modules/social/scenes/`, copied into the post, or the owner's photo or an AI picture) and the caption; ffmpeg keys the
+  reaction's green out and stands it on the bottom of `"box"` (`"anchor": "bottom"`), with its own sound. Reactions live
+  in `modules/social/reactions/` (on this computer only, described with what's said). `green-screen-scene-reel`
+  ("Green screen meme") is the first.
 
 Coming: `ai-scene` (an image model draws a scene with the line in it), `ai-video` (storyboard → AI clips → voice →
 captions), and clip styles over stock footage (Pexels) once the clip library has it. A style whose maker isn't built yet stays out of

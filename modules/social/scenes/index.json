@@ -1,0 +1,939 @@
+{
+ "items": [
+  {
+   "file": "restaurant-date-4.jpg",
+   "setting": "date night",
+   "desc": "a candlelit dinner table, red wine and pasta",
+   "credit": {
+    "by": "Janko Ferlic",
+    "source": "stocksnap",
+    "license": "cc0 1.0",
+    "page": "https://stocksnap.io/photo/pasta-food-MBQ873BZD1"
+   }
+  },
+  {
+   "file": "restaurant-date-5.jpg",
+   "setting": "date night",
+   "desc": "a small pink cafe corner with a table for two",
+   "credit": {
+    "by": "Dan Knauss",
+    "source": "wordpress",
+    "license": "cc0 1.0",
+    "page": "https://wordpress.org/photos/photo/37567bb97b/"
+   }
+  },
+  {
+   "file": "cafe-4.jpg",
+   "setting": "cafe",
+   "desc": "a modern cafe with big windows and empty tables",
+   "credit": {
+    "by": "",
+    "source": "rawpixel",
+    "license": "cc0 1.0",
+    "page": "https://www.rawpixel.com/image/3289700/free-photo-image-cafe-building-cafeteria"
+   }
+  },
+  {
+   "file": "cafe-5.jpg",
+   "setting": "cafe",
+   "desc": "a bright cafe counter and a round table",
+   "credit": {
+    "by": "Kavig624",
+    "source": "wikimedia",
+    "license": "cc0 1.0",
+    "page": "https://commons.wikimedia.org/w/index.php?curid=163789235"
+   }
+  },
+  {
+   "file": "bedroom-night-1.jpg",
+   "setting": "bedroom at night",
+   "desc": "a lamp glowing on a bedside table at night",
+   "credit": {
+    "by": "",
+    "source": "rawpixel",
+    "license": "cc0 1.0",
+    "page": "https://www.rawpixel.com/image/6034570/photo-image-wallpaper-light-public-domain"
+   }
+  },
+  {
+   "file": "bedroom-night-3.jpg",
+   "setting": "bedroom at night",
+   "desc": "a cosy bed in warm lamplight, late at night",
+   "credit": {
+    "by": "",
+    "source": "rawpixel",
+    "license": "cc0 1.0",
+    "page": "https://www.rawpixel.com/image/5962904/free-public-domain-cc0-photo"
+   }
+  },
+  {
+   "file": "living-room-6.jpg",
+   "setting": "living room",
+   "desc": "a bright living room with a white sofa",
+   "credit": {
+    "by": "Kristin Hardwick",
+    "source": "stocksnap",
+    "license": "cc0 1.0",
+    "page": "https://stocksnap.io/photo/interior-design-HIH67XC5G0"
+   }
+  },
+  {
+   "file": "living-room-1.jpg",
+   "setting": "living room",
+   "desc": "a sofa with cushions by a window",
+   "credit": {
+    "by": "Kristin Hardwick",
+    "source": "stocksnap",
+    "license": "cc0 1.0",
+    "page": "https://stocksnap.io/photo/couch-furniture-TQNWBTLHLY"
+   }
+  },
+  {
+   "file": "kitchen-1.jpg",
+   "setting": "kitchen",
+   "desc": "a bright kitchen with a dining table",
+   "credit": {
+    "by": "Matt Bango",
+    "source": "stocksnap",
+    "license": "cc0 1.0",
+    "page": "https://stocksnap.io/photo/kitchen-interior-3ZX53UFU8B"
+   }
+  },
+  {
+   "file": "kitchen-5.jpg",
+   "setting": "kitchen",
+   "desc": "a wooden kitchen with a marble island",
+   "credit": {
+    "by": "",
+    "source": "rawpixel",
+    "license": "cc0 1.0",
+    "page": "https://www.rawpixel.com/image/6032916/photo-image-public-domain-wood-kitchen"
+   }
+  },
+  {
+   "file": "office-6.jpg",
+   "setting": "office",
+   "desc": "a computer lab, rows of monitors",
+   "credit": {
+    "by": "",
+    "source": "rawpixel",
+    "license": "cc0 1.0",
+    "page": "https://www.rawpixel.com/image/5926101/photo-image-background-public-domain-technology"
+   }
+  },
+  {
+   "file": "office-india-1.jpg",
+   "setting": "office",
+   "desc": "a work desk by a window",
+   "credit": {
+    "by": "ergonofis",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/wooden-standing-desk-in-home-office-tdnYk4qOGhc"
+   }
+  },
+  {
+   "file": "office-india-5.jpg",
+   "setting": "office",
+   "desc": "an open office lounge",
+   "credit": {
+    "by": "Petr",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/brown-wooden-table-near-brown-couch-LYDP_iYgbW4"
+   }
+  },
+  {
+   "file": "classroom-1.jpg",
+   "setting": "classroom",
+   "desc": "a classroom in afternoon light",
+   "credit": {
+    "by": "UThan Zaw",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/sunlight-streams-into-an-empty-classroom-with-desks-SBN9x6Tecxs"
+   }
+  },
+  {
+   "file": "classroom-4.jpg",
+   "setting": "classroom",
+   "desc": "a classroom with a world map on the wall",
+   "credit": {
+    "by": "Seen",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/a-classroom-with-a-map-hanging-on-the-wall-Dhoy-bWjv-I"
+   }
+  },
+  {
+   "file": "library-1.jpg",
+   "setting": "library",
+   "desc": "a curved wall of library books",
+   "credit": {
+    "by": "Emil Widlund",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/photo-of-brown-wooden-bookshelf-xrbbXIXAWY0"
+   }
+  },
+  {
+   "file": "library-6.jpg",
+   "setting": "library",
+   "desc": "a dark library corner with an armchair",
+   "credit": {
+    "by": "Nani Thornton",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/a-green-couch-sitting-in-front-of-a-bookshelf-filled-with-books-bRYQtH-upHk"
+   }
+  },
+  {
+   "file": "gym-3.jpg",
+   "setting": "gym",
+   "desc": "a dark gym with a squat rack",
+   "credit": {
+    "by": "Ambitious Studio* | Rick Barrett",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/a-gym-with-a-row-of-exercise-equipment-03b61PY89hs"
+   }
+  },
+  {
+   "file": "gym-4.jpg",
+   "setting": "gym",
+   "desc": "a gym full of machines",
+   "credit": {
+    "by": "Frederick Shaw",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/a-gym-with-a-row-of-exercise-machines-cLyzq6OMZoM"
+   }
+  },
+  {
+   "file": "supermarket-2.jpg",
+   "setting": "supermarket",
+   "desc": "a supermarket fridge aisle full of drinks",
+   "credit": {
+    "by": "Eduardo Soares",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/assorted-items-on-display-in-store-e4EmPx91Aj4"
+   }
+  },
+  {
+   "file": "supermarket-6.jpg",
+   "setting": "supermarket",
+   "desc": "a supermarket aisle with sale signs",
+   "credit": {
+    "by": "Eduardo Soares",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/text-RTPrTSooj0c"
+   }
+  },
+  {
+   "file": "mall-1.jpg",
+   "setting": "mall",
+   "desc": "a bright mall atrium with escalators",
+   "credit": {
+    "by": "Sung Jin Cho",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/people-walking-inside-white-building-BbVGAjfAQ4o"
+   }
+  },
+  {
+   "file": "mall-6.jpg",
+   "setting": "mall",
+   "desc": "a mall escalator in golden light",
+   "credit": {
+    "by": "blue sky",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/a-person-rides-an-escalator-in-a-modern-shopping-mall-OQbNjODmwHY"
+   }
+  },
+  {
+   "file": "airport-3.jpg",
+   "setting": "airport",
+   "desc": "an airport walkway in sunlight",
+   "credit": {
+    "by": "Joseph Barrientos",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/people-walking-on-hallway-during-daytime-JGhje7WBHdg"
+   }
+  },
+  {
+   "file": "airport-6.jpg",
+   "setting": "airport",
+   "desc": "a white airport corridor to the gates",
+   "credit": {
+    "by": "J. Brouwer",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/a-large-white-building-with-a-skylight-above-it-OmS57LZcCEM"
+   }
+  },
+  {
+   "file": "train-platform-1.jpg",
+   "setting": "train station",
+   "desc": "a train standing at a platform",
+   "credit": {
+    "by": "Alviansyah Kuswidyatama",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/a-train-parked-at-a-train-station-next-to-a-platform-m178puh9Dxs"
+   }
+  },
+  {
+   "file": "train-platform-5.jpg",
+   "setting": "train station",
+   "desc": "an empty small railway station",
+   "credit": {
+    "by": "Alistair",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/brown-wooden-train-rail-near-green-trees-under-blue-sky-during-daytime-z5zwsd9sIek"
+   }
+  },
+  {
+   "file": "bus-stop-1.jpg",
+   "setting": "street at night",
+   "desc": "a lonely bus shelter at night",
+   "credit": {
+    "by": "Brian Quid",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/brown-brick-building-with-glass-window-8pOBhYjsE6o"
+   }
+  },
+  {
+   "file": "bus-stop-6.jpg",
+   "setting": "street at night",
+   "desc": "a city street at night, a taxi waiting",
+   "credit": {
+    "by": "Golden Antelope",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/a-car-that-is-sitting-in-the-street-6vEGjrtOSXk"
+   }
+  },
+  {
+   "file": "city-street-night-2.jpg",
+   "setting": "street at night",
+   "desc": "a wet city street at night, red and blue reflections",
+   "credit": {
+    "by": "Filip Mroz",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/photo-of-tram-beside-waiting-station-during-nighttime-023T4jyCRqA"
+   }
+  },
+  {
+   "file": "city-street-night-4.jpg",
+   "setting": "street at night",
+   "desc": "an empty city road at night",
+   "credit": {
+    "by": "Patrick Tomasso",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/empty-road-in-city-during-night-D6Bk1A3-gMA"
+   }
+  },
+  {
+   "file": "rainy-window-3.jpg",
+   "setting": "rain",
+   "desc": "raindrops on a window, blurred city lights",
+   "credit": {
+    "by": "Max Bender",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/water-droplets-on-clear-glass-1YHXFeOYpN0"
+   }
+  },
+  {
+   "file": "rainy-window-4.jpg",
+   "setting": "rain",
+   "desc": "rain on dark glass",
+   "credit": {
+    "by": "ERIC ZHU",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/a-close-up-of-a-window-with-drops-of-water-aJOslo_ZuWM"
+   }
+  },
+  {
+   "file": "beach-1.jpg",
+   "setting": "beach",
+   "desc": "a beach at sunset",
+   "credit": {
+    "by": "Cristofer Maximilian",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/beach-seashore-during-sunset-uQDRDqpYJHI"
+   }
+  },
+  {
+   "file": "beach-5.jpg",
+   "setting": "beach",
+   "desc": "the sun setting over the sea",
+   "credit": {
+    "by": "Jason Pischke",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/birds-flying-over-the-sea-during-sunset-xVSyLQxEprw"
+   }
+  },
+  {
+   "file": "park-2.jpg",
+   "setting": "park",
+   "desc": "a park bench under trees",
+   "credit": {
+    "by": "Sonder Quest",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/brown-wooden-bench-under-green-tree-K1oYMBPMVOk"
+   }
+  },
+  {
+   "file": "park-5.jpg",
+   "setting": "park",
+   "desc": "an autumn park bench at sunset",
+   "credit": {
+    "by": "Hennadii Hryshyn",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/brown-wooden-bench-under-brown-trees-during-daytime-kR8kQQtzKdc"
+   }
+  },
+  {
+   "file": "mountains-2.jpg",
+   "setting": "road trip",
+   "desc": "a winding mountain road",
+   "credit": {
+    "by": "Pietro De Grandi",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/gray-concrete-road-between-green-trees-during-daytime-pidpjXuorPE"
+   }
+  },
+  {
+   "file": "mountains-4.jpg",
+   "setting": "road trip",
+   "desc": "a straight road to snowy mountains",
+   "credit": {
+    "by": "Ryan Stone",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/straight-road-between-trees-H-HV5-KI_UM"
+   }
+  },
+  {
+   "file": "highway-car-2.jpg",
+   "setting": "road trip",
+   "desc": "the view from a driver's seat, forest road",
+   "credit": {
+    "by": "Cristofer Maximilian",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/no-vehicles-at-the-road-during-daytime-qI4Nh4t3x90"
+   }
+  },
+  {
+   "file": "highway-car-3.jpg",
+   "setting": "car",
+   "desc": "an empty sports car interior",
+   "credit": {
+    "by": "José Pinto",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/black-and-silver-mercedes-benz-steering-wheel-DINxiQtW1dg"
+   }
+  },
+  {
+   "file": "hospital-2.jpg",
+   "setting": "hospital",
+   "desc": "a long cold blue hospital corridor",
+   "credit": {
+    "by": "Gonzalo Kenny",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/white-hallway-with-white-light-LwXMl6IL-0k"
+   }
+  },
+  {
+   "file": "hospital-4.jpg",
+   "setting": "hospital",
+   "desc": "a corridor with a shiny floor",
+   "credit": {
+    "by": "Dhiyo Nugraha",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/a-hallway-with-a-glass-door-oinEYR0WjZI"
+   }
+  },
+  {
+   "file": "elevator-1.jpg",
+   "setting": "lift",
+   "desc": "inside a lift",
+   "credit": {
+    "by": "zafree pinano",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/an-empty-room-with-a-closed-door-and-a-window-GZoO_iE94FE"
+   }
+  },
+  {
+   "file": "elevator-6.jpg",
+   "setting": "lift",
+   "desc": "grand old lift doors",
+   "credit": {
+    "by": "Lokesh B Masania",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/a-room-with-a-large-door-and-a-metal-gate-5rdSFldj-ws"
+   }
+  },
+  {
+   "file": "bathroom-mirror-3.jpg",
+   "setting": "bathroom",
+   "desc": "a bathroom mirror with a glowing ring light",
+   "credit": {
+    "by": "Bilal Mansuri",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/a-bathroom-with-a-sink-and-a-mirror-eSU-ZtjcCkE"
+   }
+  },
+  {
+   "file": "bathroom-mirror-6.jpg",
+   "setting": "bathroom",
+   "desc": "a small bathroom sink and mirror",
+   "credit": {
+    "by": "Andrea Davis",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/black-framed-mirror-on-white-wall-kroxgnt9Uzw"
+   }
+  },
+  {
+   "file": "party-5.jpg",
+   "setting": "party",
+   "desc": "blue laser lights at a party",
+   "credit": {
+    "by": "Xavier Demets",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/a-cell-phone-that-is-sitting-on-a-table-DbdhEYFZ3Ic"
+   }
+  },
+  {
+   "file": "party-3.jpg",
+   "setting": "party",
+   "desc": "party fairy lights, out of focus",
+   "credit": {
+    "by": "Bruno Figueiredo",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/fairy-lights-FXfUYwQi9lc"
+   }
+  },
+  {
+   "file": "concert-1.jpg",
+   "setting": "concert",
+   "desc": "a festival stage and crowd at night",
+   "credit": {
+    "by": "Muneeb S",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/crowd-and-stage-4_M8uIfPEZw"
+   }
+  },
+  {
+   "file": "concert-6.jpg",
+   "setting": "concert",
+   "desc": "bright concert lights over a crowd",
+   "credit": {
+    "by": "A J.",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/people-near-man-on-stage-7TLZWgfid1U"
+   }
+  },
+  {
+   "file": "cinema-3.jpg",
+   "setting": "cinema",
+   "desc": "an empty cinema hall with red seats",
+   "credit": {
+    "by": "Andrii Solok",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/empty-red-cinema-seats-with-projector-beam-eg3kfOaN3U4"
+   }
+  },
+  {
+   "file": "cinema-4.jpg",
+   "setting": "cinema",
+   "desc": "red cinema seats, close up",
+   "credit": {
+    "by": "Rhamely",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/a-row-of-red-chairs-sitting-next-to-each-other-dqMbc3ool44"
+   }
+  },
+  {
+   "file": "stadium-1.jpg",
+   "setting": "cricket",
+   "desc": "a cricket ground at dusk",
+   "credit": {
+    "by": "Marcus Wallis",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/cricket-match-at-adelaide-oval-mUtQXjjLPbw"
+   }
+  },
+  {
+   "file": "stadium-3.jpg",
+   "setting": "stadium",
+   "desc": "a stadium at night under lights",
+   "credit": {
+    "by": "Derek Story",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/baseball-group-of-people-at-stadium-W13zn7FCzB4"
+   }
+  },
+  {
+   "file": "rooftop-1.jpg",
+   "setting": "city at night",
+   "desc": "a city skyline at night from high up",
+   "credit": {
+    "by": "dominik hofbauer",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/aerial-photography-of-city-with-high-rise-buildings-during-night-time-AaceTp_LRAM"
+   }
+  },
+  {
+   "file": "rooftop-4.jpg",
+   "setting": "city at night",
+   "desc": "neon towers at night from above",
+   "credit": {
+    "by": "Kevin Nalty",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/city-buildings-during-night-time-C3FWqB4GIKg"
+   }
+  },
+  {
+   "file": "balcony-2.jpg",
+   "setting": "apartments",
+   "desc": "apartment balconies at dusk",
+   "credit": {
+    "by": "Tsuyoshi Kozu",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/modern-apartment-building-with-balconies-at-night-_8R2Y3GYwQw"
+   }
+  },
+  {
+   "file": "balcony-4.jpg",
+   "setting": "apartments",
+   "desc": "a tower block, windows lit at night",
+   "credit": {
+    "by": "g ghz",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/tall-building-windows-reflecting-vibrant-pink-light-at-twilight-INv0LsKcbwI"
+   }
+  },
+  {
+   "file": "wedding-hall-1.jpg",
+   "setting": "wedding",
+   "desc": "a wedding hall with chandeliers and fairy lights",
+   "credit": {
+    "by": "Jennifer Kalenberg",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/a-large-room-filled-with-lots-of-tables-and-chairs-Rkj0ms67lio"
+   }
+  },
+  {
+   "file": "wedding-hall-6.jpg",
+   "setting": "wedding",
+   "desc": "a wedding dinner table by a pool",
+   "credit": {
+    "by": "Lachlan Rennie",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/a-table-set-for-a-wedding-with-a-pool-in-the-background-SIkMbOxnsPo"
+   }
+  },
+  {
+   "file": "mandap-2.jpg",
+   "setting": "Indian wedding",
+   "desc": "a wedding mandap glowing with yellow lights",
+   "credit": {
+    "by": "iKshana Productions",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/a-beautifully-decorated-stage-set-for-a-ceremony-UX3-_dGbCzk"
+   }
+  },
+  {
+   "file": "mandap-5.jpg",
+   "setting": "Indian wedding",
+   "desc": "an Indian wedding stage with carved arches",
+   "credit": {
+    "by": "ghost rider",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/ornate-archway-entrance-with-chandeliers-and-seating-0mYmjAkmScE"
+   }
+  },
+  {
+   "file": "chai-stall-2.jpg",
+   "setting": "chai",
+   "desc": "a glass of cutting chai on a dark tray",
+   "credit": {
+    "by": "Nishaan ahmed",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/clear-glass-cup-with-brown-liquid-inside-8IzWIjcrxLo"
+   }
+  },
+  {
+   "file": "indian-kitchen-1.jpg",
+   "setting": "Indian kitchen",
+   "desc": "an Indian kitchen rack of steel utensils",
+   "credit": {
+    "by": "Ricky Singh",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/a-kitchen-filled-with-lots-of-pots-and-pans-_qNM1MfQ0GA"
+   }
+  },
+  {
+   "file": "indian-kitchen-6.jpg",
+   "setting": "Indian kitchen",
+   "desc": "a pan of curry, home cooking",
+   "credit": {
+    "by": "Sanket Shah",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/cooked-food-in-black-cooking-pot-eEWlcfydzQ4"
+   }
+  },
+  {
+   "file": "auto-rickshaw-2.jpg",
+   "setting": "Indian street",
+   "desc": "a yellow auto rickshaw on the road",
+   "credit": {
+    "by": "Prabhav Kashyap Godavarthy",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/yellow-and-black-auto-rickshaw-on-road-during-daytime-1XJt1RpU5FI"
+   }
+  },
+  {
+   "file": "auto-rickshaw-5.jpg",
+   "setting": "Indian street",
+   "desc": "an auto rickshaw speeding past",
+   "credit": {
+    "by": "Lalithmalhaar Gudi",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/man-in-black-jacket-driving-red-and-white-van-on-road-during-daytime-AJM37oF2d2A"
+   }
+  },
+  {
+   "file": "mumbai-local-2.jpg",
+   "setting": "local train",
+   "desc": "a Mumbai local train at the platform",
+   "credit": {
+    "by": "Mayur Pokle",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/a-train-on-the-tracks-Hdm5RwVq-T4"
+   }
+  },
+  {
+   "file": "mumbai-local-6.jpg",
+   "setting": "local train",
+   "desc": "a Mumbai local on the tracks",
+   "credit": {
+    "by": "Abhishek Pandey",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/a-colorful-train-traveling-down-train-tracks-next-to-a-field-9IdOchZs4ng"
+   }
+  },
+  {
+   "file": "metro-2.jpg",
+   "setting": "metro",
+   "desc": "a metro platform with a clock",
+   "credit": {
+    "by": "ALIF MOHAMMED",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/white-and-black-train-in-train-station-l9o8KimdWv4"
+   }
+  },
+  {
+   "file": "metro-5.jpg",
+   "setting": "metro",
+   "desc": "a metro train at the platform in golden light",
+   "credit": {
+    "by": "Mayank Kapoor",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/a-train-pulling-into-a-train-station-next-to-a-platform-u12T64zC2rQ"
+   }
+  },
+  {
+   "file": "college-canteen-1.jpg",
+   "setting": "college",
+   "desc": "a college courtyard with tables",
+   "credit": {
+    "by": "",
+    "source": "",
+    "license": "",
+    "page": ""
+   }
+  },
+  {
+   "file": "college-canteen-4.jpg",
+   "setting": "college",
+   "desc": "canteen tables and a ping pong table, from above",
+   "credit": {
+    "by": "",
+    "source": "",
+    "license": "",
+    "page": ""
+   }
+  },
+  {
+   "file": "hostel-room-1.jpg",
+   "setting": "hostel",
+   "desc": "a hostel room with beds by a window",
+   "credit": {
+    "by": "Aditya Karande",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/bunk-beds-in-a-dormitory-room-with-sunlight-streaming-in-k-559RP6fdo"
+   }
+  },
+  {
+   "file": "hostel-room-2.jpg",
+   "setting": "hostel",
+   "desc": "a dim hostel corridor",
+   "credit": {
+    "by": "Jp Valery",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/gray-and-brown-wooden-hallway-O7Pqh1Up1oQ"
+   }
+  },
+  {
+   "file": "kirana-shop-3.jpg",
+   "setting": "kirana",
+   "desc": "kirana shelves packed with groceries",
+   "credit": {
+    "by": "Irving Trejo",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/a-store-filled-with-lots-of-different-types-of-food-Wmd6hpOLmso"
+   }
+  },
+  {
+   "file": "kirana-shop-5.jpg",
+   "setting": "kirana",
+   "desc": "a small Indian grocery store",
+   "credit": {
+    "by": "Ravi Sharma",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/assorted-food-packs-on-shelf-HJ8Pptkz0Gk"
+   }
+  },
+  {
+   "file": "indian-street-1.jpg",
+   "setting": "Indian street",
+   "desc": "a busy Indian market street at dusk",
+   "credit": {
+    "by": "Aman Upadhyay",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/people-walking-on-street-during-night-time-NAjYWkVPwnc"
+   }
+  },
+  {
+   "file": "indian-street-6.jpg",
+   "setting": "Indian street",
+   "desc": "a flower market, baskets of marigolds",
+   "credit": {
+    "by": "Rishabh Nimje",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/a-bunch-of-baskets-filled-with-lots-of-flowers-syIo2aytrkY"
+   }
+  },
+  {
+   "file": "indian-home-1.jpg",
+   "setting": "Indian home",
+   "desc": "a pooja corner in an Indian home",
+   "credit": {
+    "by": "Ashish R. Mishra",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/modern-wall-with-niches-statues-and-lotus-designs-jQZlYr3JKLw"
+   }
+  },
+  {
+   "file": "temple-2.jpg",
+   "setting": "temple",
+   "desc": "a carved South Indian temple tower",
+   "credit": {
+    "by": "Akshat Vats",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/gray-concrete-building-B1-jJjRZ6uQ"
+   }
+  },
+  {
+   "file": "temple-1.jpg",
+   "setting": "temple",
+   "desc": "a temple seen through a stone doorway",
+   "credit": {
+    "by": "Fargone",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/a-stone-archway-with-a-building-in-the-background-__BL1pQ-_18"
+   }
+  },
+  {
+   "file": "traffic-jam-2.jpg",
+   "setting": "traffic",
+   "desc": "an Indian traffic jam full of autos",
+   "credit": {
+    "by": "Vishal Patel",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/a-busy-street-filled-with-lots-of-cars-and-people-ERCRNIW9mzI"
+   }
+  },
+  {
+   "file": "traffic-jam-3.jpg",
+   "setting": "traffic",
+   "desc": "a Mumbai street in the rain, traffic",
+   "credit": {
+    "by": "Sadiq Sonalkar",
+    "source": "unsplash",
+    "license": "Unsplash License",
+    "page": "https://unsplash.com/photos/a-group-of-people-stand-in-the-middle-of-a-street-X8j8NiE225w"
+   }
+  }
+ ]
+}

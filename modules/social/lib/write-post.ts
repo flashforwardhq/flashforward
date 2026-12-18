@@ -18,6 +18,7 @@ import { DAY, brief, work, lastJson } from './shared.ts';
 import { moveIdea, checkPrompt, resolveMake, brandLine } from './making.ts';
 import { noteChoice } from './lessons.ts';
 import { isOwn, sourceFiles, exampleOf, refsOf, siteShot, planPrompt, postPrompt, chosenPurpose, undash, type Clip, type Planned } from './compose.ts';
+import { scenePath } from './scenes.ts';
 
 export const writePost: Step = {
   label: 'Making a post',
@@ -165,6 +166,9 @@ export const writePost: Step = {
     }
     // AI pictures are "ai-1.png" in the content; their files are slugged the same way.
     const content = JSON.parse(named.replace(/\b(ai-[\w-]+)\.png\b/g, (_m, f) => `${slug(f)}.png`));
+    // Green screen meme: a scene from the library goes into the post's folder, to be drawn like any picture.
+    const scene = style.maker === 'scene-clip' ? scenePath(content?.scene) : '';
+    if (scene) { writeFile(bid, `${dir}/${basename(scene)}`, readFileSync(scene)); assets.push(`${dir}/${basename(scene)}`); }
 
     // An ad-picture style (Page post…): the image model makes the ad, words and all, from the style's own
     // prompt (its picture.md). Without one, the style draws the ad in the brand's colours instead.
