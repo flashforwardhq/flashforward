@@ -167,7 +167,7 @@ export const writePost: Step = {
     // AI pictures are "ai-1.png" in the content; their files are slugged the same way.
     const content = JSON.parse(named.replace(/\b(ai-[\w-]+)\.png\b/g, (_m, f) => `${slug(f)}.png`));
     // Green screen meme: a scene from the library goes into the post's folder, to be drawn like any picture.
-    const scene = style.maker === 'scene-clip' ? scenePath(content?.scene) : '';
+    const scene = style.maker === 'scene-clip' ? await scenePath(content?.scene, ctx.signal).catch(() => '') : '';
     if (scene) { writeFile(bid, `${dir}/${basename(scene)}`, readFileSync(scene)); assets.push(`${dir}/${basename(scene)}`); }
 
     // An ad-picture style (Page post…): the image model makes the ad, words and all, from the style's own

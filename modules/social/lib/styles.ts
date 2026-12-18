@@ -289,7 +289,7 @@ export async function drawPreview(bid: number, style: Style, kit: Kit, assets: s
   const sample = previewSample(style);
   // Green screen meme: the sample's scene and caption, with the reaction keyed over it (a still from a short render).
   if (style.maker === 'scene-clip') {
-    const sp = scenePath(sample?.scene);
+    const sp = await scenePath(sample?.scene).catch(() => '');
     const rel = sp ? `${dirname(outRel)}/${basename(sp)}` : '';
     if (sp) writeFile(bid, rel, readFileSync(sp));
     const k2 = sp ? { ...kit, pictures: [...kit.pictures, basename(sp)] } : kit;
