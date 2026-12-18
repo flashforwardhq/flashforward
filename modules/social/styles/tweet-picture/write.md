@@ -20,6 +20,8 @@ Content:
 { "text": "<the post>", "mode": "dark", "picture": { "photo": "<file name>" }, "ending": { "line": "<the ending's line>", "cta": "<2–5 words>" } }
 ```
 Leave out `ending` when the post has none, and `more` when the text isn't cut.
+FlashForward draws the reply, repost, like and view counts itself: they aren't part of the content, and they aren't
+something to check.
 
 Examples (made-up businesses; they show the shape, not words to reuse):
 - A protein brand, selling: `{ "text": "Less than 100 left.\n\nThe chocolate one, the one you keep asking for.\n\n27 g protein a scoop\nLab tested\n₹1,999 with code LASTCALL", "mode": "light", "picture": { "headline": "Less than 100 left.", "subline": "Chocolate, 27 g protein", "scene": "the tub in a wire shopping basket, a receipt beside it", "ref": "photo-1.jpg" } }`
