@@ -71,6 +71,8 @@ export type Style = {
   box: { x: number; y: number; w: number; h: number; anchor?: 'top' | 'bottom' } | null;
   /** The brand mark (logo, or the name) goes on its first slide: unless style.json says "mark": false, or it's a creator clip. */
   mark: boolean;
+  /** Flash may pick it by itself (style.json `"auto": false`: only when the owner or a plan names it). */
+  auto: boolean;
 };
 
 function toStyle(id: string, j: any, built: boolean): Style {
@@ -86,6 +88,7 @@ function toStyle(id: string, j: any, built: boolean): Style {
     status, honest: String(j.honest ?? ''), sample: j.sample ?? null, kind, group, need: String(j.need ?? ''), next: j.next === true, example: null,
     ad: built && existsSync(join(STYLES_DIR, id, 'picture.md')) ? { aspect: ASPECTS.includes(j.ad?.aspect) ? j.ad.aspect : '4:5' } : null,
     mark: j.mark !== false && maker !== 'ugc-clip' && maker !== 'hook-clip',
+    auto: j.auto !== false,
     box: maker === 'clip' || maker === 'scene-clip' ? { ...(['x', 'y', 'w', 'h'].every((k) => Number.isFinite(j.box?.[k])) ? { x: +j.box.x, y: +j.box.y, w: +j.box.w, h: +j.box.h } : { x: 0, y: 760, w: 1080, h: 760 }), ...(j.box?.anchor === 'bottom' ? { anchor: 'bottom' as const } : {}) } : null,
     usable: built && status === 'ready' && maker in MAKERS && (READY[maker]?.() ?? true) && existsSync(join(STYLES_DIR, id, 'render.ts')),
   };

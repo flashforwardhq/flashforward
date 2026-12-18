@@ -62,7 +62,7 @@ Everything the app lists, counts or decides on is in Postgres (with no `DATABASE
    the website, the agent reads it (a run, so it survives reloads), Flash asks about the gaps one question at a time,
    then the owner reviews what it guessed and confirms. Flash then adds the task "Find your competitors" and starts
    searching the web. When the owner keeps or skips them, each tool starts its first work in that chat
-   (`POST /onboarded`): Social posts makes the first 3 posts, shown live in the chat and in Ready for you. More
+   (`POST /onboarded`): Social posts makes the first 4 posts, shown live in the chat and in Ready for you. More
    businesses can be added from the switcher at the top of the sidebar.
 
 ## Using it for the user

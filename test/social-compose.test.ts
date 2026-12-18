@@ -64,6 +64,20 @@ test('an automatic pick never chooses it; asked for by name, it is the only styl
   assert.ok(free.isOwn(own));
 });
 
+test('a style with "auto": false (the old Meme reaction) is never picked by Flash, only when named', async () => {
+  const bid = await business(IDS[0]);
+  const p = planOf({});
+  const st = styles.getStyle('green-screen-meme-reel')!;
+  assert.equal(st.auto, false);
+  if (!st.usable) return;
+  for (const style of [undefined, '@reel']) {
+    const m = await making.resolveMake(bid, { purpose: 'entertain', noSlot: true, ...(style ? { style } : {}) }, p);
+    assert.ok(m.styles.length && !m.styles.some((s) => s.id === st.id), String(style));
+  }
+  const named = await making.resolveMake(bid, { purpose: 'entertain', style: st.id, noSlot: true }, p);
+  assert.deepEqual(named.styles.map((s) => s.id), [st.id]);
+});
+
 test('Flash’s own: the prompt has the website, the web tools, the files and the drawing contract, and none of the Social skills', async () => {
   const bid = await business(IDS[0]);
   const m = await making.resolveMake(bid, { purpose: 'show', style: 'free', noSlot: true }, planOf({}));
