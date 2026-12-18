@@ -6,7 +6,7 @@ How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEA
 
 ## 1.5.0 (2026-12-17)
 
-- **The hooks, reactions and scenes can be hosted** (`scripts/media-links.ts`, `lib/scenes.ts`): the script uploads them to R2 and writes each file's link into its `index.json`, so an install without the files downloads one the first time a post uses it (scenes now do this too, like the clips already did).
+- **The hooks, reactions and scenes can be hosted** (`scripts/media-links.ts`, `lib/scenes.ts`): the script uploads them to R2 and writes each file's link into its `index.json`, so an install without the files downloads one the first time a post uses it (scenes now do this too, like the clips already did). All three are uploaded (142 files) and linked.
 - **Different clips for different businesses** (`lib/styles.ts` `clipMenu`, `lib/scenes.ts` `sceneMenu`): the clip and scene lists Flash picks from are shuffled for every post. In a fixed order, every new business got the same UGC clip, hook and reaction.
 - **Tweet with a picture fits its picture** (`styles/tweet-picture/render.ts`, `lib/compose.ts` `siteShot`): the picture's box takes the picture's own shape and the post sits in the middle, like a real one (a picture too tall for the space is shown whole over a blurred copy, as before); the website is captured 500 px wide (Chrome lays pages out no narrower, so the 430 px shot cut its right side off) into `social/shots/site.png`; the ··· no longer wraps under a long name.
 - **The first posts are 4** (`lib/first-posts.ts`): a Tweet with a picture (Show), a UGC hook and a Green screen meme (Entertain), and a Hook + product (Show). The Green screen meme replaces the GIF Reel (which stays its fallback).

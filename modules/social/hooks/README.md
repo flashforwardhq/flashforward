@@ -10,5 +10,5 @@ the hook, cuts hard to the business's own pictures, then the ending.
   any: say what happens, the tension, and what it fits, not what people wear.
 - The clips themselves are not in the repo: they stay on the computer that made them. Add a hook: put the MP4
   (1080×1920, ending at the cut) in a mood folder and add its line to `index.json`.
-- **Hosted, so every install has them:** `node scripts/media-links.ts` uploads this folder to R2 (rclone) and writes each
+- **Hosted, so every install has them:** `node scripts/media-links.ts` uploads this folder to R2 (Cloudflare API with `CF_API_TOKEN` and `CF_ACCOUNT_ID`, else rclone) and writes each
   file's `url` into `index.json`; an install without the file downloads it the first time a post uses it (into `cache/`).
