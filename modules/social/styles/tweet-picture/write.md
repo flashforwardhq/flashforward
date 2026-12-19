@@ -9,15 +9,14 @@ picture under them. The words set it up; the picture lands it (shows the thing, 
   want the rest, and put the whole thing in the caption. Leave it out otherwise.
 - `mode`: `"dark"` or `"light"`, how X looks. Pick what suits the picture.
 - `picture`: one of these:
-  - a photo from your folder, as it is: `{ "photo": "<file name>" }`. One of the owner's photos, or `site.png`
-    (a screenshot of the business's website or app as a phone shows it). Look at it with the Read tool first.
+  - a photo from your folder, as it is: `{ "photo": "<file name>" }`. One of the owner's photos (inspect `photos.png` first to see every option labeled), or `site.png` (a screenshot of the business's website). Look at `photos.png` and `site.png` with the Read tool before choosing.
   - a picture the image model makes: `{ "scene": "<what it shows>", "headline": "<words on it, optional>", "subline": "<optional>", "ref": "<a photo to build it around, or empty>" }`.
     With a headline it's a designed ad (an offer, a launch, a price); without one it's a picture with no words (a
     scene, a mood, the joke). Only when an image model is connected (it says so below).
 
 Which picture, as a rule of thumb (break it when the idea needs something else):
-1. a real photo that fits the idea (the product, a character, the place): real pictures build trust;
-2. `site.png` when the post is about the product or app itself;
+1. a real photo from `photos.png` whose subject clearly fits the post (skip banners, logos, or unrelated images): real pictures build trust;
+2. `site.png` only when the post is specifically showing the website or app interface itself;
 3. a designed ad around a real photo (`headline` + `ref`) when the post sells: an offer, a price, a launch;
 4. a picture made from scratch only when nothing real fits (a joke, a scene).
 

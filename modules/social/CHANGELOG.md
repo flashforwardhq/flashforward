@@ -4,6 +4,12 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a style, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
+## 1.5.1 (2026-12-19)
+
+- **First 4 posts get product photos before starting (`lib/first-posts.ts`)**: `startFirstPosts()` runs `collectPhotos()` in parallel with `collectLogo()`, so `tweet-picture` and `hook-reel` have real site photos immediately.
+- **Visual photo contact sheet (`lib/compose.ts`, `lib/write-post.ts`, `lib/making.ts`, `skills/check.md`, `styles/tweet-picture/write.md`)**: `write_post` renders `photos.png` (all candidate photos labeled by exact filename) for both the writer and `check`, and includes all candidates in `assets` so `check` can swap to a better photo.
+- **Website screenshot no longer sliced mid-headline (`lib/compose.ts` `siteShot`, `styles/tweet-picture/render.ts`)**: `siteShot()` captures a 1200×800 hero view and `tweet-picture` renders `site.png` whole with `object-fit: contain`.
+
 ## 1.5.0 (2026-12-19)
 
 Needs app 1.17.2 (`screenshotPage()` for the website in Tweet with a picture).

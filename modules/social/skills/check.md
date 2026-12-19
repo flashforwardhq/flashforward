@@ -11,6 +11,8 @@ Check, in this order:
 4. **Honest**: no invented review, customer, award or number; chats are labelled as examples; no real person.
 5. **Does its job**: the first slide works as the hook for its purpose; the ending (if it has one) is on the last
    slide and in the caption, and is the right kind.
+6. **Right picture**: any photo or screenshot in the slide is sharp, not cut off mid-letter, not a stray banner or logo,
+   and genuinely matches what the post says. If `photos.png` is present and another photo fits clearly better, swap to it.
 
 If something is wrong and better words or settings in the content fix it, give the corrected content (the
 whole content object, same shape) and, if needed, the corrected caption. If only the picture is wrong, say so.

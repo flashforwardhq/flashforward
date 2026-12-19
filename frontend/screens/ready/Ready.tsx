@@ -37,6 +37,18 @@ const Slides = ({ shell, i, n }: { shell: Shell; i: number; n: number }) => (
 const Text = ({ editing, text, rows, cls = 'caption' }: { editing: boolean; text: string; rows: number; cls?: string }) =>
   editing ? <textarea className="ta" id="edit-text" rows={rows} defaultValue={text} autoFocus /> : <div className={cls}><Lines text={text} /></div>;
 
+/** When a post goes up: its calendar day's date and time, changeable until it's approved (Social's `slot` route, the
+ *  same one the calendar uses, so the two always agree). Approved, or not on the calendar: the plain words. */
+function PostWhen({ shell, r }: { shell: Shell; r: any }) {
+  const soc = shell.S.mods?.social;
+  const slot = r.tool === 'social' && r.slot && r.status === 'ready' ? (soc?.slots ?? []).find((s: any) => s.id === Number(r.slot)) : null;
+  if (!slot) return <>{postWhen(r)}</>;
+  return <span className="r-when">
+    <input key={`d${slot.id}:${slot.day}`} className="in" type="date" min={soc.today} defaultValue={slot.day} onChange={shell.on('postWhen', `${slot.id}|day`)} aria-label="Day it goes up" />
+    <input key={`t${slot.id}:${slot.at}`} className="in" type="time" defaultValue={slot.at} onChange={shell.on('postWhen', `${slot.id}|at`)} aria-label="Time it goes up" />
+  </span>;
+}
+
 /** An item as it will go out: the module's own preview when it has one, else the core's for posts, fixes and emails. */
 function Preview({ shell, r, editing = shell.S.editing }: { shell: Shell; r: any; editing?: boolean }) {
   const { S } = shell;
@@ -313,7 +325,7 @@ function Review({ shell }: { shell: Shell }) {
       ) : null;
       body = <>
         <dl className="r-ww">
-          <dt>When</dt><dd>{postWhen(r)}</dd>
+          <dt>When</dt><dd><PostWhen shell={shell} r={r} /></dd>
           <dt>Format</dt><dd>{postFormat(r)}</dd>
           <dt>Post to</dt><dd><PostWithAgent shell={shell} r={r} /></dd>
         </dl>

@@ -196,11 +196,68 @@ export async function hostImage(key: string, bytes: Buffer, name: string, signal
 }
 
 // ---------------------------------------------------------------- product photos from your website
-export type Photo = { file: string; title: string; src: string };
+export type Photo = { file: string; title: string; src: string; w?: number; h?: number };
 
 const LIB = 'library/photos.json';
 export function listPhotos(bid: number): Photo[] {
   try { return JSON.parse(readFileSync(pathIn(bid, LIB), 'utf8')); } catch { return []; }
+}
+
+/** Width and height from PNG, JPEG or WebP header bytes (null when unknown). */
+export function imageSize(buf: Buffer): { w: number; h: number } | null {
+  if (buf.length >= 24 && buf[0] === 0x89 && buf.subarray(1, 4).toString() === 'PNG') {
+    const w = buf.readUInt32BE(16), h = buf.readUInt32BE(20);
+    return w > 0 && h > 0 ? { w, h } : null;
+  }
+  if (buf.length >= 4 && buf[0] === 0xff && buf[1] === 0xd8) {
+    let i = 2;
+    while (i + 4 <= buf.length) {
+      if (buf[i] !== 0xff) { i++; continue; }
+      while (i < buf.length && buf[i] === 0xff) i++;
+      if (i >= buf.length) break;
+      const m = buf[i++];
+      if (m === 0xd8 || m === 0xd9 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) continue;
+      if (i + 2 > buf.length) break;
+      const len = buf.readUInt16BE(i);
+      if (len < 2 || i + len > buf.length) break;
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc && i + 7 <= buf.length) {
+        const h = buf.readUInt16BE(i + 3), w = buf.readUInt16BE(i + 5);
+        return w > 0 && h > 0 ? { w, h } : null;
+      }
+      i += len;
+    }
+    return null;
+  }
+  if (buf.length >= 30 && buf.subarray(0, 4).toString() === 'RIFF' && buf.subarray(8, 12).toString() === 'WEBP') {
+    const chunk = buf.subarray(12, 16).toString();
+    if (chunk === 'VP8 ' && buf[23] === 0x9d && buf[24] === 0x01 && buf[25] === 0x2a) {
+      const w = buf.readUInt16LE(26) & 0x3fff, h = buf.readUInt16LE(28) & 0x3fff;
+      return w > 0 && h > 0 ? { w, h } : null;
+    }
+    if (chunk === 'VP8L' && buf[20] === 0x2f) {
+      const b = buf.readUInt32LE(21);
+      const w = (b & 0x3fff) + 1, h = ((b >> 14) & 0x3fff) + 1;
+      return w > 0 && h > 0 ? { w, h } : null;
+    }
+    if (chunk === 'VP8X') {
+      const w = 1 + buf.readUIntLE(24, 3), h = 1 + buf.readUIntLE(27, 3);
+      return w > 0 && h > 0 ? { w, h } : null;
+    }
+  }
+  return null;
+}
+
+const SKIP_PHOTO_URL = /logo|icon|sprite|badge|payment|flag|favicon|spinner|loader|placeholder|spacer|pixel|avatar|testimonial|partner-logo/i;
+const photoKey = (url: string) => url.replace(/^https?:\/\/(www\.)?/i, '').replace(/[?#].*$/, '').toLowerCase();
+const tagAttr = (tag: string, name: string) => tag.match(new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i'))?.slice(1).find((x) => x != null) ?? '';
+
+/** Turn a descriptive image file name (e.g. `midnight-chai-1671.webp`) into a readable label; empty when generic/hashed. */
+function labelFromUrl(url: string): string {
+  const name = decodeURIComponent(url.replace(/[?#].*$/, '').split('/').pop() ?? '').replace(/\.[a-z0-9]+$/i, '');
+  if (!name || /^(img|image|photo|pic|asset|file|screenshot|dsc|pxl)?[-_]?\d+$/i.test(name)) return '';
+  if (/^[0-9a-f]{12,}$/i.test(name.replace(/[-_]/g, ''))) return '';
+  const words = name.replace(/[-_]+/g, ' ').replace(/\b\d{3,}\b/g, '').replace(/\s+/g, ' ').trim();
+  return words.length >= 4 && /[a-z]{3,}/i.test(words) ? words.slice(0, 90) : '';
 }
 
 async function get(url: string, as: 'text' | 'json' | 'buf', signal?: AbortSignal) {
@@ -214,18 +271,20 @@ const abs = (u: string, base: string) => { try { return new URL(u.startsWith('//
 
 /**
  * Find product photos on the business's own website and save up to `max` of them in library/.
- * Shopify stores answer /products.json; other sites give their pages' share pictures and large images.
+ * Shopify stores answer /products.json; other sites give their pages' share pictures and large images,
+ * filtered by dimensions/aspect ratio, deduplicated, and ranked with the best candidates first.
  */
 export async function collectPhotos(bid: number, site: string, max = 24, signal?: AbortSignal): Promise<Photo[]> {
   const base = /^https?:\/\//.test(site) ? site : `https://${site}`;
-  const found: { url: string; title: string }[] = [];
+  type Candidate = { url: string; title: string; kind: 'shopify' | 'product' | 'page' | 'og'; hasAlt: boolean };
+  const found: Candidate[] = [];
   let reached = false; // the site answered at all (so "no photos" is true, not a network failure)
   try {
     const j: any = await get(new URL('/products.json?limit=60', base).href, 'json', signal);
     reached = true;
     for (const p of j.products ?? []) {
       const img = p.images?.[0]?.src;
-      if (img) found.push({ url: `${img}${img.includes('?') ? '&' : '?'}width=1200`, title: String(p.title ?? '').slice(0, 90) });
+      if (img) found.push({ url: `${img}${img.includes('?') ? '&' : '?'}width=1200`, title: String(p.title ?? '').slice(0, 90), kind: 'shopify', hasAlt: !!p.title });
     }
   } catch { /* not a Shopify store */ }
   if (found.length < 6) {
@@ -238,44 +297,61 @@ export async function collectPhotos(bid: number, site: string, max = 24, signal?
       pages.push(...[...new Set(links)].slice(0, 8));
     } catch { /* keep the home page */ }
     for (const p of pages) {
-      if (found.length >= max) break;
+      if (found.length >= max * 3) break;
+      const isProductPage = p !== base && /product|shop|collection|item|catalog/i.test(p);
       try {
         const html = String(await get(p, 'text', signal));
         reached = true;
-        const title = (html.match(/<meta[^>]+property="og:title"[^>]+content="([^"]+)"/i)?.[1] ?? html.match(/<title>([^<]+)/i)?.[1] ?? '').trim();
-        const og = html.match(/<meta[^>]+property="og:image(?::secure_url)?"[^>]+content="([^"]+)"/i)?.[1];
-        if (og) found.push({ url: abs(og, p), title });
-        for (const m of html.matchAll(/<img[^>]+(?:data-src|src)="([^"]+\.(?:jpe?g|png|webp)[^"]*)"[^>]*?(?:alt="([^"]*)")?/gi)) {
-          if (/logo|icon|sprite|badge|payment|flag/i.test(m[1])) continue;
-          found.push({ url: abs(m[1], p), title: (m[2] || title).trim() });
+        const pageTitle = (html.match(/<meta[^>]+property="og:title"[^>]+content="([^"]+)"/i)?.[1] ?? html.match(/<title>([^<]+)/i)?.[1] ?? '').trim();
+        for (const m of html.matchAll(/<img\b[^>]*>/gi)) {
+          const tag = m[0];
+          const src = tagAttr(tag, 'data-src') || tagAttr(tag, 'src');
+          if (!src || !/\.(?:jpe?g|png|webp)/i.test(src) || SKIP_PHOTO_URL.test(src)) continue;
+          const alt = tagAttr(tag, 'alt').trim();
+          found.push({ url: abs(src, p), title: (alt || labelFromUrl(src) || pageTitle).trim(), kind: isProductPage ? 'product' : 'page', hasAlt: !!alt });
         }
+        const og = html.match(/<meta[^>]+property="og:image(?::secure_url)?"[^>]+content="([^"]+)"/i)?.[1];
+        if (og && !SKIP_PHOTO_URL.test(og)) found.push({ url: abs(og, p), title: (labelFromUrl(og) || pageTitle).trim(), kind: 'og', hasAlt: false });
       } catch { /* next page */ }
     }
   }
   if (!reached) throw new Error(`Couldn’t reach ${new URL(base).hostname}. Check the internet connection; Flash tries again tomorrow.`);
   const seen = new Set<string>();
-  const photos: Photo[] = [];
+  const kept: { buf: Buffer; ext: string; title: string; src: string; w?: number; h?: number; score: number }[] = [];
+  const cap = Math.max(max + 12, Math.round(max * 1.6));
   for (const f of found) {
-    if (photos.length >= max) break;
-    const key = f.url.replace(/[?#].*$/, '');
-    if (!f.url || seen.has(key)) continue;
+    if (kept.length >= cap) break;
+    const key = photoKey(f.url);
+    if (!f.url || !key || seen.has(key)) continue;
     seen.add(key);
     try {
       const buf = await get(f.url, 'buf', signal) as Buffer;
       if (buf.length < 12_000) continue; // icons and thumbnails
       const ext = buf[0] === 0x89 ? '.png' : buf[0] === 0xff ? '.jpg' : buf.subarray(8, 12).toString() === 'WEBP' ? '.webp' : '';
       if (!ext) continue;
-      const file = `library/photo-${photos.length + 1}${ext}`;
-      writeFile(bid, file, buf);
-      photos.push({ file, title: f.title || `Photo ${photos.length + 1}`, src: f.url });
+      const sz = imageSize(buf);
+      if (sz) {
+        if (sz.w < 260 || sz.h < 260 || Math.max(sz.w, sz.h) < 360) continue; // small UI icons, avatars and thumbnails
+        if (Math.max(sz.w / sz.h, sz.h / sz.w) > 3.2) continue; // skinny strips and banners
+      }
+      const kindScore = f.kind === 'shopify' ? 50 : f.kind === 'product' ? 35 : f.kind === 'page' ? 20 : 5;
+      const sizeScore = sz ? (Math.min(sz.w, sz.h) >= 500 ? 15 : 5) + (sz.w / sz.h >= 0.5 && sz.w / sz.h <= 2.0 ? 10 : 0) : 0;
+      const altScore = f.hasAlt ? 10 : labelFromUrl(f.url) ? 6 : 0;
+      kept.push({ buf, ext, title: f.title, src: f.url, ...(sz ? { w: sz.w, h: sz.h } : {}), score: kindScore + sizeScore + altScore });
     } catch { /* skip it */ }
   }
+  kept.sort((a, b) => b.score - a.score);
+  const photos: Photo[] = kept.slice(0, max).map((k, i) => {
+    const file = `library/photo-${i + 1}${k.ext}`;
+    writeFile(bid, file, k.buf);
+    return { file, title: k.title || `Photo ${i + 1}`, src: k.src, ...(k.w && k.h ? { w: k.w, h: k.h } : {}) };
+  });
   // Old photos from an earlier collection that this one didn't overwrite.
   const keep = new Set(photos.map((p) => basename(p.file)));
   try { for (const f of readdirSync(pathIn(bid, 'library'))) if (/^photo-\d+\./.test(f) && !keep.has(f)) rmSync(pathIn(bid, `library/${f}`)); } catch { /* none */ }
   writeFile(bid, LIB, JSON.stringify(photos, null, 2));
   await writeDoc(bid, { module: 'social', kind: 'library', path: 'library/README.md', title: `Product photos from ${new URL(base).hostname}`,
     summary: `${photos.length} photos`, body: [`# Product photos`, '', `Collected from ${base} on ${today()}. Flash builds post pictures around these, so posts show what you really sell.`, '',
-      ...photos.map((p) => `- \`${basename(p.file)}\` ${p.title} (${p.src})`)].join('\n') });
+      ...photos.map((p) => `- \`${basename(p.file)}\` ${p.title}${p.w && p.h ? ` (${p.w}×${p.h})` : ''} (${p.src})`)].join('\n') });
   return photos;
 }

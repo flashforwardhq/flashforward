@@ -201,6 +201,7 @@ function togglePostTarget(id: string, target: PostTarget) {
   });
 }
 
+const postWhenTimers: Record<string, ReturnType<typeof setTimeout>> = {};
 export const ACT: Record<string, (arg: string, el: HTMLElement) => void> = {
   // arg: JSON {place, message} (module pages build it with h.problem)
   askError: (a) => { let p: any; try { p = JSON.parse(a); } catch { p = { message: a }; } void askAboutError(String(p?.place ?? ''), String(p?.message ?? '')); },
@@ -476,6 +477,20 @@ export const ACT: Record<string, (arg: string, el: HTMLElement) => void> = {
   ideaBack: (a) => { const i = S.ideas.find((x: any) => x.id === Number(a)); if (!i) return; i.status = 'new'; api.setIdea(i.id, 'new'); render(); },
   copyCaption: (a) => copyText(postTextOf(a), 'Caption copied.', 'Couldn’t copy. Select the caption and copy it.'),
   togglePostPicker: (a) => { S.shareOpen = S.shareOpen === a ? '' : a; render(); },
+  // A post's day or time in Ready for you, before it's approved (arg: "<slot id>|day" or "<slot id>|at"). Saved once
+  // typing pauses, so typing "45" into the minutes doesn't save 12:04 first.
+  postWhen: (a, el) => {
+    const [id, field] = String(a).split('|');
+    if (field !== 'day' && field !== 'at') return;
+    clearTimeout(postWhenTimers[String(a)]);
+    postWhenTimers[String(a)] = setTimeout(() => {
+      const v = (el as HTMLInputElement).value;
+      if (!v) return;
+      void api.toolCall('social', 'slot', { id: Number(id), [field]: v })
+        .then(() => refresh()).then(() => toast(field === 'day' ? 'Moved to the new day.' : 'Time changed.', 'clock'))
+        .catch((e: any) => { toast(`Couldn’t change it: ${esc(e.message)}`, 'alert'); void refresh(); });
+    }, 700);
+  },
   togglePostTarget: (a) => {
     const [id, t] = String(a).split('|');
     if (id && (t === 'instagram' || t === 'x')) togglePostTarget(id, t);

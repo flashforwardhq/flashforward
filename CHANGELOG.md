@@ -4,6 +4,14 @@ The app's own changes: the loop, approvals, connectors, the database and the das
 own changelog in its folder (`modules/<id>/CHANGELOG.md`). How versions work: [AGENTS.md → Versions](AGENTS.md#versions)
 and [RELEASING.md](RELEASING.md).
 
+## 1.18.2 (2026-12-19)
+
+- **Better product photo scraping (`src/media.ts`)**: `collectPhotos()` reads PNG/JPEG/WebP dimensions from headers (`imageSize`) to drop tiny thumbnails and extreme banners, deduplicates `www.`/query URL variants, falls back to readable image filenames when `alt` is empty instead of repeating the page `<title>`, and ranks product and scene images ahead of generic `og:image`.
+
+## 1.18.1 (2026-12-19)
+
+- **Change when a post goes up before approving it** (`frontend/screens/ready/Ready.tsx` `PostWhen`, `frontend/lib/dashboard/actions.ts` `postWhen`): a post's **When** in Ready for you is a date and a time picker until it's approved; changing them moves its day on the calendar through Social's `slot` route (the one the calendar uses), so the two always agree. Once approved, the time is locked until you take it back.
+
 ## 1.18.0 (2026-12-19)
 
 - **Usage the FlashForward team sees** (`src/telemetry.ts`, the owner's call 2026-12-19): on by default, said on the

@@ -8,6 +8,7 @@
 // the 4 runs live there and in Ready for you. Done once per business: social/first-posts.json remembers the runs.
 import * as store from '../../../src/store.ts';
 import { readText, writeFile, exists, today } from '../../../src/files.ts';
+import { collectPhotos, listPhotos } from '../../../src/media.ts';
 import { planOf, addDays, ymd, type Purpose } from './plan.ts';
 import * as data from './data.ts';
 import { listStyles } from './styles.ts';
@@ -43,8 +44,17 @@ export async function startFirstPosts(bid: number): Promise<{ runs: (FirstPost &
   // Only for a business that hasn't had posts yet.
   if ((await store.listItems(bid)).some((i) => i.tool === 'social')) { writeFile(bid, FIRST_POSTS, JSON.stringify({ at: today(), posts: [], why: 'Had posts already' })); return { runs: [] }; }
 
-  // The logo first, so the posts show it (the plan's own `logo` step would only find it after they're made).
-  if (b.site && !logoOf(bid) && !ownersChoice(bid) && !lastLooked(bid)) await collectLogo(bid, b.site, AbortSignal.timeout(LOGO_WAIT_MS)).catch(() => null);
+  // Logo and product photos first, so the first 4 posts (including Tweet with a picture and Hook + product) have real brand assets right away.
+  if (b.site) {
+    await Promise.all([
+      !logoOf(bid) && !ownersChoice(bid) && !lastLooked(bid)
+        ? collectLogo(bid, b.site, AbortSignal.timeout(LOGO_WAIT_MS)).catch(() => null)
+        : null,
+      !listPhotos(bid).length
+        ? collectPhotos(bid, b.site, 24, AbortSignal.timeout(LOGO_WAIT_MS)).catch(() => null)
+        : null,
+    ]);
+  }
 
   const p = planOf(b.settings);
   await data.ensureSlots(bid, p);
