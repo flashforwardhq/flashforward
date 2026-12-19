@@ -4,6 +4,12 @@ The app's own changes: the loop, approvals, connectors, the database and the das
 own changelog in its folder (`modules/<id>/CHANGELOG.md`). How versions work: [AGENTS.md → Versions](AGENTS.md#versions)
 and [RELEASING.md](RELEASING.md).
 
+## 1.17.2 (2026-12-19)
+
+- **`screenshotPage()`** (`src/media.ts`): a screenshot of a web page as a phone sees it, for modules that show the business's own site in a post (Social's Tweet with a picture). Added to the helpers modules may import.
+- **Working chats on Antigravity** (`src/brain.ts`, `src/other-agents.ts`, `src/flash.ts`, `src/server.ts`, `frontend/lib/dashboard/flash.ts`, `frontend/screens/flash/Flash.tsx`): site-folder working chats now run on Antigravity in **Allow everything** mode inside `agy --sandbox` (`proceed-in-sandbox`, no network, `BypassSandbox` denied) with `--output-format stream-json` live tool rows, and unset chat modes on the client/server now fall back to `'all'` for Codex and Antigravity.
+- **Slide drawing: more fonts and full paints** (`src/media.ts`): the slides Chrome draws offline now also have `Inter` italic, `Instrument Serif` italic and `JetBrains Mono` (600), and Chrome finishes every part of the page before the screenshot (`--run-all-compositor-stages-before-draw`), so slides no longer come out half drawn.
+
 ## 1.17.1 (2026-12-17)
 
 - A website task with several pages shows every page's warning on its card in Ready for you, with the page it's about.
@@ -14,10 +20,6 @@ and [RELEASING.md](RELEASING.md).
 
 The first posts happen in front of the owner (the owner's ask of 2026-12-16: an aha moment right after setting up).
 
-- **`screenshotPage()`** (`src/media.ts`): a screenshot of a web page as a phone sees it, for modules that show the business's own site in a post (Social's Tweet with a picture). Added to the helpers modules may import.
-- **Working chats on Antigravity** (`src/brain.ts`, `src/other-agents.ts`, `src/flash.ts`, `src/server.ts`, `frontend/lib/dashboard/flash.ts`, `frontend/screens/flash/Flash.tsx`): site-folder working chats now run on Antigravity in **Allow everything** mode inside `agy --sandbox` (`proceed-in-sandbox`, no network, `BypassSandbox` denied) with `--output-format stream-json` live tool rows, and unset chat modes on the client/server now fall back to `'all'` for Codex and Antigravity.
-
-- **Slide drawing: more fonts and full paints** (`src/media.ts`): the slides Chrome draws offline now also have `Inter` italic, `Instrument Serif` italic and `JetBrains Mono` (600), and Chrome finishes every part of the page before the screenshot (`--run-all-compositor-stages-before-draw`), so slides no longer come out half drawn.
 - **Post with Claude / Antigravity destination picker** (`frontend/screens/ready/Ready.tsx`, `frontend/lib/dashboard/actions.ts`, `src/server.ts`):
   replaces the quick Instagram/X share buttons in Ready for you with **Post with <Agent>** (`Claude`, `Antigravity`,
   or `Codex` from `/state`) so the owner chooses Instagram and/or X before approving, sees the selected sites on the

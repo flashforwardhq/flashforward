@@ -4,7 +4,9 @@ This module's own versions (`version` in [module.ts](module.ts)). The major alwa
 patch for fixes and tuning (a better skill, a UI fix), the minor for something new (a style, a step, a screen).
 How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEASING.md](../../RELEASING.md).
 
-## 1.5.0 (2026-12-17)
+## 1.5.0 (2026-12-19)
+
+Needs app 1.17.2 (`screenshotPage()` for the website in Tweet with a picture).
 
 - **The hooks, reactions and scenes can be hosted** (`scripts/media-links.ts`, `lib/scenes.ts`): the script uploads them to R2 and writes each file's link into its `index.json`, so an install without the files downloads one the first time a post uses it (scenes now do this too, like the clips already did). All three are uploaded (142 files) and linked.
 - **Different clips for different businesses** (`lib/styles.ts` `clipMenu`, `lib/scenes.ts` `sceneMenu`): the clip and scene lists Flash picks from are shuffled for every post. In a fixed order, every new business got the same UGC clip, hook and reaction.
