@@ -8,8 +8,8 @@ and shows you frames from it.
 - `top`: the caption, under 90 characters, in the voice people use for memes ("Me when…", "POV:…", "When the…").
   It must make the reaction's line or face the punchline: read what the clip says before you write.
 - `scene`: the place the caption happens in, so the joke has a setting. One of the owner's photos when it shows that
-  place; else a scene from the list below; else an AI picture (`ai-1.png`, ask for it in `pictures`: a place, no
-  people, portrait). The scene sits behind the person: a place, not a product shot.
+  place; else a scene from the list below; else, when the answer has `pictures`, an AI picture (`ai-1.png`, ask for it
+  there: a place, no people, portrait). The scene sits behind the person: a place, not a product shot.
 - Don't write `clip`: FlashForward adds it.
 
 Content:

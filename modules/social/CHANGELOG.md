@@ -8,6 +8,8 @@ How versions work: [AGENTS.md → Versions](../../AGENTS.md#versions) and [RELEA
 
 Needs app 1.17.2 (`screenshotPage()` for the website in Tweet with a picture).
 
+- **Green screen meme always has its scene** (`lib/write-post.ts`, `lib/compose.ts`): without an image model the writer is told there are no AI pictures and picks the nearest scene; a scene that isn't a real file goes back to it once before drawing, instead of the meme standing on an empty dark background.
+- **Flash's check no longer hides what it didn't fix**: a new caption clears only the caption's problems; the rest (a missing picture, the clip's audio) still show on the card.
 - **Posting in the browser only opens the post's own folder** (`lib/browser-post.ts`): the agent may upload from the folders this post's files are in, not the whole business folder. With app 1.17.2's fix, Post with Claude uploads the pictures instead of stopping with “Image upload blocked”.
 - **The hooks, reactions and scenes can be hosted** (`scripts/media-links.ts`, `lib/scenes.ts`): the script uploads them to R2 and writes each file's link into its `index.json`, so an install without the files downloads one the first time a post uses it (scenes now do this too, like the clips already did). All three are uploaded (142 files) and linked.
 - **Different clips for different businesses** (`lib/styles.ts` `clipMenu`, `lib/scenes.ts` `sceneMenu`): the clip and scene lists Flash picks from are shuffled for every post. In a fixed order, every new business got the same UGC clip, hook and reaction.

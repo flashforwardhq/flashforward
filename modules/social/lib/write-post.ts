@@ -167,8 +167,15 @@ export const writePost: Step = {
     // AI pictures are "ai-1.png" in the content; their files are slugged the same way.
     const content = JSON.parse(named.replace(/\b(ai-[\w-]+)\.png\b/g, (_m, f) => `${slug(f)}.png`));
     // Green screen meme: a scene from the library goes into the post's folder, to be drawn like any picture.
-    const scene = style.maker === 'scene-clip' ? await scenePath(content?.scene, ctx.signal).catch(() => '') : '';
-    if (scene) { writeFile(bid, `${dir}/${basename(scene)}`, readFileSync(scene)); assets.push(`${dir}/${basename(scene)}`); }
+    const addScene = async (c: any) => {
+      const scene = style.maker === 'scene-clip' ? await scenePath(c?.scene, ctx.signal).catch(() => '') : '';
+      if (scene && !assets.includes(`${dir}/${basename(scene)}`)) { writeFile(bid, `${dir}/${basename(scene)}`, readFileSync(scene)); assets.push(`${dir}/${basename(scene)}`); }
+    };
+    await addScene(content);
+    // A scene that isn't a file here (an AI picture that couldn't be made, a made-up name) would leave the meme on an
+    // empty background: it goes back to the writer with the layout's fix below.
+    const noScene = (c: any) => style.maker !== 'scene-clip' || (c?.scene && kit.pictures.includes(basename(String(c.scene)))) ? ''
+      : `the scene “${c?.scene ?? ''}” isn't a picture FlashForward has. Use a file from the scene list, or one of the owner's photos${ai ? ' (or an AI picture listed in `pictures`)' : ''}`;
 
     // An ad-picture style (Page post…): the image model makes the ad, words and all, from the style's own
     // prompt (its picture.md). Without one, the style draws the ad in the brand's colours instead.
@@ -210,13 +217,16 @@ export const writePost: Step = {
     if (!canRender()) throw new Error(noRenderMessage());
     out.stage = 'slides'; out.items.push({ k: 'row', id: 'draw', label: `Drawing it as ${style.name}`, tool: 'Draw', status: 'run' }); ctx.progress(out);
     let finalContent = content;
-    try { await layout(style, finalContent, kit); } catch (e: any) {
+    try { const bad = noScene(finalContent); if (bad) throw new Error(bad); await layout(style, finalContent, kit); } catch (e: any) {
       out.items.push({ k: 'note', text: `Fixing the content: ${e.message}` }); ctx.progress(out);
       const fix = await ctx.think({ prompt: `${await ask()}\n\nYou wrote this content for the style "${style.id}":\n${JSON.stringify(finalContent)}\n\nIt didn't fit: ${e.message}\nAnswer with the corrected JSON block (same shape as above, same pictures).` });
       const fixed = undash(lastJson(fix.text));
       if (!fixed?.content) throw new Error(`The content didn’t fit the style: ${e.message}`);
+      if (clip && typeof fixed.content === 'object') fixed.content.clip = clip.file;   // FlashForward's pick, as in the check
       await keepAd(finalContent, fixed.content);
       finalContent = fixed.content; if (fixed.caption) post.caption = fixed.caption;
+      await addScene(finalContent); kit.pictures = assets.map((x) => basename(x));
+      if (noScene(finalContent)) out.warn.push(`The meme has no scene behind it (“${finalContent?.scene ?? ''}” isn't a picture FlashForward has). Ask Flash for another scene.`);
       await layout(style, finalContent, kit);
     }
     let drawn = await draw(bid, style, finalContent, kit, assets, (i) => `${dir}/slide-${i + 1}.png`);
@@ -248,7 +258,12 @@ export const writePost: Step = {
           redrawn = true; drawn = again; finalContent = cj.content; check.fixed = true;
         } catch (e: any) { check.problems.push(`The fix didn’t fit the style (${String(e.message).slice(0, 80)}).`); }
       }
-      if (!cj.ok && typeof cj.caption === 'string' && cj.caption.trim()) { caption = cj.caption.trim(); check.fixed = true; }
+      if (!cj.ok && typeof cj.caption === 'string' && cj.caption.trim()) {
+        caption = cj.caption.trim();
+        // The new caption fixes the caption, not the slides: what's left about the slides still shows on the card.
+        if (!redrawn) check.problems = check.problems.filter((x) => !/caption|hashtag/i.test(x));
+        check.fixed = redrawn || !check.problems.length;
+      }
       // Verify redrawn slides (especially swapped meme clips) once more so a bad fix doesn't slip through.
       let verify: any = cj;
       if (redrawn) {

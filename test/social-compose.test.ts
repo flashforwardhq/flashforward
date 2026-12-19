@@ -332,6 +332,36 @@ test('write_post, Green screen meme: the plan picks reactions, the post names a 
   assert.ok(item.video && (item as any).has_audio !== false, 'a Reel with the clip’s own sound');
 });
 
+test('write_post, Green screen meme: a scene that isn’t a picture here (no image model) goes back once, and the meme gets a real one', async (t) => {
+  const { canRender } = await import('../src/media.ts');
+  const { canVideo } = await import('../modules/social/lib/reel.ts');
+  const { sceneList } = await import('../modules/social/lib/scenes.ts');
+  const st = styles.getStyle('green-screen-scene-reel')!;
+  const first = 'shocked-guy.mp4';
+  const have = new Set(styles.clipCatalogFor('scene-clip').map((c) => c.file));
+  if (!canRender() || !canVideo() || !st.usable || !have.has(first) || !sceneList().some((s) => s.file === 'cafe-4.jpg')) return t.skip('needs Chrome, ffmpeg, the reactions and the scenes');
+  const bid = await business(IDS[0]);
+  const store = await import('../src/store.ts');
+  const { writePost } = await import('../modules/social/lib/write-post.ts');
+  const calls: string[] = [];
+  const plan = { purpose: 'entertain', idea: { title: 'Free chai', angle: 'Everyone shows up', why: 'y' }, other_ideas: [], notes: '', clips: [{ file: first, why: 'shock' }] };
+  const post = { title: 'Free chai', caption: 'Chai on us.', content: { top: 'When the whole office hears the chai is free', scene: 'ai-1.png' }, music_mood: 'funny' };
+  const res = await writePost.run({
+    business: bid, run: 1, input: { purpose: '', choose: true, style: 'green-screen-scene-reel', noSlot: true, audio: null }, progress: () => {}, signal: new AbortController().signal, log: () => {},
+    think: async (o: any) => {
+      calls.push(o.prompt);
+      const json = calls.length === 1 ? plan : calls.length === 2 ? post
+        : o.prompt.includes('It didn\'t fit') ? { content: { ...post.content, scene: 'cafe-4.jpg' } } : { ok: true, problems: [] };
+      return { text: `\`\`\`json\n${JSON.stringify(json)}\n\`\`\``, cost: 0 };
+    },
+  } as any);
+  assert.ok(calls[1].includes('No image model is connected, so no AI picture'), 'the writer is told there are no AI pictures');
+  assert.ok(calls[2].includes('It didn\'t fit') && calls[2].includes('ai-1.png'), 'the missing scene goes back to the writer');
+  const item = (await store.getItem(bid, (res.output as any).item))!;
+  assert.equal((item.content as any).scene, 'cafe-4.jpg');
+  assert.ok(((item as any).files ?? (item as any).payload?.files ?? []).length || item.video, 'the Reel was made');
+});
+
 test('Tweet with a picture: a photo as it is, a made picture shown whole, or the headline drawn; dark or light', async () => {
   const st = styles.getStyle('tweet-picture')!;
   assert.ok(st.usable && st.ad, 'built, and the image model can make its picture');
