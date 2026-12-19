@@ -114,11 +114,18 @@ function thinkWithClaude(o: ThinkOptions): Promise<ThinkResult> {
   const cwd = mkdtempSync(join(tmpdir(), 'flash-'));
   for (const [name, data] of Object.entries(o.files ?? {})) writeFileSync(join(cwd, name), data);
   const tools = o.tools ?? '';
+  // Claude in Chrome's file_upload / upload_image only take a file this session may read: the Read tool must be on
+  // and the file inside the run's folders (checked 2026-12-19: --add-dir alone, or the file in the temp folder, is
+  // refused). So a run that uploads gets its upload folders as --add-dir and Read in --tools, but NOT in
+  // --allowedTools: Read works inside those folders and is refused anywhere else (app 1.17.2).
+  const uploads = o.chrome?.some((t) => t === 'file_upload' || t === 'upload_image') ? o.chromeInteraction?.uploadDirs ?? [] : [];
+  const uploadDirs = uploads.filter((d) => !o.dirs?.includes(d));
+  const toolList = uploads.length && !tools.split(',').includes('Read') ? [tools, 'Read'].filter(Boolean).join(',') : tools;
   const browser = (o.chrome ?? []).map((t) => `mcp__claude-in-chrome__${t}`);
   const app = (o.appTools?.tools ?? []).map((t) => `mcp__ff__${t.name}`);
   const allowed = (o.allow ? [...o.allow, ...browser, ...app] : [tools, ...browser, ...app]).filter(Boolean).join(',');
   const args = ['-p', o.prompt, '--strict-mcp-config', '--no-session-persistence',
-    '--tools', tools, '--allowedTools', allowed, '--output-format', 'stream-json', '--verbose', '--model', o.model ?? config.model,
+    '--tools', toolList, '--allowedTools', allowed, '--output-format', 'stream-json', '--verbose', '--model', o.model ?? config.model,
     '--effort', o.effort ?? resolvedEffort(null)];
   // Safe mode for every run, Chrome ones too: Claude in Chrome still loads with --safe-mode --chrome (checked
   // 2026-12-03, Claude Code 2.1.334). Only working chats drop it, because it also turns off --mcp-config servers (our
@@ -130,7 +137,7 @@ function thinkWithClaude(o: ThinkOptions): Promise<ThinkResult> {
   // Claude in Chrome receives the explicit tool list for the task.
   // browser_batch (several actions in one call) is hidden too unless asked for: it isn't in the allowed list, so a
   // batched navigate + read is refused as "requires permission" and the step fails.
-  for (const d of o.dirs ?? []) args.push('--add-dir', d);
+  for (const d of [...(o.dirs ?? []), ...uploadDirs]) args.push('--add-dir', d);
   const servers: Record<string, unknown> = {};
   if (o.appTools) servers.ff = appToolsServer(o.appTools);
   if (o.ask) {
