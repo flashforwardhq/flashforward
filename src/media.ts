@@ -249,6 +249,7 @@ export function imageSize(buf: Buffer): { w: number; h: number } | null {
 
 const SKIP_PHOTO_URL = /logo|icon|sprite|badge|payment|flag|favicon|spinner|loader|placeholder|spacer|pixel|avatar|testimonial|partner-logo/i;
 const photoKey = (url: string) => url.replace(/^https?:\/\/(www\.)?/i, '').replace(/[?#].*$/, '').toLowerCase();
+const tagAttr = (tag: string, name: string) => tag.match(new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i'))?.slice(1).find((x) => x != null) ?? '';
 
 /** Turn a descriptive image file name (e.g. `midnight-chai-1671.webp`) into a readable label; empty when generic/hashed. */
 function labelFromUrl(url: string): string {
@@ -302,10 +303,12 @@ export async function collectPhotos(bid: number, site: string, max = 24, signal?
         const html = String(await get(p, 'text', signal));
         reached = true;
         const pageTitle = (html.match(/<meta[^>]+property="og:title"[^>]+content="([^"]+)"/i)?.[1] ?? html.match(/<title>([^<]+)/i)?.[1] ?? '').trim();
-        for (const m of html.matchAll(/<img[^>]+(?:data-src|src)="([^"]+\.(?:jpe?g|png|webp)[^"]*)"[^>]*?(?:alt="([^"]*)")?/gi)) {
-          if (SKIP_PHOTO_URL.test(m[1])) continue;
-          const alt = (m[2] ?? '').trim();
-          found.push({ url: abs(m[1], p), title: (alt || labelFromUrl(m[1]) || pageTitle).trim(), kind: isProductPage ? 'product' : 'page', hasAlt: !!alt });
+        for (const m of html.matchAll(/<img\b[^>]*>/gi)) {
+          const tag = m[0];
+          const src = tagAttr(tag, 'data-src') || tagAttr(tag, 'src');
+          if (!src || !/\.(?:jpe?g|png|webp)/i.test(src) || SKIP_PHOTO_URL.test(src)) continue;
+          const alt = tagAttr(tag, 'alt').trim();
+          found.push({ url: abs(src, p), title: (alt || labelFromUrl(src) || pageTitle).trim(), kind: isProductPage ? 'product' : 'page', hasAlt: !!alt });
         }
         const og = html.match(/<meta[^>]+property="og:image(?::secure_url)?"[^>]+content="([^"]+)"/i)?.[1];
         if (og && !SKIP_PHOTO_URL.test(og)) found.push({ url: abs(og, p), title: (labelFromUrl(og) || pageTitle).trim(), kind: 'og', hasAlt: false });
