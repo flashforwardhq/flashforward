@@ -10,7 +10,7 @@
 //   seo_keywords / seo_questions / seo_ai_runs   targets, buyer questions, and each engine's answer to each question
 // Task timing (scheduleTasks) lives here too, so plan() and the audit use the same rule.
 import { q, tx } from '../../../src/db.ts';
-import { agentLimit } from '../../../src/agents.ts';
+import { agentLimit, defaultAgent, savedAgent } from '../../../src/agents.ts';
 import { putTask, setTask } from '../../../src/store.ts';
 import { businessLoop, startOfDay } from '../../../src/loop-settings.ts';
 import { siteStage } from './stage.ts';
@@ -59,9 +59,44 @@ async function machineChecks(): Promise<Record<string, Check>> {
 }
 
 export async function getSite(bid: number): Promise<Site> {
-  const [[r], m] = await Promise.all([q(`SELECT ${COLS.join(', ')} FROM seo_sites WHERE business_id = $1`, [bid]), machineChecks()]);
+  const [[r], m, agent] = await Promise.all([q(`SELECT ${COLS.join(', ')} FROM seo_sites WHERE business_id = $1`, [bid]), machineChecks(), savedAgent()]);
   const s = r ? { ...EMPTY, ...r } : { ...EMPTY };
-  return { ...s, checks: { ...s.checks, ...m } };
+  return { ...s, checks: forAgent({ ...s.checks, ...m }, agent?.id ?? defaultAgent()) };
+}
+
+// Each agent CLI works in its own browser (1.24.1): Claude Code in the owner's Chrome through Claude in Chrome, Codex
+// and Antigravity in FlashForward's own profile. The Chrome check and Keyword Planner are kept for each one, so
+// switching the agent and back never asks for them again. The checks read here are always the current agent's.
+const snap = (c: Check) => { const { agents: _a, profiles: _p, remembered: _r, choices: _c, tab: _t, chosen: _ch, ...keep } = c; return keep as Check; };
+/** The Chrome check of each agent it was run with (the last one first saved before 1.19.0 counts for its agent). */
+export function chromeByAgent(c: Check | undefined): Record<string, Check> {
+  if (!c) return {};
+  return { ...(c.agents as Record<string, Check> | undefined), ...(c.agents ? {} : { [String(c.agent ?? 'claude')]: snap(c) }) };
+}
+/** Keyword Planner's last good check in each profile ('claude' or 'dedicated'), with the current one if it's good. */
+export function plannerByProfile(c: Check | undefined): Record<string, Check> {
+  const by = { ...(c?.profiles as Record<string, Check> | undefined) };
+  if (c?.ok && typeof c.profile === 'string') by[c.profile] = snap(c);
+  return by;
+}
+function forAgent(checks: Record<string, Check>, agent: string): Record<string, Check> {
+  const out = { ...checks };
+  const chrome = checks.claude_chrome;
+  const mine = chromeByAgent(chrome)[agent];
+  if (chrome && mine && (chrome.agent ?? 'claude') !== agent) out.claude_chrome = { ...mine, agent, agents: chromeByAgent(chrome) };
+  const planner = checks.planner;
+  const profile = agent === 'claude' ? 'claude' : 'dedicated';
+  const good = (planner?.profiles as Record<string, Check> | undefined)?.[profile];
+  if (planner?.profile && planner.profile !== profile && good?.ok) {
+    out.planner = { ...good, profile, remembered: planner.remembered, profiles: plannerByProfile(planner) };
+  }
+  return out;
+}
+/** Save the Chrome check for this agent, keeping the other agents' (1.24.1). */
+export async function setChromeCheck(bid: number, c: Omit<Check, 'at'> & { agent: string }) {
+  const at = new Date().toISOString();
+  const agents = { ...chromeByAgent((await machineChecks()).claude_chrome), [c.agent]: { ok: c.ok, note: c.note ?? '', at, agent: c.agent } };
+  await setCheck(bid, 'claude_chrome', { ...c, agents });
 }
 export async function patchSite(bid: number, patch: Partial<Site>) {
   const keys = Object.keys(patch).filter((k) => (COLS as readonly string[]).includes(k));

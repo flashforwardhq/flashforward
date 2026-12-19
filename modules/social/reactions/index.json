@@ -1,0 +1,313 @@
+{
+ "items": [
+  {
+   "file": "emotional-damage.mp4",
+   "mood": "roast",
+   "seconds": 2.3,
+   "desc": "Steven He points and shouts \"Emotional damage!\"",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/emotional-damage.mp4",
+   "size": 225071
+  },
+  {
+   "file": "ive-been-waiting.mp4",
+   "mood": "hype",
+   "seconds": 6.4,
+   "desc": "Keegan-Michael Key, excited, rubbing his hands: \"Ooo, I been waiting for this!\"",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/ive-been-waiting.mp4",
+   "size": 485598
+  },
+  {
+   "file": "holt-oh-no.mp4",
+   "mood": "shock",
+   "seconds": 8,
+   "desc": "Captain Holt (Brooklyn Nine-Nine), calm then alarmed: \"Oh! Oh no!\"",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/holt-oh-no.mp4",
+   "size": 782354
+  },
+  {
+   "file": "michael-scott-no.mp4",
+   "mood": "despair",
+   "seconds": 8,
+   "desc": "Michael Scott (The Office) screaming \"No, God! Please, no! Noooo!\"",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/michael-scott-no.mp4",
+   "size": 988969
+  },
+  {
+   "file": "thats-what-she-said.mp4",
+   "mood": "cheeky",
+   "seconds": 4.3,
+   "desc": "Michael Scott, deadpan then laughing: \"That's what she said!\"",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/thats-what-she-said.mp4",
+   "size": 589556
+  },
+  {
+   "file": "ramsay-noooo.mp4",
+   "mood": "despair",
+   "seconds": 5,
+   "desc": "Gordon Ramsay throws his head back screaming \"NOOOOO!\"",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/ramsay-noooo.mp4",
+   "size": 279169
+  },
+  {
+   "file": "kazoo-kid-who-are-you.mp4",
+   "mood": "confused",
+   "seconds": 6.9,
+   "desc": "Kazoo Kid turns round: \"Wait a minute... who are you?\"",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/kazoo-kid-who-are-you.mp4",
+   "size": 304163
+  },
+  {
+   "file": "why-are-you-running.mp4",
+   "mood": "chaos",
+   "seconds": 8,
+   "desc": "A woman runs off screen, a man shouts \"Why are you running?!\"",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/why-are-you-running.mp4",
+   "size": 708501
+  },
+  {
+   "file": "sheesh.mp4",
+   "mood": "impressed",
+   "seconds": 4.4,
+   "desc": "xQc leaning back, dragging out \"Sheeeesh\"",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/sheesh.mp4",
+   "size": 283574
+  },
+  {
+   "file": "wow-guy.mp4",
+   "mood": "impressed",
+   "seconds": 4.2,
+   "desc": "A grinning man rises into frame: \"Wow.\"",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/wow-guy.mp4",
+   "size": 410990
+  },
+  {
+   "file": "once-again-asking.mp4",
+   "mood": "begging",
+   "seconds": 4.1,
+   "desc": "Bernie Sanders in mittens: \"I am once again asking for your financial support.\" (words already on screen)",
+   "sound": true,
+   "caption": "I am once again asking for your financial support.",
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/once-again-asking.mp4",
+   "size": 299597
+  },
+  {
+   "file": "dicaprio-pointing.mp4",
+   "mood": "recognition",
+   "seconds": 6.8,
+   "desc": "Leonardo DiCaprio lounging with a drink sits up and points at the TV: \"that's me / I know that\"",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/dicaprio-pointing.mp4",
+   "size": 535792
+  },
+  {
+   "file": "spongebob-imma-head-out.mp4",
+   "mood": "leaving",
+   "seconds": 8,
+   "desc": "SpongeBob gets up from his chair: \"Ight, imma head out.\"",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/spongebob-imma-head-out.mp4",
+   "size": 174586
+  },
+  {
+   "file": "cena-are-you-sure.mp4",
+   "mood": "doubt",
+   "seconds": 6.4,
+   "desc": "John Cena's face zooms in, staring: \"Are you sure about that?\"",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/cena-are-you-sure.mp4",
+   "size": 360043
+  },
+  {
+   "file": "hello-there.mp4",
+   "mood": "greeting",
+   "seconds": 8,
+   "desc": "Obi-Wan Kenobi drops his hood: \"Hello there.\"",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/hello-there.mp4",
+   "size": 712914
+  },
+  {
+   "file": "let-him-cook.mp4",
+   "mood": "impressed",
+   "seconds": 5.8,
+   "desc": "Thierry Henry, watching, impressed: \"He's cooking.\"",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/let-him-cook.mp4",
+   "size": 341410
+  },
+  {
+   "file": "oh-hell-nah.mp4",
+   "mood": "outrage",
+   "seconds": 8,
+   "desc": "An angry old man shouts \"WHAT?! Oh hell nah!\"",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/oh-hell-nah.mp4",
+   "size": 2002372
+  },
+  {
+   "file": "mr-bean-waiting.mp4",
+   "mood": "impatient",
+   "seconds": 4.2,
+   "desc": "Mr Bean taps his foot and checks his watch, waiting",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/mr-bean-waiting.mp4",
+   "size": 272294
+  },
+  {
+   "file": "nick-young-confused.mp4",
+   "mood": "confused",
+   "seconds": 5.7,
+   "desc": "Nick Young turns to camera, puzzled, question marks around him",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/nick-young-confused.mp4",
+   "size": 409142
+  },
+  {
+   "file": "kevin-hart-look.mp4",
+   "mood": "pointing out",
+   "seconds": 8,
+   "desc": "Kevin Hart on stage pointing: \"Look! Look! Look!\"",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/kevin-hart-look.mp4",
+   "size": 896395
+  },
+  {
+   "file": "erin-i-dont-get-it.mp4",
+   "mood": "confused",
+   "seconds": 4.8,
+   "desc": "Erin (The Office), hands up, baffled: \"I don't get it.\"",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/erin-i-dont-get-it.mp4",
+   "size": 546289
+  },
+  {
+   "file": "westbrook-what.mp4",
+   "mood": "disbelief",
+   "seconds": 4.6,
+   "desc": "Russell Westbrook, squinting in disbelief: \"What?\"",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/westbrook-what.mp4",
+   "size": 515913
+  },
+  {
+   "file": "vegeta-enough-lies.mp4",
+   "mood": "outrage",
+   "seconds": 8,
+   "desc": "Vegeta (Dragon Ball Z, cartoon) shouts \"That's enough of your lies!\"",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/vegeta-enough-lies.mp4",
+   "size": 1295385
+  },
+  {
+   "file": "shut-up-take-my-money.mp4",
+   "mood": "want it",
+   "seconds": 3.9,
+   "desc": "Fry (Futurama, cartoon) waving cash: \"Shut up and take my money!\"",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/shut-up-take-my-money.mp4",
+   "size": 465123
+  },
+  {
+   "file": "shocked-guy.mp4",
+   "mood": "shock",
+   "seconds": 4.5,
+   "desc": "A young man grabs his head in total shock",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/shocked-guy.mp4",
+   "size": 1133959
+  },
+  {
+   "file": "michael-this-is-the-worst.mp4",
+   "mood": "disgust",
+   "seconds": 8,
+   "desc": "Michael Scott, pained: \"This is the worst.\"",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/michael-this-is-the-worst.mp4",
+   "size": 679295
+  },
+  {
+   "file": "screaming-cat.mp4",
+   "mood": "drama",
+   "seconds": 6.1,
+   "desc": "A kitten stands up and screams dramatically",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/screaming-cat.mp4",
+   "size": 401026
+  },
+  {
+   "file": "utha-le-re-baba.mp4",
+   "mood": "fed up",
+   "seconds": 7.6,
+   "desc": "Baburao (Hera Pheri) looks up to the sky: \"Utha le re baba... mereko nahi, in dono ko utha le\"",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/utha-le-re-baba.mp4",
+   "size": 580937
+  },
+  {
+   "file": "kehna-kya-chahte-ho.mp4",
+   "mood": "confused",
+   "seconds": 2.2,
+   "desc": "An old man in glasses, puzzled and stern: \"Kehna kya chahte ho?\"",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/kehna-kya-chahte-ho.mp4",
+   "size": 197048
+  },
+  {
+   "file": "jethalal-achhe-ke-liye.mp4",
+   "mood": "resigned",
+   "seconds": 4.2,
+   "desc": "Jethalal (Taarak Mehta) shrugs it off: \"Jo hota hai achhe ke liye hota hai\"",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/jethalal-achhe-ke-liye.mp4",
+   "size": 160905
+  },
+  {
+   "file": "bhai-kya-kar-raha-hai.mp4",
+   "mood": "disbelief",
+   "seconds": 8,
+   "desc": "Ashneer Grover (Shark Tank India) in his chair: \"Bhai kya kar raha hai tu?\"",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/bhai-kya-kar-raha-hai.mp4",
+   "size": 794698
+  },
+  {
+   "file": "burp-excuse-me.mp4",
+   "mood": "awkward",
+   "seconds": 6.3,
+   "desc": "A woman burps, then politely: \"Excuse me.\"",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/burp-excuse-me.mp4",
+   "size": 903364
+  },
+  {
+   "file": "mirzapur-glare.mp4",
+   "mood": "threat",
+   "seconds": 4.5,
+   "desc": "A man in a vest from Mirzapur glares straight at the camera, menacing",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/mirzapur-glare.mp4",
+   "size": 210212
+  },
+  {
+   "file": "pushpa-jhukega-nahi.mp4",
+   "mood": "attitude",
+   "seconds": 6.2,
+   "desc": "Pushpa (Allu Arjun) brushes his chin: \"Main jhukega nahi\"",
+   "sound": true,
+   "url": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions/pushpa-jhukega-nahi.mp4",
+   "size": 598815
+  }
+ ],
+ "source": "r2://flashforward-media/reactions",
+ "publicBase": "https://pub-77fa3c3e8f3e4fc098cb26aa5a498455.r2.dev/reactions"
+}

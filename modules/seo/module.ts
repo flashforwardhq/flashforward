@@ -185,7 +185,11 @@ async function savePlanner(bid: number, previous: S.Check | undefined, profile: 
   const before = previous?.remembered as Partial<Record<PlannerProfile, PlannerAccount>> | undefined;
   const account = state.account ?? rememberedPlanner(previous, profile);
   const { account: _, ...status } = state;
-  await S.setCheck(bid, 'planner', { ...status, profile,
+  // Each profile's last good check is kept (1.24.1): switching the agent back finds it connected, no question asked.
+  const profiles = S.plannerByProfile(previous);
+  if (state.ok) profiles[profile] = { ...status, ok: true, profile, account: account ? [account.name, account.customerId].filter(Boolean).join(' · ') : '', url: account?.url ?? '', at: new Date().toISOString() } as S.Check;
+  else delete profiles[profile];
+  await S.setCheck(bid, 'planner', { ...status, profile, profiles,
     remembered: account ? { ...before, [profile]: account } : before,
     account: account ? [account.name, account.customerId].filter(Boolean).join(' · ') : '',
     url: account?.url ?? '' });
@@ -691,7 +695,7 @@ const everDone = async (bid: number, step: string) =>
 export const seo: Tool = {
   id: 'seo', name: 'SEO & AEO',
   // This module's version: bump it with every change here (AGENTS.md → Versions). Changes: CHANGELOG.md in this folder.
-  version: '1.24.0', requires: '1.16.2',
+  version: '1.24.1', requires: '1.16.2',
   steps: {
     google_download: {
       label: 'Checking Chrome downloads', manual: true, thinks: true, timeoutMs: 3 * 60_000,
@@ -715,7 +719,7 @@ export const seo: Tool = {
         // Chrome put off at the start ("Set up later") is only "not yet" (app 1.8.0): this runs the one Chrome check,
         // which marks it connected when it passes. Before, every Chrome job (this one too) was refused while skipped.
         try { await checkChromeNow(ctx.signal); } catch (e: any) {
-          await S.setCheck(bid, 'claude_chrome', { ok: false, note: e.message, installed: agent !== 'claude' || !!profiles.length, agent });
+          await S.setChromeCheck(bid, { ok: false, note: e.message, installed: agent !== 'claude' || !!profiles.length, agent });
           throw e;
         }
         let page: any = null;
@@ -728,10 +732,10 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
         }, (k, o) => { if (k === 'CHROME') page = o; }, out);
         if (!page?.ok) {
           const note = await chromeDown(r);
-          await S.setCheck(bid, 'claude_chrome', { ok: false, note, installed: agent !== 'claude' || !!profiles.length, agent });
+          await S.setChromeCheck(bid, { ok: false, note, installed: agent !== 'claude' || !!profiles.length, agent });
           throw new Error(note);
         }
-        await S.setCheck(bid, 'claude_chrome', { ok: true, note: `Works in Chrome with ${AGENTS[agent].name}`, installed: true, agent });
+        await S.setChromeCheck(bid, { ok: true, note: `Works in Chrome with ${AGENTS[agent].name}`, installed: true, agent });
         await syncSetup(bid);
         return { summary: 'The connected Chrome works', output: out };
       },
@@ -792,7 +796,7 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
         }
         const chosen = ownerChoice({ previous: pending, saved, choose, url });
         // Kept before Chrome opens, so a sign-in, a Chrome problem or Continue never asks for it again.
-        if (chosen && (choose || url)) await S.setCheck(bid, 'planner', { ...(previous?.profile === profile ? previous : { ok: false, remembered: previous?.remembered }), profile, chosen });
+        if (chosen && (choose || url)) await S.setCheck(bid, 'planner', { ...(previous?.profile === profile ? previous : { ok: false, remembered: previous?.remembered }), profiles: S.plannerByProfile(previous), profile, chosen });
         ctx.progress({ items: [{ k: 'note', text: chosen ? `Opening Keyword Planner for ${chosen.name || 'your account'}.` : 'Looking for your Google Ads account in Chrome.' }] });
         const outcome = profile === 'claude'
           ? await connectPlanner({ business: business.name, saved, chosen, choices: accountChoices(pending?.choices), signal: ctx.signal, look: lookAtPlanner(ctx) })

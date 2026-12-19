@@ -1,16 +1,20 @@
 // The style library (modules/social/styles/): each folder is a style with style.json, write.md and
 // render.ts. Read fresh on every use, so editing a style needs no restart.
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ROOT, config } from '../../../src/config.ts';
 import { renderSlides } from '../../../src/media.ts';
+import { pathIn, writeFile } from '../../../src/files.ts';
+import { scenePath } from './scenes.ts';
 import { basename } from 'node:path';
 import { SANS, SERIF, REEL_H, W, lookFor, brandMark, type Kit } from '../styles/kit.ts';
 import { logoOf } from './logo.ts';
-import { canVideo, renderReel, renderMeme, renderOverlayClip, posterOf, lengthOf, probe, musicFor, type Scene } from './reel.ts';
-import { memeFiles, memeList, memePath, memeCatalog } from './memes.ts';
-import { ugcFiles, ugcList, ugcPath, ugcCatalog } from './ugc.ts';
+import { canVideo, renderReel, renderMeme, renderOverlayClip, renderHookReel, posterOf, stillWith, stackHalves, lengthOf, probe, musicFor, type Scene } from './reel.ts';
+import { memeFiles, memePath, memeCatalog, memePick, memeDescribe } from './memes.ts';
+import { ugcFiles, ugcPath, ugcCatalog, ugcPick, ugcDescribe } from './ugc.ts';
+import { hookFiles, hookPath, hookCatalog, hookPick, hookDescribe } from './hooks.ts';
+import { reactionFiles, reactionPath, reactionCatalog, reactionPick, reactionDescribe } from './reactions.ts';
 import { PURPOSES, type Purpose, type PlanSettings, type Ending } from './plan.ts';
 
 export const STYLES_DIR = join(ROOT, 'modules', 'social', 'styles');
@@ -29,13 +33,13 @@ export function stylesStamp(): string {
   return parts.join(',');
 }
 /** Makers built so far. A style for a maker that isn't built yet stays out of Flash's choices. */
-export const MAKERS: Record<string, string> = { page: 'Drawn from a layout', html: 'Designed by Flash', 'reel-slides': 'Screens made into a Reel', clip: 'Your words with a meme clip', 'ugc-clip': 'Your words over a UGC clip' };
+export const MAKERS: Record<string, string> = { page: 'Drawn from a layout', html: 'Designed by Flash', 'reel-slides': 'Screens made into a Reel', clip: 'Your words with a meme clip', 'ugc-clip': 'Your words over a UGC clip', 'hook-clip': 'A hook clip, then your pictures', 'scene-clip': 'A green-screen reaction over a scene' };
 /** Makers that need something on this machine: ffmpeg for Reels, and clips for clip/ugc-clip makers. */
-const READY: Record<string, () => boolean> = { 'reel-slides': canVideo, clip: () => canVideo() && memeFiles().length > 0, 'ugc-clip': () => canVideo() && ugcFiles().length > 0 };
+const READY: Record<string, () => boolean> = { 'reel-slides': canVideo, clip: () => canVideo() && memeFiles().length > 0, 'ugc-clip': () => canVideo() && ugcFiles().length > 0, 'hook-clip': () => canVideo() && hookFiles().length > 0, 'scene-clip': () => canVideo() && reactionFiles().length > 0 };
 /** What a style that can't be made yet is waiting for. */
 export const WAITING: Record<string, string> = {
   page: 'Layout coming soon', 'ai-scene': 'Needs AI image maker (Gemini or OpenRouter)', 'reel-slides': 'Needs ffmpeg on this computer',
-  clip: 'Needs ffmpeg and reaction clips', 'ugc-clip': 'Needs ffmpeg and UGC clips', 'ai-video': 'Needs AI video', footage: 'Needs your own clips',
+  clip: 'Needs ffmpeg and reaction clips', 'ugc-clip': 'Needs ffmpeg and UGC clips', 'hook-clip': 'Needs ffmpeg and hook clips', 'scene-clip': 'Needs ffmpeg and green-screen reaction clips', 'ai-video': 'Needs AI video', footage: 'Needs your own clips',
 };
 /** Groups in the library, in order. */
 export const GROUPS: Record<string, { kind: 'post' | 'reel'; name: string; d: string }> = {
@@ -62,10 +66,13 @@ export type Style = {
   usable: boolean;
   /** An ad-picture style (it has picture.md): the image model makes one picture, words included, in this shape. */
   ad: { aspect: string } | null;
-  /** A clip style (maker `clip`): where the clip sits on the 1080×1920 screen. */
-  box: { x: number; y: number; w: number; h: number } | null;
+  /** A clip style (maker `clip` or `scene-clip`): where the clip sits on the 1080×1920 screen, at the box's top
+   *  (`anchor` "bottom": standing on the box's bottom edge). */
+  box: { x: number; y: number; w: number; h: number; anchor?: 'top' | 'bottom' } | null;
   /** The brand mark (logo, or the name) goes on its first slide: unless style.json says "mark": false, or it's a creator clip. */
   mark: boolean;
+  /** Flash may pick it by itself (style.json `"auto": false`: only when the owner or a plan names it). */
+  auto: boolean;
 };
 
 function toStyle(id: string, j: any, built: boolean): Style {
@@ -80,8 +87,9 @@ function toStyle(id: string, j: any, built: boolean): Style {
     pictures: ['none', 'required'].includes(j.pictures) ? j.pictures : 'optional',
     status, honest: String(j.honest ?? ''), sample: j.sample ?? null, kind, group, need: String(j.need ?? ''), next: j.next === true, example: null,
     ad: built && existsSync(join(STYLES_DIR, id, 'picture.md')) ? { aspect: ASPECTS.includes(j.ad?.aspect) ? j.ad.aspect : '4:5' } : null,
-    mark: j.mark !== false && maker !== 'ugc-clip',
-    box: maker === 'clip' ? (['x', 'y', 'w', 'h'].every((k) => Number.isFinite(j.box?.[k])) ? { x: +j.box.x, y: +j.box.y, w: +j.box.w, h: +j.box.h } : { x: 0, y: 760, w: 1080, h: 760 }) : null,
+    mark: j.mark !== false && maker !== 'ugc-clip' && maker !== 'hook-clip',
+    auto: j.auto !== false,
+    box: maker === 'clip' || maker === 'scene-clip' ? { ...(['x', 'y', 'w', 'h'].every((k) => Number.isFinite(j.box?.[k])) ? { x: +j.box.x, y: +j.box.y, w: +j.box.w, h: +j.box.h } : { x: 0, y: 760, w: 1080, h: 760 }), ...(j.box?.anchor === 'bottom' ? { anchor: 'bottom' as const } : {}) } : null,
     usable: built && status === 'ready' && maker in MAKERS && (READY[maker]?.() ?? true) && existsSync(join(STYLES_DIR, id, 'render.ts')),
   };
 }
@@ -118,25 +126,70 @@ const read = (id: string, f: string) => { try { return readFileSync(join(STYLES_
 /** Resolve a clip file name for a `clip` or `ugc-clip` style, fetching & caching it on first use. */
 export async function clipPathFor(maker: string, file: string, signal?: AbortSignal): Promise<string> {
   if (maker === 'ugc-clip') return ugcPath(file, signal);
+  if (maker === 'hook-clip') return hookPath(file, signal);
   if (maker === 'clip') return memePath(file, signal);
+  if (maker === 'scene-clip') return reactionPath(file, signal);
   return '';
 }
 /** List available clips with preview URLs and descriptions for the dashboard picker. */
 export function clipCatalogFor(maker: string) {
   if (maker === 'ugc-clip') return ugcCatalog();
+  if (maker === 'hook-clip') return hookCatalog();
   if (maker === 'clip') return memeCatalog();
+  if (maker === 'scene-clip') return reactionCatalog();
   return [];
 }
 
-/** The style's skill: how to write for it (and, for an ad-picture style, how to brief its picture; for a clip style, the clips). */
-export async function writeGuide(id: string) {
-  const maker = getStyle(id)?.maker;
-  const clips = maker === 'clip'
-    ? `Meme clips you can use, by mood (pick one by its file name; you can't watch them, so go by the mood and the name. Flash's check sees a still of the one you pick):\n${memeList()}`
-    : maker === 'ugc-clip'
-      ? `UGC creator clips you can use, by vibe (pick one by its file name; you can't watch them, so go by the mood and description. Flash's check sees a still of the one you pick):\n${ugcList()}`
-      : '';
-  return [read(id, 'write.md'), read(id, 'picture.md'), clips].filter(Boolean).join('\n\n');
+/** The style's contract: what it looks like, its fields and limits, examples of the shape (write.md), and for an
+ *  ad-picture style how to brief its picture (picture.md). No writing advice: the model decides the post. */
+export async function styleGuide(id: string) {
+  return [read(id, 'write.md'), read(id, 'picture.md')].filter(Boolean).join('\n\n');
+}
+
+/** Clip styles: the model thinks of the idea, then shortlists clips for it from `clipMenu` (moods and descriptions,
+ *  as text), and is shown frames of only those before it writes (lib/write-post.ts). `pickClip` (at random) is the
+ *  fallback when the shortlist names no real clip. */
+export const CLIP_MAKERS = ['clip', 'ugc-clip', 'hook-clip', 'scene-clip'];
+export const isClipStyle = (s: Pick<Style, 'maker'>) => CLIP_MAKERS.includes(s.maker);
+/** Clip makers whose words are a see-through layer drawn over the full-screen clip. */
+export const isOverlayClip = (maker: string) => maker === 'ugc-clip' || maker === 'hook-clip';
+export function pickClip(maker: string, avoid: string[] = [], rand = Math.random) {
+  return maker === 'ugc-clip' ? ugcPick(avoid, rand) : maker === 'hook-clip' ? hookPick(avoid, rand) : maker === 'clip' ? memePick(avoid, rand) : maker === 'scene-clip' ? reactionPick(avoid, rand) : '';
+}
+export function clipDescription(maker: string, file: string) {
+  return maker === 'ugc-clip' ? ugcDescribe(file) : maker === 'hook-clip' ? hookDescribe(file) : maker === 'clip' ? memeDescribe(file) : maker === 'scene-clip' ? reactionDescribe(file) : '';
+}
+/** The clip library as text, grouped by mood: one line per clip (its file and what happens in it). Clips in `avoid`
+ *  (used lately) are left out while enough others are left. Shuffled every time (the moods and the clips in each):
+ *  in the same order, the model picked the same clips for every new business. */
+export function clipMenu(maker: string, avoid: string[] = [], rand = Math.random): string {
+  const all = shuffled(clipCatalogFor(maker), rand);
+  const skip = new Set(avoid);
+  const fresh = all.filter((c) => !skip.has(c.file));
+  const list = fresh.length >= 6 ? fresh : all;
+  const by = new Map<string, string[]>();
+  for (const c of list) {
+    if (!by.has(c.mood)) by.set(c.mood, []);
+    by.get(c.mood)!.push(c.desc ? `- \`${c.file}\`: ${c.desc}` : `- \`${c.file}\``);
+  }
+  return [...by].map(([m, lines]) => `${m}:\n${lines.join('\n')}`).join('\n\n') || '(none)';
+}
+
+/** A copy of `xs` in random order. */
+export function shuffled<T>(xs: T[], rand = Math.random): T[] {
+  const a = [...xs];
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
+/** A style's reference posts from other accounts: styles/<id>/refs/refs.json, `[{ "file": "1.png", "why": "…" }]`. */
+export function styleRefs(id: string): { file: string; path: string; why: string }[] {
+  const dir = join(STYLES_DIR, id, 'refs');
+  try {
+    const j = JSON.parse(readFileSync(join(dir, 'refs.json'), 'utf8'));
+    return (Array.isArray(j) ? j : []).filter((r: any) => typeof r?.file === 'string' && /^[\w.-]+\.(png|jpe?g|webp)$/i.test(r.file) && existsSync(join(dir, r.file)))
+      .map((r: any) => ({ file: r.file, path: join(dir, r.file), why: String(r.why ?? '').trim().slice(0, 300) }));
+  } catch { return []; }
 }
 
 /** Shapes the image models take. */
@@ -147,7 +200,8 @@ export function adPictureOf(content: any): AdPicture | null {
   const p = content?.picture;
   const s = (x: unknown, n: number) => (typeof x === 'string' ? x.replace(/\s+/g, ' ').trim().slice(0, n) : '');
   const out = { headline: s(p?.headline, 80), subline: s(p?.subline, 90), scene: s(p?.scene, 400), ref: s(p?.ref, 80) };
-  return out.headline ? out : null;
+  // A designed ad has a headline; a picture with no words (Tweet with a picture) has only a scene.
+  return out.headline || out.scene ? out : null;
 }
 /**
  * The prompt for an ad-picture style: the ```prompt block in its picture.md, filled in from what Claude wrote and
@@ -196,6 +250,15 @@ export function kitFor(name: string, p: PlanSettings, handle: string, pictures: 
 }
 
 /** Content → slide HTML. Throws a plain message when the content doesn't fit the style. */
+/** A style's sample for its preview. Clip styles' samples leave `clip` empty (it's picked per post), and their layouts
+ *  require one: the preview only draws the slides, never the clip, so any clip name on this computer (or a stand-in) will do. */
+export function previewSample(style: Style): any {
+  const s = style.sample;
+  if (!s || typeof s !== 'object' || !isClipStyle(style) || String(s.clip ?? '').trim()) return s;
+  const files: string[] = style.maker === 'clip' ? memeFiles() : style.maker === 'hook-clip' ? hookFiles() : style.maker === 'scene-clip' ? reactionFiles() : ugcFiles();
+  return { ...s, clip: files[0] ?? 'preview' };
+}
+
 export async function layout(style: Style, content: any, kit: Kit): Promise<string[]> {
   if (!style.usable) throw new Error(`The style “${style.name}” can’t be made yet.`);
   if (!content || typeof content !== 'object') throw new Error('The content must be a JSON object.');
@@ -220,10 +283,55 @@ export function withLogo(bid: number, kit: Kit, assets: string[] = []): { kit: K
   return { kit: { ...kit, logo: basename(l.file), logoTone: l.tone ?? 'dark', logoSolid: !!l.solid }, assets: assets.includes(l.file) ? assets : [...assets, l.file] };
 }
 
+/** A style's preview picture (its sample's first screen) at `outRel`. A UGC hook's words go over a still from its
+ *  sample clip, so the card shows a person and not text on a backdrop; without the clip, the drawn screen alone. */
+export async function drawPreview(bid: number, style: Style, kit: Kit, assets: string[], outRel: string): Promise<void> {
+  const sample = previewSample(style);
+  // Green screen meme: the sample's scene and caption, with the reaction keyed over it (a still from a short render).
+  if (style.maker === 'scene-clip') {
+    const sp = await scenePath(sample?.scene).catch(() => '');
+    const rel = sp ? `${dirname(outRel)}/${basename(sp)}` : '';
+    if (sp) writeFile(bid, rel, readFileSync(sp));
+    const k2 = sp ? { ...kit, pictures: [...kit.pictures, basename(sp)] } : kit;
+    const a2 = sp ? [...assets, rel] : assets;
+    const html = await layout(style, sample, k2);
+    const clip = canVideo() ? await clipPathFor(style.maker, String(sample?.clip ?? '')).catch(() => '') : '';
+    const screen = outRel.replace(/\.png$/i, '-screen.png'), vid = outRel.replace(/\.png$/i, '-clip.mp4');
+    try {
+      if (!clip) { await renderSlides(bid, [html[0]], a2, () => outRel, sizeOf(style)); return; }
+      await renderSlides(bid, [html[0]], a2, () => screen, sizeOf(style));
+      await renderMeme(bid, { screen, clip, box: style.box!, maxSeconds: 2 }, vid);
+      await posterOf(bid, vid, outRel, 1.2);
+    } finally { for (const f of [screen, vid, rel].filter(Boolean)) rmSync(pathIn(bid, f), { force: true }); }
+    return;
+  }
+  const clip = isOverlayClip(style.maker) && canVideo() ? await clipPathFor(style.maker, String(sample?.clip ?? '')).catch(() => '') : '';
+  if (clip) {
+    const html = await layout(style, sample, { ...kit, overlay: true });
+    const tmp = outRel.replace(/\.png$/i, '-overlay.png');
+    await renderSlides(bid, [html[0]], assets, () => tmp, { w: W, h: REEL_H, transparent: true });
+    if (style.maker === 'hook-clip' && html.length > 1) {
+      // The hook on top, the first shot after the cut below, like its reference posts.
+      const shot = outRel.replace(/\.png$/i, '-shot.png');
+      const hook = outRel.replace(/\.png$/i, '-hook.png');
+      try {
+        await renderSlides(bid, [html[1]], assets, () => shot, { w: W, h: REEL_H });
+        await stillWith(bid, clip, tmp, hook, 1);
+        await stackHalves(bid, hook, shot, outRel);
+      } finally { for (const f of [tmp, shot, hook]) rmSync(pathIn(bid, f), { force: true }); }
+      return;
+    }
+    try { await stillWith(bid, clip, tmp, outRel, 1); } finally { rmSync(pathIn(bid, tmp), { force: true }); }
+    return;
+  }
+  const html = await layout(style, sample, kit);
+  await renderSlides(bid, [html[0]], assets, () => outRel, sizeOf(style));
+}
+
 /** Draw a post: content → slides (PNG files in the business folder). `assets` are the pictures it may use. */
 export async function draw(bid: number, style: Style, content: any, kitIn: Kit, assetsIn: string[], outRel: (i: number) => string) {
   const { kit, assets } = withLogo(bid, kitIn, assetsIn);
-  const overlay = style.maker === 'ugc-clip';
+  const overlay = isOverlayClip(style.maker);
   const html = await layout(style, content, overlay ? { ...kit, overlay: true } : kit);
   const sz = sizeOf(style);
   return renderSlides(bid, html, assets, outRel, sz ? { ...sz, transparent: overlay } : undefined);
@@ -236,16 +344,34 @@ export async function draw(bid: number, style: Style, content: any, kitIn: Kit, 
 export async function drawReel(bid: number, style: Style, content: any, kit: Kit, screens: string[], outRel: string, o: { mood?: string; signal?: AbortSignal } = {}): Promise<{ video: string; length: number; frames: string[]; hasAudio: boolean }> {
   // The music: the owner's own tracks, else one from the linked CC0 library in the post's mood (lib/reel.ts).
   const music = () => musicFor(outRel, o.mood ?? '', o.signal);
+  // Hook + product: screen 1 is the words over the hook (see-through), then one screen per shot, then the ending.
+  if (style.maker === 'hook-clip') {
+    const clip = await clipPathFor(style.maker, String(content?.clip ?? ''));
+    if (!clip) throw new Error(`The content names a hook that isn’t in the list (“${String(content?.clip ?? '').slice(0, 60)}”).`);
+    const hasEnd = Boolean(content?.ending && typeof content.ending === 'object' && String(content.ending.line ?? '').trim());
+    const shotFiles = screens.slice(1, hasEnd ? -1 : undefined);
+    const { seconds } = await renderer(style.id);
+    const want = seconds ? seconds(content) : [];
+    const shots = shotFiles.map((file, i) => ({ file, seconds: Number(want[i]) || 1.1 }));
+    const words = typeof content?.hook === 'string' && content.hook.trim();
+    const hasAudio = await probe(clip).then((i) => i.audio).catch(() => false);
+    const length = await renderHookReel(bid, { clip, ...(words ? { screen: screens[0] } : {}), shots, end: hasEnd ? screens[screens.length - 1] : undefined, track: await music() }, outRel);
+    const poster = await posterOf(bid, outRel, outRel.replace(/\.mp4$/i, '-poster.png'), 1);
+    return { video: outRel, length, frames: [poster, ...shotFiles, ...(hasEnd ? [screens[screens.length - 1]] : [])], hasAudio };
+  }
   // A clip style: the first screen is the caption/overlay for the clip, the second (if any) the ending.
-  if (style.maker === 'clip' || style.maker === 'ugc-clip') {
+  if (style.maker === 'clip' || style.maker === 'scene-clip' || style.maker === 'ugc-clip') {
     const clip = await clipPathFor(style.maker, String(content?.clip ?? ''));
     if (!clip) throw new Error(`The content names a clip that isn’t in the list (“${String(content?.clip ?? '').slice(0, 60)}”).`);
     const hasAudio = await probe(clip).then((i) => i.audio).catch(() => false);
+    const hasPayoff = style.maker === 'ugc-clip' && typeof content?.payoff === 'string' && !!content.payoff.trim();
+    const hasEnd = Boolean(content?.ending && typeof content.ending === 'object' && String(content.ending.line ?? '').trim());
+    const endScreen = hasEnd ? screens[screens.length - 1] : undefined;
     const length = style.maker === 'ugc-clip'
-      ? await renderOverlayClip(bid, { screen: screens[0], clip, end: screens[1], ...(hasAudio ? {} : { track: await music() }) }, outRel)
-      : await renderMeme(bid, { screen: screens[0], clip, end: screens[1], box: style.box!, ...(hasAudio ? {} : { track: await music() }) }, outRel);
+      ? await renderOverlayClip(bid, { screen: screens[0], ...(hasPayoff ? { screen2: screens[1] } : {}), clip, end: endScreen, ...(hasAudio ? {} : { track: await music() }) }, outRel)
+      : await renderMeme(bid, { screen: screens[0], clip, end: endScreen, box: style.box!, ...(hasAudio ? {} : { track: await music() }) }, outRel);
     const poster = await posterOf(bid, outRel, outRel.replace(/\.mp4$/i, '-poster.png'), Math.min(1.5, length / 3));
-    return { video: outRel, length, frames: [poster, ...screens.slice(1)], hasAudio };
+    return { video: outRel, length, frames: [poster, ...(endScreen ? [endScreen] : [])], hasAudio };
   }
   const { seconds } = await renderer(style.id);
   const want = seconds ? seconds(content) : [];

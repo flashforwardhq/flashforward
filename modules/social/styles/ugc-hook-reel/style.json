@@ -1,6 +1,6 @@
 {
   "name": "UGC hook",
-  "desc": "A creator clip full-screen with your hook overlaid on top, then an optional ending.",
+  "desc": "A creator clip full-screen with a hook in their own words near the top, then an optional ending.",
   "kind": "reel",
   "group": "clip",
   "maker": "ugc-clip",
@@ -17,11 +17,11 @@
   "honest": "Illustrative creator clip, never shown as a real named customer or endorsement.",
   "status": "ready",
   "sample": {
-    "hook": "Stop scrolling if you still do this every Monday morning",
-    "sub": "There’s a 2-minute fix most teams miss.",
-    "clip": "",
+    "hook": "wait, you can fix your whole week in 2 minutes on a Monday???",
+    "payoff": "ok I'm never going back",
+    "clip": "surprised/03-surprised-hook.mp4",
     "ending": {
-      "line": "Save this for your next post.",
+      "line": "Save this for your next Monday.",
       "cta": "Try it free"
     }
   }

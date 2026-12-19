@@ -3,6 +3,7 @@
 // come through here, so no module is special-cased in the core.
 import * as store from './store.ts';
 import { toolById } from './heartbeat.ts';
+import { capture } from './telemetry.ts';
 
 const log = (where: string) => (e: any) => console.error(`[${where}] ${e?.message ?? e}`);
 
@@ -13,6 +14,8 @@ const log = (where: string) => (e: any) => console.error(`[${where}] ${e?.messag
  */
 export async function afterMove(bid: number, item: store.Item, action: string, reason = '') {
   await decided(bid, item, action, reason);
+  // The owner's call on a piece of work: which one, never what it says or why.
+  if (['approve', 'discard', 'posted'].includes(action)) void capture(`item_${action === 'posted' ? 'posted_by_owner' : action + 'd'}`, { tool: item.tool, kind: item.kind, with_reason: reason ? true : undefined }, bid);
   if (action === 'approve') await toolById(item.tool)?.approved?.(bid, item)?.catch(log(`${item.tool}.approved`));
   return (await store.getItem(bid, item.id)) ?? item;
 }

@@ -4,6 +4,22 @@ The app's own changes: the loop, approvals, connectors, the database and the das
 own changelog in its folder (`modules/<id>/CHANGELOG.md`). How versions work: [AGENTS.md → Versions](AGENTS.md#versions)
 and [RELEASING.md](RELEASING.md).
 
+## 1.18.0 (2026-12-19)
+
+- **Usage the FlashForward team sees** (`src/telemetry.ts`, the owner's call 2026-12-19): on by default, said on the
+  first screen with "Turn off" next to it, a switch in Settings → Help improve FlashForward, `npm run ff -- telemetry
+  [on|off]` and `FLASHFORWARD_TELEMETRY=0`. Off while the tests run and on CI. Plain `fetch` to PostHog, no new
+  dependency; never throws or blocks. Events: started, daily active, agent chosen, Chrome set up, business added,
+  profile done, work made, approved, discarded and posted, problems (place and code only). Each business's name,
+  website, line, time zone, tools and counts on a PostHog group. Every field: `TELEMETRY.md`.
+
+## 1.17.2 (2026-12-19)
+
+- **Posting with Claude can upload the post's pictures again** (`src/brain.ts` `thinkWithClaude`): Claude in Chrome's `file_upload` only takes a file the session may read, so every Post with Claude stopped at “Image upload blocked: this session is not allowed to read slide-1….png”. A run that asks for an upload tool now gets its `chromeInteraction.uploadDirs` as `--add-dir` and the Read tool in `--tools` (not in `--allowedTools`, so Read is refused outside those folders). Fixes SEO's backlink uploads with Claude too.
+- **`screenshotPage()`** (`src/media.ts`): a screenshot of a web page as a phone sees it, for modules that show the business's own site in a post (Social's Tweet with a picture). Added to the helpers modules may import.
+- **Working chats on Antigravity** (`src/brain.ts`, `src/other-agents.ts`, `src/flash.ts`, `src/server.ts`, `frontend/lib/dashboard/flash.ts`, `frontend/screens/flash/Flash.tsx`): site-folder working chats now run on Antigravity in **Allow everything** mode inside `agy --sandbox` (`proceed-in-sandbox`, no network, `BypassSandbox` denied) with `--output-format stream-json` live tool rows, and unset chat modes on the client/server now fall back to `'all'` for Codex and Antigravity.
+- **Slide drawing: more fonts and full paints** (`src/media.ts`): the slides Chrome draws offline now also have `Inter` italic, `Instrument Serif` italic and `JetBrains Mono` (600), and Chrome finishes every part of the page before the screenshot (`--run-all-compositor-stages-before-draw`), so slides no longer come out half drawn.
+
 ## 1.17.1 (2026-12-17)
 
 - A website task with several pages shows every page's warning on its card in Ready for you, with the page it's about.

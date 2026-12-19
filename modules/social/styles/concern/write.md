@@ -1,16 +1,17 @@
 # Concern and answer
 
-One slide: a worry the buyer really has, in their words, then the straight answer. It works because it says out
-loud what stops people from buying.
+One slide: a buyer's doubt in their own words, then a short, straight answer and the facts behind it.
 
-- `worry`: the doubt as a buyer would say it, in quotes-style first person. Under 70 characters. Take it from Who buys,
-  research findings (what buyers say) or reviews.
-- `answer`: the short, direct answer. Under 50 characters. "No." is a fine start.
-- `facts`: one or two facts that back the answer, from Your business only. Under 160 characters.
-- Never promise what Your business doesn't say.
+- `worry`: the doubt, first person, under 70 characters.
+- `answer`: the answer, under 50 characters.
+- `facts`: one or two facts that back it, under 160 characters. Only facts from what you know about the business.
 
 Content:
 ```json
-{ "worry": "<the worry>", "answer": "<the answer>", "facts": "<the facts>", "ending": { "line": "<the ending's line>", "cta": "<2–5 words>" } }
+{ "worry": "<the doubt>", "answer": "<the answer>", "facts": "<the facts>", "ending": { "line": "<the ending's line>", "cta": "<2–5 words>" } }
 ```
 Leave out `ending` when the post has none.
+
+Examples (made-up businesses; they show the shape, not words to reuse):
+- A tax accountant: `{ "worry": "Won't a small business like mine be too small for you?", "answer": "Half our clients are one-person shops.", "facts": "Flat fee from the first filing. We answer email the same day." }`
+- A dog groomer: `{ "worry": "My dog panics at the groomer.", "answer": "One dog in the room at a time.", "facts": "No cages, no dryers on full blast, and you can stay for the first visit." }`

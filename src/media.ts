@@ -97,11 +97,15 @@ export const canRender = () => !!chromeBin();
 /** Why slides can't be drawn, in the owner's browser's words. */
 export const noRenderMessage = (what = 'slides') => `${browserApp().name} isn’t installed, so FlashForward can’t draw ${what}. Install it, or set FF_CHROME to a Chrome or Edge.`;
 
-const FONTS: [string, string][] = [
-  ['Inter', 'node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2'],
-  ['Instrument Serif', 'node_modules/@fontsource/instrument-serif/files/instrument-serif-latin-400-normal.woff2'],
+const FONTS: [string, string, string, string][] = [
+  ['Inter', 'node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2', '100 900', 'normal'],
+  ['Inter', 'node_modules/@fontsource-variable/inter/files/inter-latin-wght-italic.woff2', '100 900', 'italic'],
+  ['Instrument Serif', 'node_modules/@fontsource/instrument-serif/files/instrument-serif-latin-400-normal.woff2', '400', 'normal'],
+  ['Instrument Serif', 'node_modules/@fontsource/instrument-serif/files/instrument-serif-latin-400-italic.woff2', '400', 'italic'],
+  ['JetBrains Mono', 'node_modules/@fontsource/jetbrains-mono/files/jetbrains-mono-latin-600-normal.woff2', '600', 'normal'],
 ];
-const fontFaces = FONTS.map(([name, file]) => `@font-face{font-family:'${name}';src:url('${basename(file)}') format('woff2');font-weight:100 900}`).join('');
+const fontFaces = FONTS.map(([name, file, weight, style]) =>
+  `@font-face{font-family:'${name}';src:url('${basename(file)}') format('woff2');font-weight:${weight};font-style:${style}}`).join('');
 
 /** The page a slide is drawn on: fixed size, local fonts, nothing else. */
 export function slidePage(inner: string, w = W, h = H) {
@@ -133,7 +137,7 @@ export async function renderSlides(bid: number, slides: string[], assets: string
     for (let i = 0; i < slides.length; i++) {
       writeFileSync(join(dir, `s${i}.html`), slidePage(slides[i], size.w, size.h));
       const png = join(dir, `s${i}${extname(outRel(i)).toLowerCase() === '.jpg' ? '.jpg' : '.png'}`); // Chrome picks the format from the name
-      await chrome(['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--no-default-browser-check',
+      await chrome(['--headless=new', '--disable-gpu', '--run-all-compositor-stages-before-draw', '--hide-scrollbars', '--no-first-run', '--no-default-browser-check',
         '--force-device-scale-factor=1', `--window-size=${size.w},${size.h}`, `--user-data-dir=${join(dir, 'profile')}`,
         ...(size.transparent ? ['--default-background-color=00000000'] : []),
         // No network: file:// pages still load, everything else goes to a closed port.
@@ -154,6 +158,27 @@ export async function toJpeg(bid: number, rel: string, outRel: string) {
   if (/\.jpe?g$/i.test(rel)) return rel;
   const [out] = await renderSlides(bid, [`<img src="${basename(rel)}" style="display:block;width:${W}px;height:${H}px;object-fit:cover">`], [rel], () => outRel);
   return out;
+}
+
+/**
+ * A screenshot of a web page (the business's own site), as a phone sees its first screen: 430×932 at 2× by default.
+ * Unlike slides this loads from the web. Writes the PNG to `outRel` in the business folder and returns it.
+ */
+export async function screenshotPage(bid: number, url: string, outRel: string, size: { w: number; h: number; scale?: number } = { w: 430, h: 932, scale: 2 }) {
+  if (!chromeBin()) throw new Error(noRenderMessage('a screenshot'));
+  if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
+  const dir = mkdtempSync(join(tmpdir(), 'ff-shot-'));
+  try {
+    const png = join(dir, 'shot.png');
+    await chrome(['--headless=new', '--disable-gpu', '--run-all-compositor-stages-before-draw', '--hide-scrollbars', '--no-first-run', '--no-default-browser-check',
+      `--force-device-scale-factor=${size.scale ?? 1}`, `--window-size=${size.w},${size.h}`, `--user-data-dir=${join(dir, 'profile')}`,
+      '--virtual-time-budget=8000', `--screenshot=${png}`, url], 60_000);
+    if (!existsSync(png)) throw new Error('Chrome didn’t take the screenshot.');
+    writeFile(bid, outRel, readFileSync(png));
+    return outRel;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 /** Put a picture on the web for a while (ImgBB), so Instagram can fetch it. Returns its public address. */

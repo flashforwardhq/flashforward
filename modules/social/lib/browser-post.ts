@@ -1,7 +1,7 @@
 // Social posts: publishing approved posts through the owner's connected browser agent (Claude in Chrome, or
 // FlashForward's own Chrome window for Antigravity and Codex).
 import { existsSync } from 'node:fs';
-import { basename } from 'node:path';
+import { basename, dirname } from 'node:path';
 import { AGENTS, savedAgent } from '../../../src/agents.ts';
 import { fullBrowser } from '../../../src/browser.ts';
 import { pathIn } from '../../../src/files.ts';
@@ -155,7 +155,8 @@ export async function publishBrowserTargets(
       prompt,
       tools: '',
       chrome: [...browser.chrome, 'file_upload', 'upload_image'],
-      chromeInteraction: { ...browser.chromeInteraction, uploadDirs: [pathIn(bid, '.')] },
+      // Only the folders this post's files are in (Claude Code gets them as --add-dir, the others as upload_file's limit).
+      chromeInteraction: { ...browser.chromeInteraction, uploadDirs: [...new Set(mediaForTarget.map((p) => dirname(p)))] },
       signal: ctx.signal,
       onEvent: relay((e: any) => {
         if (e.t === 'line' && e.k === 'RESULT' && e.o) parsed = e.o;

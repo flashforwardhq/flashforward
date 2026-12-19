@@ -1,4 +1,4 @@
-// A new business's first 3 posts (modules/social/lib/first-posts.ts): started at once when the owner finishes setting
+// A new business's first 4 posts (modules/social/lib/first-posts.ts): started at once when the owner finishes setting
 // up, each on its own calendar day with a purpose its style fits, and only once. Run: npm test
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -35,29 +35,31 @@ async function business(id: number) {
 }
 const runs = (bid: number) => q(`SELECT id, step, input, status FROM runs WHERE business_id = $1 AND tool = 'social' ORDER BY id`, [bid]);
 
-test('the first 3 posts start at once: a Teach Tweet card, then a UGC hook and a GIF Reel to entertain, each on its own day', async () => {
+test('the first 4 posts start at once: a Tweet with a picture, a UGC hook and a Green screen meme to entertain, a Hook + product to show, each on its own day', async () => {
   const bid = await business(IDS[0]);
   const { runs: started } = await F.startFirstPosts(bid);
-  assert.equal(started.length, 3);
-  assert.deepEqual(started.map((r) => r.title), ['Teach post', 'UGC hook Reel', 'GIF Reel']);
+  assert.equal(started.length, 4);
+  assert.deepEqual(started.map((r) => r.title), ['Tweet with a picture', 'UGC hook Reel', 'Green screen meme Reel', 'Hook + product Reel']);
   const rows = await runs(bid);
-  assert.equal(rows.length, 3);
+  assert.equal(rows.length, 4);
   assert.ok(rows.every((r: any) => r.step === 'write_post' && r.status === 'queued' && r.input.first && r.input.now));
   const usable = new Set(listStyles().filter((s) => s.usable).map((s) => s.id));
   const pick = (k: (typeof F.KINDS)[number]) => [k.style, ...k.fallbacks].find((id) => id.startsWith('@') || usable.has(id));
   assert.deepEqual(rows.map((r: any) => r.input.style), F.KINDS.map(pick));
-  assert.equal(rows[0].input.style, 'tweet', 'the Teach post is always a Tweet card');
-  assert.notEqual(rows[2].input.style, 'ugc-hook-reel', 'the GIF Reel never becomes a second UGC hook');
-  // Every install has the linked GIFs (memes/index.json), so with ffmpeg the GIF Reel is a real meme Reel.
+  assert.equal(rows[0].input.style, 'tweet-picture', 'the first post is a Tweet with a picture');
+  assert.notEqual(rows[2].input.style, 'ugc-hook-reel', 'the meme Reel never becomes a second UGC hook');
+  // Every install has the linked GIFs (memes/index.json), so with ffmpeg there is always a meme Reel: the Green screen
+  // meme when the reactions are on this computer, else the GIF one.
   const { memeFiles } = await import('../modules/social/lib/memes.ts');
   assert.ok(memeFiles().length >= 500, 'the committed GIF index is there');
-  if ((await import('../modules/social/lib/reel.ts')).canVideo()) assert.equal(rows[2].input.style, 'green-screen-meme-reel');
+  if ((await import('../modules/social/lib/reel.ts')).canVideo()) assert.ok(['green-screen-scene-reel', 'green-screen-meme-reel'].includes(rows[2].input.style));
   const slots = rows.map((r: any) => Number(r.input.slot));
-  assert.equal(new Set(slots).size, 3, 'three different days');
-  const days = await q(`SELECT id, purpose, style FROM social_slots WHERE id = ANY($1)`, [slots]);
+  assert.equal(new Set(slots).size, 4, 'four different days');
+  const days = await q(`SELECT id, purpose, ending, style FROM social_slots WHERE id = ANY($1)`, [slots]);
   const by = new Map(days.map((d: any) => [d.id, d]));
-  assert.deepEqual(slots.map((id) => by.get(id).purpose), ['teach', 'entertain', 'entertain']);
-  assert.equal(by.get(slots[0]).style, 'tweet');
+  assert.deepEqual(slots.map((id) => by.get(id).purpose), ['show', 'entertain', 'entertain', 'show']);
+  assert.deepEqual(slots.map((id) => by.get(id).ending), ['', '', '', '']);
+  assert.equal(by.get(slots[0]).style, 'tweet-picture');
 });
 
 test('only once: asking again returns the same runs and starts nothing', async () => {
@@ -65,7 +67,7 @@ test('only once: asking again returns the same runs and starts nothing', async (
   const a = await F.startFirstPosts(bid);
   const b = await F.startFirstPosts(bid);
   assert.deepEqual(b.runs.map((r) => r.run), a.runs.map((r) => r.run));
-  assert.equal((await runs(bid)).length, 3);
+  assert.equal((await runs(bid)).length, 4);
 });
 
 test('not for a business that already has posts, or has Social posts off', async () => {

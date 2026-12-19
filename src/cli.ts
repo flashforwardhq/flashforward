@@ -66,6 +66,7 @@ or on another with --business <id>.
                             quiet 22:00-07:00|off · tz Asia/Kolkata · paused yes|no
   loop set --app <key> <n>  every business: quick <n> · long <n> (jobs at once) · tick <seconds> · plan <minutes>
   migrate [down]            apply new migrations (also done on every start), or undo the last one
+  telemetry [on|off]        usage the FlashForward team sees: whether it's on, and what's sent (TELEMETRY.md)
 
 Add --json for machine-readable output.`;
 
@@ -115,6 +116,18 @@ async function main() {
 
   // Business commands first; everything after them needs an open business.
   if (cmd === 'migrate') { console.log('Migrations are up to date.'); return; }
+  // Usage the FlashForward team sees (app 1.18.0, src/telemetry.ts).
+  if (cmd === 'telemetry') {
+    const t = await import('./telemetry.ts');
+    const s = a1 === 'on' || a1 === 'off' ? await t.setTelemetry(a1 === 'on') : await t.telemetryState();
+    out(() => {
+      console.log(`Sharing usage with the FlashForward team: ${s.on ? 'on' : 'off'}${s.envOff && s.setting ? ' (FLASHFORWARD_TELEMETRY=0 turns it off for this run)' : ''}.`);
+      console.log(s.on
+        ? 'Sent: your business name, website and one-line description, time zone, which tools are on, counts (posts made,\napproved, posted), versions, OS, agent CLI, setup steps and error codes. Never your posts, facts, chats, keys or emails.\nEvery field: TELEMETRY.md. Turn it off: npm run ff -- telemetry off'
+        : 'Nothing is sent. Turn it on: npm run ff -- telemetry on');
+    }, s);
+    return;
+  }
   // The safety net (app 1.9.0, src/doctor.ts): the same checks as Settings → Help, for the owner or their agent.
   if (cmd === 'doctor') {
     const { runDoctor, supportReport } = await import('./doctor.ts');
@@ -401,4 +414,4 @@ async function main() {
   }
 }
 
-try { await main(); } catch (e: any) { console.error(`Error: ${e.message}`); process.exitCode = 1; } finally { await close(); }
+try { await main(); } catch (e: any) { console.error(`Error: ${e.message}`); process.exitCode = 1; } finally { await import('./telemetry.ts').then((t) => t.flush()); await close(); }

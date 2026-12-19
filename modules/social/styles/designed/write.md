@@ -5,7 +5,7 @@ product photo with a headline, a before/after, a price card) and no other style 
 
 Each slide is the inside of a 1080×1350 page that Chrome draws offline:
 - Set the size on your outer element: `<div style="position:relative;width:1080px;height:1350px;overflow:hidden;box-sizing:border-box;padding:84px;…">`.
-- Fonts: `Inter` (sans, all weights) and `'Instrument Serif'` (serif). Nothing loads from the web: no links,
+- Fonts: `Inter` (sans, weights 100–900, normal & italic), `'Instrument Serif'` (serif, 400 normal & italic), and `'JetBrains Mono'` (monospace, 600). Nothing loads from the web: no links,
   scripts or web fonts.
 - Pictures: product photos by their file name (`<img src="photo-3.jpg">`), and AI pictures you ask for by
   "<id>.png" (`<img src="ai-1.png">`).

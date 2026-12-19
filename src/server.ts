@@ -9,6 +9,7 @@ import { config, ROOT } from './config.ts';
 import { connect, close, q } from './db.ts';
 import * as store from './store.ts';
 import * as heartbeat from './heartbeat.ts';
+import { capture, describeBusiness, setTelemetry, startTelemetry, telemetryState } from './telemetry.ts';
 import { AGENTS, defaultAgent, resolvedModel, savedAgent, versionOf } from './agents.ts';
 import { agentSetupState, browserChallenge, chooseBrowser, chromeAction, configureBrowser, connectAgent, isDownloadChallenge, setAgentEffort, setAgentModel } from './agent-setup.ts';
 import { agentChrome } from './chrome.ts';
@@ -144,6 +145,12 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
         return json(res, 200, await agentSetupState());
       } catch (e: any) { return json(res, 400, { error: e.message }); }
     }
+  }
+
+  // ---- usage the FlashForward team sees (app 1.18.0, src/telemetry.ts): the owner's switch
+  if (path === '/api/telemetry') {
+    if (m === 'POST') return json(res, 200, await setTelemetry((await body(req)).on !== false));
+    return json(res, 200, await telemetryState());
   }
 
   // ---- the safety net (app 1.9.0, src/doctor.ts): every check at once, the support report, an error the owner met
@@ -364,6 +371,7 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
         return { before, after: { ...before, src: 'Confirmed by you', guess: false, learned: true } };
       }));
       if (changes.length) await store.applyProfileFacts(bid, changes);
+      void capture('profile_done', { facts: biz.reduce((n, s) => n + s.facts.length, 0) }, bid).then(() => describeBusiness(bid));
       return json(res, 200, { biz: await store.getBusiness(bid) });
     }
     // The dashboard asks for a stream (app 1.16.2): what the agent thinks and does shows live, then the turn's result.
@@ -529,7 +537,7 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
         const send = proposing(raw);
         let last: Promise<void> = Promise.resolve();
         const stop = watchPermits(bid, scope, (p) => raw({ t: 'permit', permit: p }));
-        try { await withLabel({ business: bid, module: String(task.tool), step: 'chat', run: null }, () => workChat({ ctx, task, turns: b.turns, work, bid, scope, mode: (['ask', 'auto', 'all'] as const).find((x) => x === b.mode) ?? 'auto' }, (o) => { last = last.then(() => send(o)); }, sig)); await last; }
+        try { await withLabel({ business: bid, module: String(task.tool), step: 'chat', run: null }, () => workChat({ ctx, task, turns: b.turns, work, bid, scope, mode: (['ask', 'auto', 'all'] as const).find((x) => x === b.mode) }, (o) => { last = last.then(() => send(o)); }, sig)); await last; }
         finally { stop(); await closeScope(bid, scope); }
       });
     }
@@ -652,6 +660,7 @@ else {
   });
   server.listen(config.port, '127.0.0.1', () => {
     heartbeat.start();
+    startTelemetry();
     console.log(`[flashforward] ${APP_VERSION}  ·  open http://localhost:${config.port}  ·  database: ${config.databaseUrl ? 'DATABASE_URL' : 'data/postgres'}  ·  Ctrl+C to stop`);
   });
 }

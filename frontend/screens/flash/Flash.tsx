@@ -219,7 +219,7 @@ function Convo({ shell, where }: { shell: Shell; where: 'page' | 'dock' }) {
   const box = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const first = useRef(true);
-  // Which agent CLI runs Flash: on Codex, working chats have no Allow / Deny cards, so only "Allow everything" works.
+  // Which agent CLI runs Flash: on Codex and Antigravity, working chats have no Allow / Deny cards, so only "Allow everything" works.
   const [agent, setAgent] = useState('');
   const working = !!shell.workTask();
   useEffect(() => { if (working && !agent) api.agents().then((a) => setAgent(a.agent?.id ?? 'claude')).catch(() => {}); }, [working, agent]);
@@ -271,7 +271,7 @@ function Convo({ shell, where }: { shell: Shell; where: 'page' | 'dock' }) {
               const off = !cardsOk && k !== 'all';
               return <button key={k} className={`cm-b${mode === k ? ' on' : ''}`} onClick={off ? undefined : shell.on('chatMode', k)} disabled={off} data-hint={off ? 'Needs Claude Code: it shows you an Allow / Deny card for each change' : tip}>{l}</button>;
             })}
-            <span className="muted sm-t cm-tip">{cardsOk ? MODES.find((x) => x[0] === mode)![2] : 'On Codex, Flash works only inside your site folder with no network: nothing is pushed or published.'}</span></div>
+            <span className="muted sm-t cm-tip">{cardsOk ? MODES.find((x) => x[0] === mode)![2] : `On ${agent === 'agy' ? 'Antigravity' : 'Codex'}, Flash works only inside your site folder with no network: nothing is pushed or published.`}</span></div>
         ) : null}
         {chips.length ? <div className="chips">{chips.map((c: string) => <button key={c} className="sugg" onClick={shell.on('say', c)}>{c}</button>)}</div> : null}
         {att.length ? <div className="att-l">{att.map((f, i) => <span key={i} className="att"><Icon name="file" size={12} />{f.name}<button onClick={shell.on('removeAtt', String(i))} aria-label={`Remove ${f.name}`}><Icon name="x" size={11} /></button></span>)}</div> : null}

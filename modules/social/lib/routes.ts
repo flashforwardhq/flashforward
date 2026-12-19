@@ -1,17 +1,17 @@
 // Social posts: the dashboard’s routes (/api/b/<id>/social/...): the Plan, ideas, styles, music, pictures, metrics.
-import { rmSync } from 'node:fs';
-import { basename } from 'node:path';
+import { rmSync, readdirSync, readFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import * as store from '../../../src/store.ts';
 import * as conn from '../../../src/connectors.ts';
 import { pathIn, writeFile, writeDoc, readText, exists, mediaUrl, today } from '../../../src/files.ts';
 import { listPhotos, canRender, noRenderMessage, renderSlides } from '../../../src/media.ts';
 import { type Tool } from '../../../src/tools/types.ts';
-import { planOf, mergePlan, dateOf, type Ending } from './plan.ts';
+import { planOf, mergePlan, dateOf, type Ending, type Purpose } from './plan.ts';
 import * as data from './data.ts';
-import { listMusic, saveMusic, deleteMusic } from './reel.ts';
+import { listMusic, saveMusic, deleteMusic, canVideo, clipPoster } from './reel.ts';
 import { canIgAudio, parseIgAudio, searchIgAudio, bakeReelAudio, type IgAudioTrack } from './audio.ts';
 import { parseStyleSpec, nowHM } from './making.ts';
-import { getStyle, clipCatalogFor, clampTextScale, kitFor, layout, draw, drawReel, sizeOf, withLogo } from './styles.ts';
+import { getStyle, styleRefs, STYLES_DIR, CLIP_MAKERS, clipCatalogFor, clipPathFor, clampTextScale, kitFor, layout, previewSample, draw, drawReel, sizeOf, withLogo } from './styles.ts';
 import { saveLogo, removeLogo, prepareLogo } from './logo.ts';
 import { startFirstPosts } from './first-posts.ts';
 import { LESSONS, DAY, startSocial } from './shared.ts';
@@ -183,10 +183,16 @@ export const routes: NonNullable<Tool['routes']> = {
   },
   /** Dedicated Create post workflow: combine idea, style, music, and schedule (today/custom/plan) without consuming weekly Plan caps. */
   async create(bid, body) {
-    if (!data.isPurpose(body.purpose)) throw new Error('Pick what the post is for.');
-    const purpose = body.purpose;
-    const ending: Ending = data.isEnding(body.ending) && body.ending !== purpose ? body.ending : '';
     const style = body.style !== undefined ? parseStyleSpec(body.style) : '';
+    // Style first (decided 2026-12-17): the idea and the purpose are optional for every style. Left out, Flash decides
+    // them while making the post for this style (lib/compose.ts).
+    const choose = !data.isPurpose(body.purpose);
+    const purpose: Purpose = choose ? 'show' : body.purpose;
+    // A clip the owner chose for a clip style (else one is picked at random when the post is made).
+    const st = style && !style.startsWith('@') ? getStyle(style) : null;
+    const clip = String(body.clip ?? '').trim();
+    if (clip && !(st && clipCatalogFor(st.maker).some((c) => c.file === clip))) throw new Error('That clip isn’t in the library for this style.');
+    const ending: Ending = !choose && data.isEnding(body.ending) && body.ending !== purpose ? body.ending : '';
     const note = String(body.note ?? '').trim().slice(0, 300);
     const when = body.when === 'now' || body.when === 'custom' ? body.when : 'plan';
     const day = when === 'now' ? today() : String(body.day ?? today());
@@ -196,12 +202,11 @@ export const routes: NonNullable<Tool['routes']> = {
     const ideaIdParam = Number(body.ideaId) || 0;
     const ideaTitle = String(body.ideaTitle ?? '').trim().slice(0, 140);
     const ideaAngle = String(body.ideaAngle ?? '').trim().slice(0, 300);
-    if (!ideaIdParam && !ideaTitle) throw new Error('Write an idea or pick one first.');
 
     const audio = body.audio !== undefined ? body.audio : undefined;
     let ideaId = ideaIdParam;
     if (!ideaId && ideaTitle) {
-      ideaId = await store.addIdea(bid, { title: ideaTitle, angle: ideaAngle, purpose, ending }, 'you');
+      ideaId = await store.addIdea(bid, { title: ideaTitle, angle: ideaAngle, purpose: choose ? '' : purpose, ending }, 'you');
       if (style) await data.setIdeaStyle(bid, ideaId, style);
     }
     let slotId: number | undefined;
@@ -216,6 +221,10 @@ export const routes: NonNullable<Tool['routes']> = {
       ...(note ? { direction: note } : {}),
       ...(audio !== undefined ? { audio } : {}),
       ...(when === 'plan' ? {} : { purpose, ending }),
+      ...(choose ? { choose: true } : {}),
+      ...(clip ? { clip } : {}),
+      // With no idea and no day of its own, it mustn't take the next planned day and that day's idea: it gets a day once made.
+      ...(!ideaId && !slotId ? { noSlot: true } : {}),
     };
     return { run: await startSocial(bid, 'write_post', input, 'You created a post') };
   },
@@ -248,21 +257,40 @@ export const routes: NonNullable<Tool['routes']> = {
     }
     return { item: await store.getItem(bid, item.id) };
   },
+  /** Each style's reference posts (styles/<id>/refs/), as pictures for the style picker to cycle through. */
+  async refs() {
+    const out: Record<string, string[]> = {};
+    for (const id of readdirSync(STYLES_DIR)) {
+      const r = styleRefs(id).slice(0, 4);
+      if (r.length) out[id] = r.map((x) => `data:image/${/\.png$/i.test(x.file) ? 'png' : /\.webp$/i.test(x.file) ? 'webp' : 'jpeg'};base64,${readFileSync(x.path).toString('base64')}`);
+    }
+    return { refs: out };
+  },
   /** List available UGC or meme clips for the dashboard picker. */
   async clips(_bid, body) {
     const maker = String(body.maker ?? '');
-    if (maker !== 'ugc-clip' && maker !== 'clip') return { clips: [] };
+    if (!CLIP_MAKERS.includes(maker)) return { clips: [] };
     const q = String(body.query ?? '').trim().toLowerCase();
     const all = clipCatalogFor(maker);
-    const filtered = q ? all.filter((c) => c.file.toLowerCase().includes(q) || c.mood.toLowerCase().includes(q) || c.desc.toLowerCase().includes(q)) : all;
-    return { clips: filtered.slice(0, 80) };
+    const filtered = (q ? all.filter((c) => c.file.toLowerCase().includes(q) || c.mood.toLowerCase().includes(q) || c.desc.toLowerCase().includes(q)) : all).slice(0, 80);
+    // A clip with no link (on this computer only, like the hooks) gets a still to show instead.
+    const clips = await Promise.all(filtered.map(async (c) => {
+      if (c.url || !canVideo()) return c;
+      try {
+        const path = await clipPathFor(maker, c.file);
+        if (!path) return c;
+        const still = await clipPoster(path, join(dirname(path), '.posters', `${basename(path)}.jpg`));
+        return { ...c, poster: `data:image/jpeg;base64,${readFileSync(still).toString('base64')}` };
+      } catch { return c; }
+    }));
+    return { clips };
   },
   /** Swap the background clip on a clip Reel in Ready for you (fast ffmpeg re-render, no Claude call). */
   async swapClip(bid, body) {
     const item = await store.getItem(bid, String(body.item ?? ''));
     if (!item || item.tool !== 'social' || item.status !== 'ready') throw new Error('Only a post waiting for you can swap its clip.');
     const style = getStyle(String(item.style ?? ''));
-    if (!style || (style.maker !== 'ugc-clip' && style.maker !== 'clip')) throw new Error('This style doesn’t use a clip.');
+    if (!style || !CLIP_MAKERS.includes(style.maker)) throw new Error('This style doesn’t use a clip.');
     const clip = String(body.clip ?? '').trim();
     if (!clip) throw new Error('Choose a clip.');
     const b = (await store.getBusinessRow(bid))!;
@@ -399,7 +427,7 @@ export const routes: NonNullable<Tool['routes']> = {
     if (!canRender()) throw new Error(noRenderMessage('previews'));
     const handle = (await conn.secretOf(bid, 'instagram_api'))?.data?.username ?? '';
     const { kit, assets } = withLogo(bid, kitFor(b.name, p, handle, [], s.sample?.ending ? 'sell' : ''));
-    const html = await layout(s, s.sample, kit);
+    const html = await layout(s, previewSample(s), kit);
     const files = await renderSlides(bid, html, assets, (i) => `${dir}/slide-${i + 1}.png`, sizeOf(s));
     return { images: files.map((f) => mediaUrl(bid, f)) };
   },

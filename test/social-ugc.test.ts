@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { getStyle, kitFor, layout, writeGuide } from '../modules/social/lib/styles.ts';
+import { getStyle, kitFor, layout, styleGuide, pickClip, clipDescription } from '../modules/social/lib/styles.ts';
 import { ugcFiles, ugcList } from '../modules/social/lib/ugc.ts';
 import { memeFiles } from '../modules/social/lib/memes.ts';
 import { planOf } from '../modules/social/lib/plan.ts';
@@ -27,9 +27,20 @@ test('ugc-hook-reel style supports all Reel purposes and isolates UGC guide from
   for (const p of ['entertain', 'connect', 'teach', 'show', 'prove', 'sell'] as const) {
     assert.ok(style.purposes.includes(p), `expected ugc-hook-reel to support ${p}`);
   }
-  const guide = await writeGuide('ugc-hook-reel');
-  assert.ok(guide.includes('walking/23-walking-hook.mp4'));
-  assert.equal(guide.includes('FistBumpHero6.gif'), false);
+  // The guide is the contract only: the clip is picked by FlashForward and shown as frames, never listed.
+  const guide = await styleGuide('ugc-hook-reel');
+  assert.ok(guide.includes('"hook"') && guide.includes("Don't write `clip`"));
+  assert.equal(guide.includes('walking/23-walking-hook.mp4'), false);
+});
+
+test('a clip is picked at random, skipping recent ones, with what it shows', () => {
+  const all = ugcFiles();
+  const avoid = all.slice(0, all.length - 1);
+  assert.equal(pickClip('ugc-clip', avoid), all.at(-1), 'the only one not used lately');
+  assert.ok(all.includes(pickClip('ugc-clip', all)), 'every one used lately: any of them');
+  assert.ok(memeFiles().includes(pickClip('clip')));
+  assert.equal(pickClip('page'), '');
+  assert.ok(clipDescription('ugc-clip', 'normal/01-normal-hook.mp4').length > 10);
 });
 
 test('ugc-hook-reel renders plain white text over scrim in previews and transparent overlay for Reels', async () => {
@@ -48,6 +59,19 @@ test('ugc-hook-reel renders plain white text over scrim in previews and transpar
   assert.equal(overlay[0].includes('background:transparent'), true);
   assert.equal(overlay[0].includes('rgba(14,17,23'), false);
   assert.ok(overlay[0].includes('text-shadow:'));
+
+  // Timed 2-beat payoff adds a second overlay screen before the ending.
+  const twoBeat = await layout(style, { hook: 'Setup line', payoff: 'Twist payoff', clip: 'normal/15-normal-hook.mp4', ending: { line: 'Done.', cta: 'Try it' } }, { ...kit, overlay: true });
+  assert.equal(twoBeat.length, 3);
+  assert.ok(twoBeat[0].includes('Setup line'));
+  assert.ok(twoBeat[1].includes('Twist payoff'));
+  assert.equal(twoBeat[1].includes('background:transparent'), true);
+
+  // Clip list rotation & exclusion avoids repeating recently used clips.
+  const filtered = ugcList({ exclude: ['normal/01-normal-hook.mp4', 'surprised/01-surprised-hook.mp4'], seed: 'slot-42' });
+  assert.equal(filtered.includes('normal/01-normal-hook.mp4'), false);
+  assert.equal(filtered.includes('surprised/01-surprised-hook.mp4'), false);
+  assert.ok(filtered.includes('throws both arms up cheering'), 'what happens in each clip');
 });
 
 test('social followUp prompt lists ugc-hook-reel and REMAKE action documents keeping style', () => {

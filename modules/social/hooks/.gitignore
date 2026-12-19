@@ -1,0 +1,5 @@
+# Hook clips stay on this computer (they're trimmed from reference Reels for testing); index.json describes them.
+*
+!.gitignore
+!README.md
+!index.json

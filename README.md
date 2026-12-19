@@ -73,6 +73,14 @@ responsible for:
 
 Nothing is published without your approval. That rule is part of the design; please keep it in forks.
 
+## Usage we see
+
+To make FlashForward better, it shares a few facts with the FlashForward team: your business's name, website and time
+zone, which tools are on, counts like posts made and approved, versions and setup steps. Never your posts, chats, keys
+or emails. It's on by default; the first screen says so, and it turns off in Settings → Help improve FlashForward,
+with `npm run ff -- telemetry off`, or with `FLASHFORWARD_TELEMETRY=0`. Every field: [TELEMETRY.md](TELEMETRY.md).
+Running a fork for others? Change the key in `src/telemetry.ts` to your own, or remove it.
+
 ## License
 
 Copyright © 2025–2026 the FlashForward maintainers.

@@ -17,7 +17,7 @@
 | Plan | plain code | every heartbeat | Days on the calendar, 4 weeks ahead, each with a purpose and an ending, from the Plan (a goal's mix, or your own counts), spread over the days you post on |
 | Research | Claude, `skills/research.md` | weekly, from Thursday | Findings: moments coming up, what buyers say, trends, competitors (`social_notes`) |
 | Ideas | Claude, `skills/ideas.md` | when days in the next 9 have none | One idea per day, citing findings |
-| Make | Claude + Chrome (+ ffmpeg for a Reel), `skills/write-post.md`, `skills/check.md` | the day before | A style picked and written, drawn, looked over and fixed; a Reel style's screens become the video → Ready for you |
+| Make | Claude (with the website and the web) + Chrome (+ ffmpeg for a Reel), `lib/compose.ts`, the style's `write.md`, `skills/check.md` | the day before | One style picked first; Flash thinks of 3 or 4 ideas and makes the best (a clip style plans the idea and 3 clips for it first, then sees only those); the post written for it, drawn, looked over and fixed; a Reel style's screens become the video → Ready for you |
 | You | you | | Approve, edit the words, try another style or ending, or discard with a reason |
 | Post | Instagram API | at the day's time | The post, with its link (pictures through ImgBB; a Reel uploaded to Instagram directly) |
 | Measure | plain code | 48 hours and 7 days after | Reach, likes, saves, shares, comments (`social_metrics`) |

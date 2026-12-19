@@ -1,15 +1,23 @@
 # Styles
 
 How a post looks. Every post has a **purpose** (what it's for), an **idea** that serves it, and a **style** that
-carries the idea. Flash picks a style that fits the purpose (from the ones you switched on), writes the content
-the style asks for, and FlashForward draws it.
+carries the idea. FlashForward picks the style first (the one asked for, else one at random from those that fit the
+purpose and are switched on). Flash then makes the post for that style (`../lib/compose.ts`): without an idea from
+the owner it thinks of 3 or 4 for this kind of post and makes the best. A clip style plans first: the idea, then 3
+clips for it from the library as text (`clipMenu`: each clip's mood and what happens in it); Flash then sees frames of
+only those 3 and writes on the one that fits. The other two show on the approval. FlashForward draws it.
 
 Each style is a folder:
+
+A style may also have `refs/`: great posts of its kind from other accounts (screenshots, and `refs.json` with
+`[{ "file": "1.png", "why": "what makes it work" }]`). The model sees them as the bar to beat and Create post cycles
+through them. The folder is git-ignored: references stay on the computer they were collected on.
+
 
 | File | What it is |
 |---|---|
 | `style.json` | Name, one-line description, `maker`, which `purposes` it fits, `format` (single, carousel or either), `pictures` (none, optional, required), `status`, and a `sample` content used for its preview |
-| `write.md` | The style's skill: how to write for it, and the JSON content it takes. Flash reads it before writing |
+| `write.md` | The style's contract: what it looks like, its fields and their limits, the JSON content it takes, and 2–3 examples from made-up businesses (the shape, not words to reuse). No writing advice: Flash decides the post |
 | `render.ts` | The layout: content + the brand kit → one HTML page per slide (1080×1350; a Reel's screens 1080×1920). Uses `kit.ts`. A Reel style may also export `seconds(content)`: how long each screen shows |
 | `picture.md` | Only for **ad-picture styles** (Page post): how Flash briefs the image model, and a ```` ```prompt ```` block that FlashForward fills in (`{headline}`, `{scene}`, `{bg}`…) and sends. The image model writes the ad's words into the picture; Flash's check reads them, a wrong one is made once more, and if it's still wrong the layout draws the ad in the brand colours instead. Shape: `"ad": {"aspect": "16:9"}` in `style.json` |
 
@@ -37,16 +45,27 @@ logo themselves, and the logo never goes to the image model.
   first. Needs ffmpeg on the computer (`FF_FFMPEG` if it's somewhere unusual); without it the style waits.
 
 - `clip`: a Reel around a meme clip. The layout draws the caption screen (and the ending), Flash's check looks at the
-  screens and a still of the clip, then ffmpeg puts the clip under the caption (removing a green screen's green,
+  screens and the same frames of the clip Flash wrote for, then ffmpeg puts the clip under the caption (removing a green screen's green,
   looping a short GIF) with the clip's sound or a track from `data/music/`. The clips come from
   `modules/social/memes/` (files, or links in a local `index.json`; see its README), never from the repo.
   `green-screen-meme-reel` ("Meme reaction": a caption card) and `tweet-reaction-reel` ("Tweet reaction": the
   business's tweet card) so far. A style says where its clip sits with `"box"` in style.json.
 - `ugc-clip`: a full-bleed 9:16 creator Reel with your hook overlaid on top. The layout draws a transparent PNG overlay
-  (via `overlaySlide()` in `kit.ts`), Flash's check inspects both the overlay and a still from the clip, and ffmpeg
+  (via `overlaySlide()` in `kit.ts`), Flash's check inspects both the overlay and the frames of the clip, and ffmpeg
   composites the overlay cleanly over the clip (with a track from `data/music/` when the clip is silent) plus an
   optional ending slide. Clips come from `modules/social/ugc/` (`index.json` links hosted on R2, cached locally on first
   use, plus any custom files placed in `ugc/`). `ugc-hook-reel` ("UGC hook") is the first.
+- `hook-clip`: a hook clip (a few seconds of a stunt, a near miss, something odd or satisfying, with nothing to do with
+  the business), a hard cut to the business's own shots (its pictures with a word or two, about a second each, with a
+  slight zoom), then the ending with the logo. Screen 1 is a see-through layer of words over the hook (empty when the
+  hook already has words burned in); each shot is a screen; ffmpeg plays the hook with its own sound, cuts on the
+  music, and evens the loudness out (`renderHookReel` in `lib/reel.ts`). Hooks live in `modules/social/hooks/` (on this
+  computer only, described in its `index.json`). `hook-reel` ("Hook + product") is the first.
+- `scene-clip`: a green-screen reaction keyed over a scene photo. Screen 1 is the scene (`scene`: a library photo from
+  `modules/social/scenes/`, copied into the post, or the owner's photo or an AI picture) and the caption; ffmpeg keys the
+  reaction's green out and stands it on the bottom of `"box"` (`"anchor": "bottom"`), with its own sound. Reactions live
+  in `modules/social/reactions/` (on this computer only, described with what's said). `green-screen-scene-reel`
+  ("Green screen meme") is the first.
 
 Coming: `ai-scene` (an image model draws a scene with the line in it), `ai-video` (storyboard → AI clips → voice →
 captions), and clip styles over stock footage (Pexels) once the clip library has it. A style whose maker isn't built yet stays out of

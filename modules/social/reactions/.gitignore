@@ -1,0 +1,5 @@
+# reactions stay on this computer; index.json describes them.
+*
+!.gitignore
+!README.md
+!index.json

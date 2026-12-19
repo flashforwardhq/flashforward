@@ -106,6 +106,7 @@ test('a draft goes into the copy exactly, or says why it doesn’t fit', () => {
 test('a build can’t read the home folder, write outside its copy, or reach this computer', async (t) => {
   if (!B.canBuild()) return t.skip('needs macOS');
   const app = createServer((_q, r) => r.end('app')); await new Promise<void>((ok) => app.listen(0, '127.0.0.1', ok));
+  t.after(() => { app.close(); app.closeAllConnections(); });   // closed even when the build fails, or the test run never ends
   const port = (app.address() as any).port, outside = join(homedir(), `.ff-lock-test-${process.pid}`);
   const b = `const fs=require('fs'),cp=require('child_process');(async()=>{const r={};const t=async(k,f)=>{try{await f();r[k]='reached'}catch{r[k]='blocked'}};
 await t('home',()=>fs.readdirSync(${JSON.stringify(homedir())}));await t('write',()=>fs.writeFileSync(${JSON.stringify(outside)},'x'));
@@ -113,7 +114,6 @@ await t('app',()=>fetch('http://127.0.0.1:${port}/'));await t('run',()=>cp.execF
 fs.mkdirSync('dist',{recursive:true});fs.writeFileSync('dist/index.html',JSON.stringify(r))})()`;
   const dir = site({ 'package.json': '{"name":"x","private":true,"scripts":{"build":"node b.js"}}', 'b.js': b });
   const base = await B.baseCopy(bid, dir);
-  app.close();
   assert.deepEqual(JSON.parse(readFileSync(join(base.built.dir, 'index.html'), 'utf8')), { home: 'blocked', write: 'blocked', app: 'blocked', run: 'blocked', keys: 0 });
   assert.equal(existsSync(outside), false);
   assert.equal(existsSync(join(dir, 'dist')), false, 'the owner’s folder isn’t touched');

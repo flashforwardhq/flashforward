@@ -52,7 +52,6 @@ test('social module registers suggest_ideas step, write_post, and create route',
   assert.equal(social.steps.suggest_ideas.manual, true);
   assert.ok(social.steps.write_post);
   assert.equal(typeof social.routes?.create, 'function');
-  await assert.rejects(() => social.routes!.create(6, {}), /Pick what the post is for/);
   const prompt = suggestIdeasPrompt('Brief', [], 'entertain', '@reel', 'weekend offer', 'Mon Dec 7 2026');
   assert.ok(prompt.includes('weekend offer'));
   assert.ok(prompt.includes('Reel'));
@@ -106,4 +105,52 @@ test('mixReelAudio mixes a track into an existing MP4 without losing the video o
     rmSync(tmp, { recursive: true, force: true });
     rmSync(pathIn(bid, ''), { recursive: true, force: true });
   }
+});
+
+test('tweet/page-post place logo in left avatar without duplicate top-right mark, and brandMark drops white chip', async () => {
+  const plan = planOf({});
+  const kit = { ...kitFor('mehbooba.chat', plan, 'mehbooba', [], ''), logo: 'brand-logo.png', logoSolid: true };
+
+  for (const id of ['tweet', 'tweet-reaction-reel', 'page-post'] as const) {
+    const s = getStyle(id)!;
+    const sample = id === 'tweet-reaction-reel' ? { ...s.sample, clip: 'shock/example.gif' } : s.sample;
+    const html = await layout(s, sample, kit);
+    assert.match(html[0], /class="av[^"]*"[\s\S]*brand-logo\.png/, `${id} uses logo in left avatar`);
+    assert.doesNotMatch(html[0], /class="ff-mark"/, `${id} skips duplicate top-right mark`);
+  }
+
+  const list = getStyle('list')!;
+  const listHtml = await layout(list, list.sample, kit);
+  assert.match(listHtml[0], /class="ff-mark"[\s\S]*brand-logo\.png/);
+  assert.doesNotMatch(listHtml[0], /class="ff-mark"[\s\S]*background:#fff/, 'top-right brandMark has no white chip');
+
+  const { cutLightBackground } = await import('../modules/social/lib/logo.ts');
+  const w = 20, h = 20, px = Buffer.alloc(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const corner = (x < 2 || x >= 18) && (y < 2 || y >= 18);
+    if (!corner) px.set([40, 10, 10, 255], (y * w + x) * 4);
+  }
+  assert.deepEqual(cutLightBackground(px, w, h), { cut: false, solid: true });
+});
+
+test('wall follows brand display font, pov uses meme stack, and slidePage includes italic & mono @font-face', async () => {
+  const serifPlan = planOf({ social: { brand: { font: 'serif' } } });
+  const serifKit = kitFor('Brand', serifPlan, 'brand', [], '');
+  const wallHtml = await layout(getStyle('wall')!, getStyle('wall')!.sample, serifKit);
+  assert.match(wallHtml[0], /--display:'Instrument Serif'/);
+  assert.match(wallHtml[0], /\.t\{font-family:var\(--display\);font-weight:400/);
+  assert.match(wallHtml[0], /JetBrains Mono/);
+
+  const povHtml = await layout(getStyle('pov')!, getStyle('pov')!.sample, serifKit);
+  assert.match(povHtml[0], /Impact/);
+
+  const { slidePage } = await import('../src/media.ts');
+  const page = slidePage('<div>hi</div>');
+  assert.match(page, /font-family:'Instrument Serif'[^}]*font-style:italic/);
+  assert.match(page, /font-family:'JetBrains Mono'/);
+
+  const { endSlide } = await import('../modules/social/styles/kit.ts');
+  const endHtml = endSlide({ ...serifKit, logo: 'brand-logo.png', logoSolid: true }, { line: 'Come say hi' }, 'card');
+  assert.match(endHtml, /<img src="brand-logo\.png"[^>]*border-radius/);
+  assert.doesNotMatch(endHtml, /display:inline-flex[^"]*background:#fff/);
 });

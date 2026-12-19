@@ -401,8 +401,9 @@ export async function workChat(input: { ctx: any; task: any; turns: Turn[]; work
   const w = input.work;
   const ran: string[] = [];
   const pending = new Map<string, string>();
-  // Codex has no Allow / Deny cards: its working chats run in "Allow everything", sandboxed to the folder (brain.ts).
-  const mode = input.mode ?? ((await savedAgent())?.id === 'codex' ? 'all' : 'auto');
+  // Codex and Antigravity have no Allow / Deny cards: working chats run in "Allow everything", sandboxed to the folder (brain.ts).
+  const agentId = (await savedAgent())?.id;
+  const mode = input.mode ?? (agentId === 'codex' || agentId === 'agy' ? 'all' : 'auto');
   const r = await think({
     prompt: workPrompt(input.ctx ?? {}, input.task ?? {}, w, turns, mode), tools: w.tools, allow: w.allow, dirs: w.dirs, signal,
     ask: { bid: input.bid, scope: input.scope }, mode,

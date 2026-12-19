@@ -1,10 +1,11 @@
 // A new business's first posts: once the owner has finished setting up with Flash (profile, competitors), Flash makes
-// 3 different posts at once, so they see what it does straight away: a Teach post as a Tweet card, then two
-// Entertain Reels, a UGC hook (with music when there is a track) and a GIF Reel (a meme clip). Each goes on one of the
+// 4 different posts at once, so they see what it does straight away: a Show post as a Tweet with a picture, two
+// Entertain Reels (a UGC hook, and a Green screen meme: a reaction keyed over a scene, with its sound), then a Show Reel
+// as Hook + product (a hook clip, a cut to the business's pictures). Each goes on one of the
 // next open calendar days, given the purpose it's made for, and is made at once (startNow: any hour, past the daily
 // limit, tried once). The logo is looked for first, so the posts carry it rather than the business's name.
 // The dashboard calls this from the onboarding chat (POST /api/b/<id>/onboarded → the `onboarded` route) and shows
-// the 3 runs live there and in Ready for you. Done once per business: social/first-posts.json remembers the runs.
+// the 4 runs live there and in Ready for you. Done once per business: social/first-posts.json remembers the runs.
 import * as store from '../../../src/store.ts';
 import { readText, writeFile, exists, today } from '../../../src/files.ts';
 import { planOf, addDays, ymd, type Purpose } from './plan.ts';
@@ -19,9 +20,10 @@ export type FirstPost = { run: number; label: string; style: string; slot: numbe
 /** What the batch is made of, in the order they're made. A style that can't be made here (no meme clips on this
  *  computer, no ffmpeg) is replaced by the first of its fallbacks that can, never by a second UGC hook. */
 export const KINDS: { label: string; style: string; purpose: Purpose; fallbacks: string[] }[] = [
-  { label: 'Teach post', style: 'tweet', purpose: 'teach', fallbacks: ['@post'] },
+  { label: 'Tweet with a picture', style: 'tweet-picture', purpose: 'show', fallbacks: ['tweet', '@post'] },
   { label: 'UGC hook Reel', style: 'ugc-hook-reel', purpose: 'entertain', fallbacks: ['slideshow-reel', '@reel'] },
-  { label: 'GIF Reel', style: 'green-screen-meme-reel', purpose: 'entertain', fallbacks: ['tweet-reaction-reel', 'slideshow-reel', '@reel'] },
+  { label: 'Green screen meme Reel', style: 'green-screen-scene-reel', purpose: 'entertain', fallbacks: ['green-screen-meme-reel', 'tweet-reaction-reel', 'slideshow-reel', '@reel'] },
+  { label: 'Hook + product Reel', style: 'hook-reel', purpose: 'show', fallbacks: ['slideshow-reel', '@reel'] },
 ];
 
 /** How long the first posts wait for the logo: it's a few page loads, and the owner is watching the chat. */
@@ -31,7 +33,7 @@ export function firstPostsOf(bid: number): FirstPost[] | null {
   try { return exists(bid, FIRST_POSTS) ? JSON.parse(readText(bid, FIRST_POSTS)).posts ?? [] : null; } catch { return null; }
 }
 
-/** Start the first 3 posts (or return the ones already started). An empty list: nothing to start. */
+/** Start the first 4 posts (or return the ones already started). An empty list: nothing to start. */
 export async function startFirstPosts(bid: number): Promise<{ runs: (FirstPost & { tool: string; title: string })[] }> {
   const shown = (l: FirstPost[]) => ({ runs: l.map((x) => ({ ...x, tool: 'social', title: x.label })) });
   const had = firstPostsOf(bid);
@@ -57,8 +59,9 @@ export async function startFirstPosts(bid: number): Promise<{ runs: (FirstPost &
     const s = open.find((x) => !taken.has(x.id) && x.purpose === k.purpose) ?? open.find((x) => !taken.has(x.id)) ?? null;
     if (s) {
       taken.add(s.id);
-      await data.setSlot(bid, s.id, { purpose: k.purpose, ...(style.startsWith('@') ? {} : { style }) });
+      await data.setSlot(bid, s.id, { purpose: k.purpose, ending: '', ...(style.startsWith('@') ? {} : { style }) });
       s.purpose = k.purpose;
+      s.ending = '';
     }
     const input: Record<string, unknown> = { style, first: true, ...(s ? { slot: s.id } : { noSlot: true, purpose: k.purpose }) };
     const run = await startSocial(bid, 'write_post', input, `Your first posts: ${k.label}`);

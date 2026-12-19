@@ -18,6 +18,7 @@
   },
   "honest": "The clip is a reaction, never shown as a customer or as endorsing the product. Check the clip's licence before posting.",
   "status": "ready",
+  "auto": false,
   "sample": {
     "top": "Me after saying “just one more chapter” at 2 am",
     "clip": "",

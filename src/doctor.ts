@@ -65,6 +65,8 @@ export async function noteProblem(p: { bid?: number | null; place: string; messa
   }
   const [r] = await q(`INSERT INTO problems (business_id, place, code, message, asked) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
     [p.bid ?? null, p.place.slice(0, 120), p.code ?? '', message, !!p.asked]);
+  // Where it went wrong and its code, once a week per message; never the message (it can hold paths and names).
+  void import('./telemetry.ts').then((t) => t.capture('problem', { place: p.place.slice(0, 120), code: p.code ?? '', asked: !!p.asked }, p.bid));
   return Number(r.id);
 }
 export async function getProblem(id: number) {

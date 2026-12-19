@@ -1,0 +1,32 @@
+{
+  "name": "Green screen meme",
+  "desc": "A scene photo full-screen, your caption near the top, and a green-screen reaction standing over it with its own sound. Then the ending, if there is one.",
+  "kind": "reel",
+  "group": "clip",
+  "maker": "scene-clip",
+  "purposes": [
+    "entertain",
+    "connect"
+  ],
+  "format": "reel",
+  "pictures": "optional",
+  "mark": false,
+  "box": {
+    "x": 0,
+    "y": 660,
+    "w": 1080,
+    "h": 1260,
+    "anchor": "bottom"
+  },
+  "honest": "The reaction is a meme, never shown as a customer or as endorsing the product. Check the clip's licence before posting.",
+  "status": "ready",
+  "sample": {
+    "top": "Me when she replies in 2 seconds after leaving me on seen for 3 days",
+    "scene": "bedroom-night-1.jpg",
+    "clip": "shocked-guy.mp4",
+    "ending": {
+      "line": "Someone who always replies.",
+      "cta": "Say hi"
+    }
+  }
+}

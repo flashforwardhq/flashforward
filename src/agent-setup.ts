@@ -111,6 +111,7 @@ export async function connectAgent(id: unknown, signal: AbortSignal, rawModel?: 
       AND NOT (EXCLUDED.value->>'id' = 'codex' AND settings.value ? 'codexChromeThread')
       THEN jsonb_set(EXCLUDED.value, '{browser}', settings.value->'browser') ELSE EXCLUDED.value END, updated_at = now()`,
   [JSON.stringify(next)]);
+  void import('./telemetry.ts').then((t) => t.capture('agent_chosen', { agent: id, agent_version: version, model: model ?? '' }));
   // Another agent: Chrome isn't checked for it yet, so "Connect Chrome…" shows (app 1.12.0). The same one: no change.
   await import('./chrome-tasks.ts').then((m) => m.syncChromeTasks()).catch((e: any) => console.error(`[chrome] tasks: ${e.message}`));
 }
@@ -224,6 +225,7 @@ async function saveBrowser(agent: AgentSetup, revision: unknown, browser: 'conne
       AND ($2::text <> 'skipped' OR value->>'browser' <> 'connected' OR
         (value->>'id' = 'codex' AND value ? 'codexChromeThread')) RETURNING value`, [agent.revision, browser]);
   if (row) {
+    void import('./telemetry.ts').then((t) => t.capture('chrome_setup', { agent: agent.id, result: browser }));
     // The Chrome tasks follow at once (app 1.12.0): "Set up later" raises "Connect Chrome…", a check that passes closes it.
     await import('./chrome-tasks.ts').then((m) => m.syncChromeTasks()).catch((e: any) => console.error(`[chrome] tasks: ${e.message}`));
     return row.value as AgentSetup;

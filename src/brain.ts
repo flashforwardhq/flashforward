@@ -12,7 +12,7 @@ import { config } from './config.ts';
 import { recordUse } from './usage.ts';
 import { PERMIT_TOKEN } from './permits.ts';
 import { APP_TOOLS_TOKEN } from './app-tools.ts';
-import { defaultAgent, resolvedEffort, resolvedModel, savedAgent, type AgentId, type Effort } from './agents.ts';
+import { AGENTS, defaultAgent, resolvedEffort, resolvedModel, savedAgent, type AgentId, type Effort } from './agents.ts';
 import { thinkWithCli } from './other-agents.ts';
 import { agentExitMessage } from './startup.ts';
 import { agentChrome, agentDownloads } from './chrome.ts';
@@ -53,7 +53,7 @@ export type ThinkOptions = {
    *  auto  Claude Code's own safety check lets safe actions run and asks the owner only for risky ones ("auto")
    *  all   nothing asks ("bypassPermissions"); still confined to `dirs` by the prompt, not by Claude Code */
   mode?: 'ask' | 'auto' | 'all';
-  /** Codex only (a working chat in "Allow everything"): folders it may write in, sandboxed, with no network. */
+  /** Codex and Antigravity (a working chat in "Allow everything"): folders it may access, sandboxed, with no network. */
   writeDirs?: string[];
   signal?: AbortSignal;
   /** JSON schema for the final answer: `text` is then that JSON (Claude Code --json-schema, Codex --output-schema,
@@ -87,11 +87,14 @@ export async function think(o: ThinkOptions, checkAgent?: AgentId): Promise<Thin
   }
   const model = o.model !== undefined ? (o.model.trim() || undefined) : resolvedModel(id, setup);
   if (id === 'claude') return thinkWithClaude({ ...o, model, effort: o.effort ?? resolvedEffort(setup) });
-  // Working chats (app 1.2.1): Allow / Deny cards need Claude Code. On Codex, "Allow everything" runs without them,
-  // inside Codex's own sandbox: it may write only in the chat's folders, with no network (nothing is pushed or published).
-  if (o.ask && !(id === 'codex' && o.mode === 'all')) return fail(id === 'codex'
-    ? '“Ask me first” and “Auto” need Claude Code, because they show you an Allow / Deny card for each change. On Codex, choose “Allow everything” for this chat: Codex’s own sandbox keeps it inside your site folder with no network, so nothing is pushed or published. Or switch to Claude Code in Settings → Agent and Chrome.'
-    : `Chats that work in your site folder need Claude Code or Codex. You can switch in Settings → Agent and Chrome.`);
+  // Working chats (app 1.2.1): Allow / Deny cards need Claude Code. On Codex and Antigravity, "Allow everything" runs
+  // without them, inside the agent's own sandbox: confined to the chat's folders, with no network (nothing is pushed or published).
+  if (o.ask && !((id === 'codex' || id === 'agy') && o.mode === 'all')) {
+    const name = AGENTS[id].name;
+    return fail(id === 'codex' || id === 'agy'
+      ? `“Ask me first” and “Auto” need Claude Code, because they show you an Allow / Deny card for each change. On ${name}, choose “Allow everything” for this chat: ${name}’s own sandbox keeps it inside your site folder with no network, so nothing is pushed or published. Or switch to Claude Code in Settings → Agent and Chrome.`
+      : `Chats that work in your site folder need Claude Code, Codex or Antigravity. You can switch in Settings → Agent and Chrome.`);
+  }
   if (o.ask) o = { ...o, ask: undefined, writeDirs: o.dirs ?? [] };
   if (o.chrome?.includes('computer') && !o.chromeInteraction?.anyOrigin && !o.chromeInteraction?.origins.length) return fail('This task needs a site configured for Chrome interactions.');
   if (o.chrome?.length && !checkAgent) {
@@ -111,11 +114,18 @@ function thinkWithClaude(o: ThinkOptions): Promise<ThinkResult> {
   const cwd = mkdtempSync(join(tmpdir(), 'flash-'));
   for (const [name, data] of Object.entries(o.files ?? {})) writeFileSync(join(cwd, name), data);
   const tools = o.tools ?? '';
+  // Claude in Chrome's file_upload / upload_image only take a file this session may read: the Read tool must be on
+  // and the file inside the run's folders (checked 2026-12-19: --add-dir alone, or the file in the temp folder, is
+  // refused). So a run that uploads gets its upload folders as --add-dir and Read in --tools, but NOT in
+  // --allowedTools: Read works inside those folders and is refused anywhere else (app 1.17.2).
+  const uploads = o.chrome?.some((t) => t === 'file_upload' || t === 'upload_image') ? o.chromeInteraction?.uploadDirs ?? [] : [];
+  const uploadDirs = uploads.filter((d) => !o.dirs?.includes(d));
+  const toolList = uploads.length && !tools.split(',').includes('Read') ? [tools, 'Read'].filter(Boolean).join(',') : tools;
   const browser = (o.chrome ?? []).map((t) => `mcp__claude-in-chrome__${t}`);
   const app = (o.appTools?.tools ?? []).map((t) => `mcp__ff__${t.name}`);
   const allowed = (o.allow ? [...o.allow, ...browser, ...app] : [tools, ...browser, ...app]).filter(Boolean).join(',');
   const args = ['-p', o.prompt, '--strict-mcp-config', '--no-session-persistence',
-    '--tools', tools, '--allowedTools', allowed, '--output-format', 'stream-json', '--verbose', '--model', o.model ?? config.model,
+    '--tools', toolList, '--allowedTools', allowed, '--output-format', 'stream-json', '--verbose', '--model', o.model ?? config.model,
     '--effort', o.effort ?? resolvedEffort(null)];
   // Safe mode for every run, Chrome ones too: Claude in Chrome still loads with --safe-mode --chrome (checked
   // 2026-12-03, Claude Code 2.1.334). Only working chats drop it, because it also turns off --mcp-config servers (our
@@ -127,7 +137,7 @@ function thinkWithClaude(o: ThinkOptions): Promise<ThinkResult> {
   // Claude in Chrome receives the explicit tool list for the task.
   // browser_batch (several actions in one call) is hidden too unless asked for: it isn't in the allowed list, so a
   // batched navigate + read is refused as "requires permission" and the step fails.
-  for (const d of o.dirs ?? []) args.push('--add-dir', d);
+  for (const d of [...(o.dirs ?? []), ...uploadDirs]) args.push('--add-dir', d);
   const servers: Record<string, unknown> = {};
   if (o.appTools) servers.ff = appToolsServer(o.appTools);
   if (o.ask) {

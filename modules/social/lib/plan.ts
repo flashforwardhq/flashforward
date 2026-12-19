@@ -35,7 +35,7 @@ export type PlanSettings = {
   /** flash: counts come from the goal's mix (and results' nudges); me: from `counts`. */
   by: 'flash' | 'me';
   counts: Record<Purpose, number> | null;
-  /** Endings a week. Every other post ends with a Connect question (Connect and Sell posts end with nothing extra). */
+  /** Endings a week. Teach, Prove and Show posts without a Sell or Show ending get a Connect question (Entertain, Connect and Sell end with nothing extra). */
   endings: { sell: number; show: number };
   /** Which purposes may carry a Sell ending. */
   sellOn: Purpose[];
@@ -162,12 +162,13 @@ export function weekPattern(p: PlanSettings, turn = 0): PatternPost[] {
     weekday: weekday(i % days), at: i < days ? p.times[0] : p.times[1], purpose, ending: '' as Ending,
   }));
   // Endings: Sell where it's allowed (Teach, Prove, … in that order), then Show, then a Connect question
-  // on the rest. A Connect post's own question is its ending; a Sell post needs no second sell.
+  // on the rest except Entertain (a joke ends on its punchline). A Connect post's own question is its ending;
+  // a Sell post needs no second sell.
   let sell = p.endings.sell; let show = p.endings.show;
   const order2 = [...posts].sort((a, b) => p.sellOn.indexOf(a.purpose) - p.sellOn.indexOf(b.purpose));
   for (const x of order2) if (sell > 0 && p.sellOn.includes(x.purpose)) { x.ending = 'sell'; sell--; }
   for (const x of posts) if (show > 0 && !x.ending && x.purpose !== 'show' && x.purpose !== 'sell') { x.ending = 'show'; show--; }
-  for (const x of posts) if (!x.ending && x.purpose !== 'connect' && x.purpose !== 'sell') x.ending = 'connect';
+  for (const x of posts) if (!x.ending && x.purpose !== 'entertain' && x.purpose !== 'connect' && x.purpose !== 'sell') x.ending = 'connect';
   return posts.sort((a, b) => a.weekday - b.weekday || a.at.localeCompare(b.at));
 }
 

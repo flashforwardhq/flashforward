@@ -266,8 +266,9 @@ export type MemeCut = {
   screen: string;
   /** The meme clip: an absolute path. */
   clip: string;
-  /** Where the clip goes on the screen: it's fitted inside this box, centred, at the top (right under the caption). */
-  box: { x: number; y: number; w: number; h: number };
+  /** Where the clip goes on the screen: it's fitted inside this box, centred, at the top (right under the caption),
+   *  or standing on its bottom edge with `anchor: 'bottom'` (a person keyed over a scene). */
+  box: { x: number; y: number; w: number; h: number; anchor?: 'top' | 'bottom' };
   /** An end screen (the ending), shown after the clip. */
   end?: string;
   /** The music for a silent clip, by its full path (musicFor()); without it, one from data/music/. */
@@ -331,7 +332,7 @@ export async function renderMeme(bid: number, m: MemeCut, outRel: string): Promi
     ? `,format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='if(gt(abs(X-W/2),W/2-28)*gt(abs(Y-H/2),H/2-28),clip(255*(28-hypot(abs(X-W/2)-(W/2-28),abs(Y-H/2)-(H/2-28))),0,255),255)'`
     : '';
   f.push(`[1:v]fps=${FPS},${key ? `chromakey=${key}:0.13:0.06,despill=type=green,` : ''}scale=${fw}:${fh}:flags=lanczos${round},format=yuva420p,setsar=1[fg]`);
-  f.push(`[bg][fg]overlay=x=${m.box.x}+(${m.box.w}-w)/2:y=${m.box.y}:shortest=1,format=yuv420p[main]`);
+  f.push(`[bg][fg]overlay=x=${m.box.x}+(${m.box.w}-w)/2:y=${m.box.anchor === 'bottom' ? `${m.box.y + m.box.h}-h` : m.box.y}:shortest=1,format=yuv420p[main]`);
   const v = m.end ? appendEndFade(f, 'main', 2, clipS, endS, fade) : 'main';
   appendAudioMix(args, f, 1, info.audio, clipS, total, outRel, m.track);
   await writeMp4(args, f, v, 'aout', total, pathIn(bid, outRel));
@@ -339,8 +340,10 @@ export async function renderMeme(bid: number, m: MemeCut, outRel: string): Promi
 }
 
 export type OverlayClip = {
-  /** Transparent 1080×1920 PNG drawn by the style, overlaid on top of the full-bleed clip. */
+  /** Transparent 1080×1920 PNG drawn by the style for Beat 1 (0 → ~3.5s), overlaid on top of the full-bleed clip. */
   screen: string;
+  /** Optional second transparent PNG for Beat 2 (~3.5s → end), for timed Setup → Payoff reveals. */
+  screen2?: string;
   /** The UGC clip: an absolute path. */
   clip: string;
   /** Optional end screen shown after the clip. */
@@ -363,13 +366,23 @@ export async function renderOverlayClip(bid: number, m: OverlayClip, outRel: str
   const args = ['-hide_banner', '-loglevel', 'error', '-y',
     ...(loops ? ['-stream_loop', String(loops)] : []), '-t', clipS.toFixed(3), '-i', m.clip,
     '-loop', '1', '-framerate', String(FPS), '-t', clipS.toFixed(3), '-i', pathIn(bid, m.screen)];
+  if (m.screen2) args.push('-loop', '1', '-framerate', String(FPS), '-t', clipS.toFixed(3), '-i', pathIn(bid, m.screen2));
   if (m.end) args.push('-loop', '1', '-framerate', String(FPS), '-t', String(endS), '-i', pathIn(bid, m.end));
 
   const f: string[] = [];
   f.push(`[0:v]fps=${FPS},scale=${REEL_W}:${REEL_H}:force_original_aspect_ratio=increase,crop=${REEL_W}:${REEL_H},setsar=1,format=yuv420p[vid]`);
-  f.push(`[1:v]scale=${REEL_W}:${REEL_H},format=rgba[ov]`);
-  f.push(`[vid][ov]overlay=0:0:shortest=1,format=yuv420p[main]`);
-  const v = m.end ? appendEndFade(f, 'main', 2, clipS, endS, fade) : 'main';
+  if (m.screen2) {
+    const split = Math.min(3.5, Math.max(2.0, clipS * 0.45));
+    f.push(`[1:v]scale=${REEL_W}:${REEL_H},format=rgba[ov1]`);
+    f.push(`[2:v]scale=${REEL_W}:${REEL_H},format=rgba[ov2]`);
+    f.push(`[vid][ov1]overlay=0:0:enable='lt(t,${split.toFixed(2)})':shortest=1[v1]`);
+    f.push(`[v1][ov2]overlay=0:0:enable='gte(t,${split.toFixed(2)})':shortest=1,format=yuv420p[main]`);
+  } else {
+    f.push(`[1:v]scale=${REEL_W}:${REEL_H},format=rgba[ov]`);
+    f.push(`[vid][ov]overlay=0:0:shortest=1,format=yuv420p[main]`);
+  }
+  const endIdx = m.screen2 ? 3 : 2;
+  const v = m.end ? appendEndFade(f, 'main', endIdx, clipS, endS, fade) : 'main';
   appendAudioMix(args, f, 0, info.audio, clipS, total, outRel, m.track);
   await writeMp4(args, f, v, 'aout', total, pathIn(bid, outRel));
   return Math.round(total * 10) / 10;
@@ -382,6 +395,122 @@ export async function clipStill(bid: number, clip: string, outRel: string): Prom
   mkdirSync(dirname(out), { recursive: true });
   await ffmpeg(['-v', 'error', '-y', '-ss', String(Math.max(0, seconds / 2)), '-i', clip, '-frames:v', '1', '-vf', 'scale=720:-2', out], 30_000);
   return outRel;
+}
+
+/** Three stills from a clip (near the start, the middle and the end) side by side in one picture, so the model sees
+ *  what the clip does, not only one moment. A GIF works the same. */
+export async function clipFrames(bid: number, clip: string, outRel: string): Promise<string> {
+  const { seconds } = await probe(clip);
+  const out = pathIn(bid, outRel);
+  mkdirSync(dirname(out), { recursive: true });
+  const at = [0.12, 0.5, 0.88].map((f) => Math.max(0, seconds * f));
+  const args = ['-v', 'error', '-y'];
+  for (const t of at) args.push('-ss', t.toFixed(2), '-i', clip);
+  const scale = at.map((_, i) => `[${i}:v]scale=-2:640,setsar=1[f${i}]`).join(';');
+  args.push('-filter_complex', `${scale};[f0][f1][f2]hstack=inputs=3`, '-frames:v', '1', out);
+  await ffmpeg(args, 30_000);
+  return outRel;
+}
+
+export type HookReel = {
+  /** The hook clip: an absolute path. It plays whole (up to 9 s), with its own sound. */
+  clip: string;
+  /** Words drawn over the hook (a see-through screen inside the business folder), when there are any. */
+  screen?: string;
+  /** The business's shots after the cut, each a 1080×1920 screen inside the business folder, with how long it shows. */
+  shots: { file: string; seconds: number }[];
+  /** The ending screen, after the shots. */
+  end?: string;
+  /** The music after the cut (and under a silent hook), by its full path (musicFor()); '' for none. */
+  track?: string;
+};
+
+/**
+ * A Hook + product Reel: the hook clip with its own sound, a hard cut to the business's shots (each with a slight
+ * zoom, cut on the beat) with the music coming in at the cut, then the ending. Returns its length in seconds.
+ */
+export async function renderHookReel(bid: number, m: HookReel, outRel: string): Promise<number> {
+  if (!FFMPEG) throw new Error('ffmpeg isn’t installed, so FlashForward can’t make Reels.');
+  if (!existsSync(m.clip)) throw new Error('The hook clip isn’t there any more.');
+  if (!m.shots.length) throw new Error('A Hook + product Reel needs at least one shot after the hook.');
+  const info = await probe(m.clip);
+  const hookS = Math.min(9, Math.max(1, info.seconds));
+  const endS = m.end ? 2.5 : 0;
+  const shots = m.shots.map((s) => ({ ...s, seconds: Math.max(0.5, Math.min(4, s.seconds)) }));
+  const total = hookS + shots.reduce((t, s) => t + s.seconds, 0) + endS;
+
+  const args = ['-hide_banner', '-loglevel', 'error', '-y', '-t', hookS.toFixed(3), '-i', m.clip];
+  let n = 1;
+  const screenIdx = m.screen ? n++ : -1;
+  if (m.screen) args.push('-loop', '1', '-framerate', String(FPS), '-t', hookS.toFixed(3), '-i', pathIn(bid, m.screen));
+  const shotIdx = shots.map((s) => { args.push('-i', pathIn(bid, s.file)); return n++; });
+  const endIdx = m.end ? n++ : -1;
+  if (m.end) args.push('-loop', '1', '-framerate', String(FPS), '-t', String(endS), '-i', pathIn(bid, m.end));
+  const track = m.track && existsSync(m.track) ? m.track : '';
+  const musicIdx = n++;
+  if (track) args.push('-stream_loop', '-1', '-i', track);
+  else args.push('-f', 'lavfi', '-t', total.toFixed(3), '-i', 'anullsrc=r=48000:cl=stereo');
+
+  const f: string[] = [];
+  f.push(`[0:v]fps=${FPS},scale=${REEL_W}:${REEL_H}:force_original_aspect_ratio=increase,crop=${REEL_W}:${REEL_H},setsar=1,trim=0:${hookS.toFixed(3)},setpts=PTS-STARTPTS,format=yuv420p[hk0]`);
+  if (m.screen) {
+    f.push(`[${screenIdx}:v]scale=${REEL_W}:${REEL_H},format=rgba[hko]`);
+    f.push(`[hk0][hko]overlay=0:0:shortest=1,format=yuv420p[hk]`);
+  } else f.push('[hk0]null[hk]');
+  shots.forEach((s, i) => {
+    const frames = Math.max(1, Math.round(s.seconds * FPS));
+    const step = (0.05 / frames).toFixed(6);
+    const z = i % 2 ? `max(1.05-on*${step},1)` : `min(1+on*${step},1.05)`;
+    f.push(`[${shotIdx[i]}:v]scale=${REEL_W * 2}:${REEL_H * 2},setsar=1,zoompan=z='${z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=${REEL_W}x${REEL_H}:fps=${FPS},trim=end_frame=${frames},setpts=PTS-STARTPTS,format=yuv420p[s${i}]`);
+  });
+  if (m.end) f.push(`[${endIdx}:v]scale=${REEL_W}:${REEL_H},setsar=1,fps=${FPS},format=yuv420p[end]`);
+  const parts = ['[hk]', ...shots.map((_, i) => `[s${i}]`), ...(m.end ? ['[end]'] : [])];
+  f.push(`${parts.join('')}concat=n=${parts.length}:v=1:a=0[v]`);
+
+  // The sound: the hook's own up to the cut, then the music from the cut on (a silent hook gets the music throughout).
+  const rest = total - hookS;
+  // Both evened out to the same loudness (Reels sit around -14 LUFS), so the sound doesn't drop at the cut.
+  const LOUD = 'loudnorm=I=-15:TP=-1.5:LRA=11,aresample=48000';
+  const musicChain = (len: number) => `[${musicIdx}:a]atrim=0:${len.toFixed(3)},asetpts=N/SR/TB,aresample=48000,aformat=channel_layouts=stereo${track ? `,${LOUD},aformat=channel_layouts=stereo,afade=t=out:st=${Math.max(0, len - 1.2).toFixed(3)}:d=1.2` : ''}`;
+  if (info.audio) {
+    f.push(`[0:a]atrim=0:${hookS.toFixed(3)},asetpts=N/SR/TB,aresample=48000,aformat=channel_layouts=stereo,${LOUD},aformat=channel_layouts=stereo,apad,atrim=0:${hookS.toFixed(3)},afade=t=out:st=${Math.max(0, hookS - 0.12).toFixed(3)}:d=0.12[ha]`);
+    f.push(`${musicChain(rest)}[ma]`);
+    f.push('[ha][ma]concat=n=2:v=0:a=1[aout]');
+  } else {
+    f.push(`${musicChain(total)}[aout]`);
+  }
+  await writeMp4(args, f, 'v', 'aout', total, pathIn(bid, outRel));
+  return Math.round(total * 10) / 10;
+}
+
+/** A still from a clip (an absolute path) filling the Reel's frame, with a drawn overlay (a business file) on top: a
+ *  clip style's preview, so the picker shows the person and the words together. */
+export async function stillWith(bid: number, clip: string, overlayRel: string, outRel: string, at = 1): Promise<string> {
+  const out = pathIn(bid, outRel);
+  mkdirSync(dirname(out), { recursive: true });
+  await ffmpeg(['-v', 'error', '-y', '-ss', String(at), '-i', clip, '-i', pathIn(bid, overlayRel), '-filter_complex',
+    `[0:v]scale=${REEL_W}:${REEL_H}:force_original_aspect_ratio=increase,crop=${REEL_W}:${REEL_H},setsar=1[v];[1:v]scale=${REEL_W}:${REEL_H}[o];[v][o]overlay=0:0`,
+    '-frames:v', '1', out], 30_000);
+  return outRel;
+}
+
+/** Two 1080×1920 pictures (business files) as one: the middle half of each, one above the other, with a thin line
+ *  between. A Hook + product preview: the hook on top, then what the Reel cuts to. */
+export async function stackHalves(bid: number, topRel: string, bottomRel: string, outRel: string): Promise<string> {
+  const out = pathIn(bid, outRel);
+  mkdirSync(dirname(out), { recursive: true });
+  await ffmpeg(['-v', 'error', '-y', '-i', pathIn(bid, topRel), '-i', pathIn(bid, bottomRel), '-filter_complex',
+    `[0:v]scale=${REEL_W}:${REEL_H},crop=${REEL_W}:${REEL_H / 2}:0:160[t];[1:v]scale=${REEL_W}:${REEL_H},crop=${REEL_W}:${REEL_H / 2}:0:${REEL_H / 4}[b];[t][b]vstack,drawbox=y=${REEL_H / 2 - 4}:w=${REEL_W}:h=8:color=white@0.9:t=fill`,
+    '-frames:v', '1', out], 30_000);
+  return outRel;
+}
+
+/** A small JPEG still of a clip on this computer (absolute paths), made once: a picker's preview for a clip with no link. */
+export async function clipPoster(clip: string, out: string, at = 1): Promise<string> {
+  if (existsSync(out)) return out;
+  mkdirSync(dirname(out), { recursive: true });
+  await ffmpeg(['-v', 'error', '-y', '-ss', String(at), '-i', clip, '-frames:v', '1', '-vf', 'scale=270:-2', '-q:v', '5', out], 30_000);
+  return out;
 }
 
 /** A still from the video (for its thumbnail in the dashboard), inside the business folder. */

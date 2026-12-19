@@ -25,11 +25,11 @@ import * as store from '../../src/store.ts';
 import * as conn from '../../src/connectors.ts';
 import { writeFile, writeDoc, readText, exists, ageDays, today, isoWeek, slug } from '../../src/files.ts';
 import { q } from '../../src/db.ts';
-import { collectPhotos, canRender, noRenderMessage, renderSlides } from '../../src/media.ts';
+import { collectPhotos, canRender, noRenderMessage } from '../../src/media.ts';
 import { type Tool, type Planned } from '../../src/tools/types.ts';
 import { PURPOSES, PURPOSE, planOf, mergePlan, weekCounts, ymd, dateOf, addDays, type Purpose } from './lib/plan.ts';
 import * as data from './lib/data.ts';
-import { listStyles, kitFor, layout, sizeOf, withLogo } from './lib/styles.ts';
+import { listStyles, kitFor, drawPreview, withLogo } from './lib/styles.ts';
 import { MAX_WAITING, READ_ONLY_CHROME, DAY, startSocial, brief, work, trail } from './lib/shared.ts';
 import { researchPrompt, ideasPrompt, suggestIdeasPrompt, parseStyleSpec, placeWaiting } from './lib/making.ts';
 import { learnPrompt, studyPrompt, lessonsParts, saveLessons, noteChoice } from './lib/lessons.ts';
@@ -48,8 +48,8 @@ export const social: Tool = {
   id: 'social',
   name: 'Social posts',
   // This module's version: bump it with every change here (AGENTS.md → Versions). Changes: CHANGELOG.md in this folder.
-  version: '1.4.1',
-  requires: '1.16.0',
+  version: '1.5.0',
+  requires: '1.17.2',
   // The Usage page's forecast: posts to make in the next 7 days, plus the weekly research and learn.
   async expect(b) {
     const now = new Date();
@@ -224,8 +224,7 @@ export const social: Tool = {
         for (const s of listStyles().filter((x) => x.usable && x.sample)) {
           try {
             const { kit, assets } = withLogo(bid, kitFor(b.name, p, handle, [], s.sample?.ending ? 'sell' : ''));
-            const html = await layout(s, s.sample, kit);
-            await renderSlides(bid, [html[0]], assets, () => previewPath(s.id), sizeOf(s));
+            await drawPreview(bid, s, kit, assets, previewPath(s.id));
             n++;
           } catch (e: any) { ctx.log(`preview ${s.id}: ${e.message}`); }
         }
