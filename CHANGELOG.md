@@ -4,6 +4,15 @@ The app's own changes: the loop, approvals, connectors, the database and the das
 own changelog in its folder (`modules/<id>/CHANGELOG.md`). How versions work: [AGENTS.md → Versions](AGENTS.md#versions)
 and [RELEASING.md](RELEASING.md).
 
+## 1.18.0 (2026-12-19)
+
+- **Usage the FlashForward team sees** (`src/telemetry.ts`, the owner's call 2026-12-19): on by default, said on the
+  first screen with "Turn off" next to it, a switch in Settings → Help improve FlashForward, `npm run ff -- telemetry
+  [on|off]` and `FLASHFORWARD_TELEMETRY=0`. Off while the tests run and on CI. Plain `fetch` to PostHog, no new
+  dependency; never throws or blocks. Events: started, daily active, agent chosen, Chrome set up, business added,
+  profile done, work made, approved, discarded and posted, problems (place and code only). Each business's name,
+  website, line, time zone, tools and counts on a PostHog group. Every field: `TELEMETRY.md`.
+
 ## 1.17.1 (2026-12-17)
 
 - A website task with several pages shows every page's warning on its card in Ready for you, with the page it's about.

@@ -6,6 +6,16 @@ Older decisions (before 2026-12-09) are in `GAMEPLAN.md`, `PLAN.md` and `modules
 
 How to add one: date, the decision in plain words, **Why**, and where it's built (version) if it is.
 
+## 2026-12-19
+
+- **FlashForward shares usage with the team, on by default:** the business's name, website, one-line description and
+  time zone, which tools are on, counts of work made, approved and posted, versions, OS, agent CLI, setup steps and
+  error codes, to PostHog. Never what posts, facts or chats say, keys, emails or error messages. The first screen says
+  so with "Turn off" next to it; Settings has the switch; `ff telemetry off` and `FLASHFORWARD_TELEMETRY=0` too. Every
+  field is in `TELEMETRY.md`. **Why:** people are cloning it and we couldn't tell whether anyone gets it running, where
+  they get stuck or what they use it for. Said on screen, not only in the README, because most owners never read it.
+  It goes to FlashForward's own PostHog project (EU region), shared with no other product. *Built: app 1.18.0.*
+
 ## 2026-12-17
 
 - **The card in Ready for you never shows a website preview:** it stays short (what changes, why, the buttons, and a

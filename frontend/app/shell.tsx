@@ -17,6 +17,7 @@ import { Marketplace } from '../screens/marketplace/Marketplace.tsx';
 import { Business } from '../screens/business/Business.tsx';
 import { Competitors } from '../screens/competitors/Competitors.tsx';
 import { AgentPage, AgentSetup, needsSetup, useAgent } from '../screens/agent/AgentSetup.tsx';
+import { TelemetryNote } from '../components/Telemetry.tsx';
 import { StopMenu } from '../components/StopMenu.tsx';
 import * as D from '../lib/data.ts';
 
@@ -225,13 +226,14 @@ export function Welcome({ shell }: { shell: Shell }) {
   const theme = <button className="icon-btn theme-btn" onClick={shell.on('theme')} aria-label={`Switch to ${dark ? 'light' : 'dark'} mode`} title={`${dark ? 'Light' : 'Dark'} mode`}><Icon name={dark ? 'sun' : 'moon'} size={15} /></button>;
   if (!agent.state) return <div className="welcome"><Mark size={44} /><p className="muted">{agent.error ? `Couldn’t load: ${agent.error}` : 'Loading…'}</p></div>;
   if (needsSetup(agent.state) || editing) {
-    return <div className="welcome welcome-agent"><Mark size={44} /><AgentSetup agent={agent} shell={shell} editing={editing} onDone={() => setEditing(false)} /><div className="welcome-t">{back}{theme}</div></div>;
+    return <div className="welcome welcome-agent"><Mark size={44} /><AgentSetup agent={agent} shell={shell} editing={editing} onDone={() => setEditing(false)} /><div className="welcome-t">{back}{theme}</div>{editing ? null : <TelemetryNote />}</div>;
   }
   return (
     <div className="welcome"><Mark size={44} /><h1>Welcome to Flash<em>Forward</em></h1>
       <p>Add your business. Flash learns it from your website, then writes posts and page fixes for you to approve.</p>
       <div className="card"><AddForm shell={shell} first /></div>
       <div className="welcome-t">{back}<button className="btn sm ghost" onClick={() => setEditing(true)}>Change or reconnect agent</button>{theme}</div>
+      {shell.S.business ? null : <TelemetryNote />}
     </div>
   );
 }
