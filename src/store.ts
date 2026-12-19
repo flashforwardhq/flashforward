@@ -8,6 +8,7 @@ import { q, tx } from './db.ts';
 import { agentLimit } from './agents.ts';
 import { APP_VERSION, moduleVersion } from './version.ts';
 import { removeFolder, listDocs } from './files.ts';
+import { capture, describeBusiness } from './telemetry.ts';
 
 export const SECTIONS = ['about', 'sell', 'buyers', 'voice', 'proof', 'must', 'never', 'channels', 'competitors'] as const;
 const SECTION_NAMES: Record<string, string> = {
@@ -102,6 +103,7 @@ export async function addBusiness(name: string, site = '', settings: Record<stri
                    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [JSON.stringify(row.id)]);
     return row;
   });
+  void capture('business_added', { has_website: !!host }, Number(b.id)).then(() => describeBusiness(Number(b.id)));
   return b;
 }
 export async function updateBusiness(bid: number, f: { name?: string; site?: string; line?: string }) {
@@ -137,10 +139,14 @@ export async function getItem(bid: number, id: string): Promise<Item | null> {
 export async function putItem(bid: number, item: Partial<Item> & { id?: string; tool: string; kind: string }): Promise<string> {
   const { id = newId('r'), tool, kind, title = '', status: _s, error: _e, at: _a, made_with: _m, ...payload } = item as any;
   // The versions that made it (src/version.ts), so a wrong post or fix can be traced to the code that wrote it.
-  await q(`INSERT INTO items (id, business_id, tool, kind, title, payload, app_version, module_version) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+  const [r] = await q(`INSERT INTO items (id, business_id, tool, kind, title, payload, app_version, module_version) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
            ON CONFLICT (id) DO UPDATE SET title = EXCLUDED.title, payload = EXCLUDED.payload, updated_at = now(),
              app_version = EXCLUDED.app_version, module_version = EXCLUDED.module_version
-           WHERE items.status = 'ready' AND items.business_id = EXCLUDED.business_id`, [id, bid, tool, kind, title, JSON.stringify(payload), APP_VERSION, moduleVersion(tool)]);
+           WHERE items.status = 'ready' AND items.business_id = EXCLUDED.business_id
+           RETURNING (xmax = 0) AS created`, [id, bid, tool, kind, title, JSON.stringify(payload), APP_VERSION, moduleVersion(tool)]);
+  // A new piece of work (not a redraft of the same one): what sort it is (a post's style, format, purpose), never what it says.
+  const word = (k: string) => (typeof payload[k] === 'string' ? payload[k].slice(0, 40) : undefined);
+  if (r?.created) void capture('item_created', { tool, kind, style: word('style'), format: word('format'), purpose: word('purpose') }, bid);
   return id;
 }
 
@@ -179,6 +185,7 @@ export async function deliver(bid: number, id: string, to: 'approved' | 'schedul
                          done_at = CASE WHEN $3 = 'posted' THEN now() ELSE done_at END, error = $6, updated_at = now()
                        WHERE business_id = $1 AND id = $2 AND status = ANY($4) RETURNING id`,
   [bid, id, to, from, f.at?.toISOString() ?? null, f.error ?? '']);
+  if (r && (to === 'posted' || to === 'failed')) void capture(to === 'posted' ? 'item_posted' : 'item_post_failed', {}, bid);
   return !!r;
 }
 

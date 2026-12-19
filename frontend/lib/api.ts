@@ -47,6 +47,10 @@ export const setAgentEffort = (effort: Effort, revision: string): Promise<AgentS
 export const configureChrome = (action: 'check' | 'skip' | 'open', revision: string): Promise<AgentState> => call('/api/agent', { action, revision });
 // The safety net (app 1.9.0, src/doctor.ts): every check of this Mac, the support report, an error the owner met.
 export type DoctorCheck = { id: string; label: string; status: 'ok' | 'warn' | 'fail' | 'info'; note: string; fix?: string };
+/** Usage the FlashForward team sees (app 1.18.0, src/telemetry.ts): on unless the owner turns it off. */
+export type Telemetry = { on: boolean; setting: boolean; envOff: boolean };
+export const telemetry = (): Promise<Telemetry> => call('/api/telemetry');
+export const setTelemetry = (on: boolean): Promise<Telemetry> => call('/api/telemetry', { on });
 export const doctor = (): Promise<{ checks: DoctorCheck[] }> => call(`/api/doctor${bid ? `?business=${bid}` : ''}`);
 export const supportReport = (): Promise<{ text: string }> => call(`/api/doctor/report${bid ? `?business=${bid}` : ''}`);
 export const noteProblem = (p: { place: string; message: string; code?: string; asked?: boolean }): Promise<{ id: number }> => call('/api/problems', { ...p, business: bid || null });

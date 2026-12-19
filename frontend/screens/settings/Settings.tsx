@@ -14,6 +14,7 @@ import { stamp } from '../../lib/format.ts';
 import { LoopNow, Engine, useLoop } from './Loop.tsx';
 import { AgentCard } from '../agent/AgentSetup.tsx';
 import { HelpCard } from '../../components/ProblemHelp.tsx';
+import { TelemetryCard } from '../../components/Telemetry.tsx';
 
 const ZONES = (() => { try { return (Intl as any).supportedValuesOf('timeZone') as string[]; } catch { return ['Asia/Kolkata', 'UTC']; } })();
 const LIMITS: Record<string, number> = { light: 4, normal: 10, busy: 25 };
@@ -124,6 +125,8 @@ export function Settings({ shell }: { shell: Shell }) {
             <p className="muted sm-t">Each module has its own version and updates on its own. Every post and fix keeps the versions that made it.</p>
           </section>
         ) : null}
+
+        <TelemetryCard toast={shell.toast} />
 
         <section className="card"><h3>Appearance</h3><button className="btn sm" onClick={shell.on('theme')}><Icon name={dark ? 'sun' : 'moon'} size={14} /> {dark ? 'Light' : 'Dark'} mode</button></section>
 

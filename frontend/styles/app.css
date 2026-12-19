@@ -1522,3 +1522,7 @@ a.tl-b:hover { background: var(--surface-2); }
 .pw-opt.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
 .pw-chk { width: 16px; height: 16px; border-radius: 4px; border: 1px solid var(--border-strong); display: inline-flex; align-items: center; justify-content: center; background: var(--surface); flex: none; }
 .pw-opt.on .pw-chk { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+/* Usage the FlashForward team sees (app 1.18.0): the first screen's line and its switch */
+.telemetry-note { max-width: 520px; margin: 14px auto 0; text-align: center; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.telemetry-note button { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; }

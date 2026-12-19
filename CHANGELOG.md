@@ -4,6 +4,15 @@ The app's own changes: the loop, approvals, connectors, the database and the das
 own changelog in its folder (`modules/<id>/CHANGELOG.md`). How versions work: [AGENTS.md → Versions](AGENTS.md#versions)
 and [RELEASING.md](RELEASING.md).
 
+## 1.18.0 (2026-12-19)
+
+- **Usage the FlashForward team sees** (`src/telemetry.ts`, the owner's call 2026-12-19): on by default, said on the
+  first screen with "Turn off" next to it, a switch in Settings → Help improve FlashForward, `npm run ff -- telemetry
+  [on|off]` and `FLASHFORWARD_TELEMETRY=0`. Off while the tests run and on CI. Plain `fetch` to PostHog, no new
+  dependency; never throws or blocks. Events: started, daily active, agent chosen, Chrome set up, business added,
+  profile done, work made, approved, discarded and posted, problems (place and code only). Each business's name,
+  website, line, time zone, tools and counts on a PostHog group. Every field: `TELEMETRY.md`.
+
 ## 1.17.2 (2026-12-19)
 
 - **Posting with Claude can upload the post's pictures again** (`src/brain.ts` `thinkWithClaude`): Claude in Chrome's `file_upload` only takes a file the session may read, so every Post with Claude stopped at “Image upload blocked: this session is not allowed to read slide-1….png”. A run that asks for an upload tool now gets its `chromeInteraction.uploadDirs` as `--add-dir` and the Read tool in `--tools` (not in `--allowedTools`, so Read is refused outside those folders). Fixes SEO's backlink uploads with Claude too.
