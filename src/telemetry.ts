@@ -156,7 +156,8 @@ let timer: NodeJS.Timeout | null = null;
 export function startTelemetry() {
   if (timer || envOff()) return;
   void (async () => {
-    await capture('app_started', await machine().catch(() => ({})));
+    const m = await machine().catch(() => ({}));
+    await capture('app_started', { ...m, $set: m }); // the install's details stay current from its latest start
     await daily();
   })();
   timer = setInterval(() => void daily(), 3600_000);
