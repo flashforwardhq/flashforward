@@ -17,7 +17,7 @@ people say no) and nothing after that.
 
 ## What's sent
 
-Events go to FlashForward's own [PostHog](https://posthog.com) project, hosted in the EU (`eu.i.posthog.com`). Each carries a random install id (made on the first
+Events go to FlashForward's own [PostHog](https://posthog.com) project (`us.i.posthog.com`), used for nothing else. Each carries a random install id (made on the first
 start and kept in your database), the app's version and `app_surface: flashforward`. PostHog's location lookup from
 your IP address is turned off for every event. Where you are comes from the time zone you chose.
 
