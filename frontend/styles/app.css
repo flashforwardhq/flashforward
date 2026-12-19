@@ -1233,6 +1233,8 @@ a.tl-b:hover { background: var(--surface-2); }
 .r-ww { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 4px 0 0; font-size: 14.5px; }
 .r-ww dt { color: var(--text-3); font-weight: 600; }
 .r-ww dd { margin: 0; }
+.r-when { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.r-when .in { width: auto; padding: 3px 8px; font-size: 14px; }
 /* The first slide sits at the top right of the panel; the words keep clear of it. */
 .item:has(> .r-thumb) { position: relative; min-height: 340px; }
 .item:has(> .r-thumb) > :not(.item-h):not(.actions):not(.r-thumb) { margin-right: 228px; }

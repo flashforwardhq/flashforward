@@ -8,6 +8,7 @@ How to add one: date, the decision in plain words, **Why**, and where it's built
 
 ## 2026-12-19
 
+- **A post's day and time can be changed in Ready for you, before it's approved**: the same day and time as its calendar day (changing one changes the other), never the Plan's default times. Changing it after approval (cancel and rebook) and quick picks (Tonight, Tomorrow) are later. **Why:** the time was only changeable from the calendar's drawer, so the owner couldn't set it where they approve. *Built: app 1.18.1.*
 - **FlashForward shares usage with the team, on by default:** the business's name, website, one-line description and
   time zone, which tools are on, counts of work made, approved and posted, versions, OS, agent CLI, setup steps and
   error codes, to PostHog. Never what posts, facts or chats say, keys, emails or error messages. The first screen says
