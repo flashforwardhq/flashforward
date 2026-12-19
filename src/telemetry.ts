@@ -12,6 +12,7 @@ import { arch, platform, release } from 'node:os';
 import { q } from './db.ts';
 import { APP_VERSION, MODULES } from './version.ts';
 import { chosenBrowser } from './browser-app.ts';
+import { config } from './config.ts';
 
 // FlashForward's own PostHog organization and project (US), shared with nothing else. A project key can only send
 // events, so it's safe in public code. Empty = nothing is sent.
@@ -129,7 +130,9 @@ async function machine() {
     os: platform(), os_release: release(), arch: arch(), node: process.version,
     agent: agent.id ?? '', agent_version: agent.version ?? '', chrome: agent.browser ?? '', browser: chosenBrowser() ?? '',
     modules: Object.fromEntries(MODULES.map((m) => [m.id, m.version])),
-    dev: process.execArgv.some((x) => x.startsWith('--watch')),
+    // The team's own machines: `npm run dev` (Node's watch mode runs the app in a child marked WATCH_REPORT_DEPENDENCIES)
+    // or FF_DEBUG=1 in .env. The dashboard filters these out.
+    dev: config.debug || !!process.env.WATCH_REPORT_DEPENDENCIES || process.execArgv.some((x) => x.startsWith('--watch')),
   };
 }
 

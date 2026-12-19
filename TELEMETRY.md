@@ -23,7 +23,7 @@ your IP address is turned off for every event. Where you are comes from the time
 
 | Event | When | What it carries |
 |---|---|---|
-| `app_started` | FlashForward starts | OS and its version, CPU type, Node version, agent CLI and its version, Chrome or Edge, whether Chrome is connected, each module's version, whether it's `npm run dev` |
+| `app_started` | FlashForward starts | OS and its version, CPU type, Node version, agent CLI and its version, Chrome or Edge, whether Chrome is connected, each module's version, whether it's `npm run dev` or `FF_DEBUG=1` (the team's own machines) |
 | `daily_active` | once a day while it runs | the same as `app_started`, plus how many businesses and their names and websites |
 | `agent_chosen` | you pick or reconnect the agent CLI | which one, its version, the model you picked |
 | `chrome_setup` | you connect Chrome or put it off | which agent, `connected` or `skipped` |
