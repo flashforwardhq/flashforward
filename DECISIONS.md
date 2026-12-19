@@ -14,7 +14,7 @@ How to add one: date, the decision in plain words, **Why**, and where it's built
   so with "Turn off" next to it; Settings has the switch; `ff telemetry off` and `FLASHFORWARD_TELEMETRY=0` too. Every
   field is in `TELEMETRY.md`. **Why:** people are cloning it and we couldn't tell whether anyone gets it running, where
   they get stuck or what they use it for. Said on screen, not only in the README, because most owners never read it.
-  It goes to FlashForward's own PostHog project (EU region), shared with no other product. *Built: app 1.18.0.*
+  It goes to FlashForward's own PostHog organization (US region), shared with no other product. *Built: app 1.18.0.*
 
 ## 2026-12-18
 

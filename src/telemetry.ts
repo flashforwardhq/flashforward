@@ -13,10 +13,10 @@ import { q } from './db.ts';
 import { APP_VERSION, MODULES } from './version.ts';
 import { chosenBrowser } from './browser-app.ts';
 
-// FlashForward's own PostHog project (EU), shared with nothing else. A project key can only send events, so it's safe
-// in public code. Empty = nothing is sent.
-const KEY = '';
-const HOST = 'https://eu.i.posthog.com';
+// FlashForward's own PostHog organization and project (US), shared with nothing else. A project key can only send
+// events, so it's safe in public code. Empty = nothing is sent.
+const KEY = 'phc_mQivw35hJtoL6F7MEvqeE9sWy6DVk9yVw4asbmNk3ffj';
+const HOST = 'https://us.i.posthog.com';
 const SURFACE = 'flashforward';
 
 type State = { on: boolean; id: string; day?: string };
