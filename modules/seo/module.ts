@@ -28,7 +28,7 @@
 //
 // plan() below decides what's due each heartbeat: the first audit then Sunday night; research after the first audit then
 // every month; Search Console every night; the AI answers every 3 days after 19:00; and the next
-// Game plan task whose time has come (owner questions first, up to 10 a day; Flash's own work 4 a day: lib/store.ts).
+// Game plan task whose 15-minute slot has arrived (lib/store.ts).
 //
 // The connected browser reads reports and downloads their exports. Keyword Planner setup only navigates and selects
 // an Ads account. The later volume read enters the requested keywords.
@@ -41,16 +41,16 @@ import { checkChromeNow, chromeFailed, withDownloadChallenge } from '../../src/a
 import { chooseFolder } from '../../src/choose-folder.ts';
 import { chainState, chromeChain, saveAsMessage } from '../../src/chrome-doctor.ts';
 import type { ThinkOptions, ThinkResult } from '../../src/brain.ts';
-import { startNow, loopState, enqueue, nudge } from '../../src/heartbeat.ts';
+import { usedToday, startNow, loopState, enqueue, nudge } from '../../src/heartbeat.ts';
 import * as store from '../../src/store.ts';
 import { runSummarize, unsummed } from './lib/summary.ts';
 import { seoFollowUp, asksBack } from './lib/followup.ts';
 import { startFollowUp } from '../../src/followup.ts';
 import { q } from '../../src/db.ts';
 import { firstRun, RETRY_HOUR, FAIL_DAYS } from '../../src/first-run.ts';
-import { businessLoop, inQuiet } from '../../src/loop-settings.ts';
+import { businessLoop, inQuiet, startOfDay } from '../../src/loop-settings.ts';
 import { brokenId, connectId } from '../../src/chrome-tasks.ts';
-import { nextDay, nextUp, type Routine } from './lib/next-up.ts';
+import { nextDay, nextUp, taskTime, type Routine } from './lib/next-up.ts';
 import { firstPass, REPORT_PASS, passRows, passNext, FIX_SIGNALS, stuckText, type PassStep } from './lib/first-pass.ts';
 import { runFirstReport } from './lib/first-report.ts';
 import { secretOf, disconnect } from '../../src/connectors.ts';
@@ -70,14 +70,17 @@ import { byCheck, CHECKS } from './lib/checks.ts';
 import * as data from './lib/data.ts';
 import { runResearch, proposeQuestions, runSeeds, runPlannerPart, runSerpPart, type PlannerRead } from './lib/research.ts';
 import { runAiCheck, aiSource, aiCheckDue } from './lib/ai-check.ts';
-import { runTask, answerTask, itemFeedback, newPageWaits } from './lib/work.ts';
+import { runTask, answerTask, itemFeedback, newPageWaits, handOffDue } from './lib/work.ts';
 import * as dl from './lib/downloads.ts';
 import { combineGscExports, GSC_ZIP_LIMIT, gscExportName, readGscExport } from './lib/gsc-export.ts';
 import { accountChoices, checkDedicatedPlanner, plannerUrl, PLANNER_URL, showPlannerTab,
   plannerProfile, rememberedPlanner, type Chosen, type PlannerAccount, type PlannerProfile, type PlannerState } from './lib/planner.ts';
 import { connectPlanner, lookPrompt, ownerChoice, REPORT_SCHEMA, type Look } from './lib/planner-account.ts';
 import { ADS_SETUP_PHASES, adsSetupNote, adsSetupPhase, plannerFileProblem, type AdsSetupPhase } from './lib/ads-setup.ts';
-import { publishFixes, verifyLive, undoFix, toPublish, BLOCK_TASK, unblockChat, deployChat } from './lib/publish.ts';
+import { runPreviews, openPreview, unpictured } from './lib/preview.ts';
+import { keepCopies } from './lib/preview-build.ts';
+import { draftKey } from './lib/readable.ts';
+import { publishFixes, publishNow as mayPublish, bookTogether, togetherAt, TOGETHER_MIN, verifyLive, undoFix, BLOCK_TASK, unblockChat, deployChat } from './lib/publish.ts';
 import { runRankWatch, rankHistory, weekOf } from './lib/ranks.ts';
 import * as idx from './lib/indexing.ts';
 import { chromeIndexing } from './lib/indexing-chrome.ts';
@@ -85,6 +88,7 @@ import { judgeChanges, pageChanges, backfill, holdWaiting, fillBaselines } from 
 import { runStudy } from './lib/study.ts';
 import { runReview } from './lib/review.ts';
 import * as trust from './lib/trust.ts';
+import { settleByline, isBylineAsk } from './lib/byline.ts';
 import * as bl from './lib/backlinks.ts';
 import * as robot from './lib/robot.ts';
 
@@ -101,14 +105,15 @@ async function publishState(bid: number, site: S.Site) {
                         WHERE business_id = $1 AND tool = 'seo' AND kind = 'fix' AND status IN ('approved', 'scheduled', 'posted', 'failed') ORDER BY decided_at DESC LIMIT 50`, [bid]);
   const [bt] = await q(`SELECT 1 FROM tasks WHERE business_id = $1 AND id = $2 AND status <> 'done'`, [bid, BLOCK_TASK(bid)]);
   const blockedNow = !!bt;
-  return { paused: site.publish_paused, mode: site.publish, repo: site.repo, blocked: blockedNow, running: !!(await S.stepRunning(bid, 'publish')),
-    waiting: rows.filter((r) => r.status === 'approved' || (r.status === 'failed' && ['error', 'retry'].includes(r.publish?.status ?? ''))).map((r) => ({ id: r.id, page: r.page })),
+  const at = site.publish && !site.publish_paused ? await togetherAt(bid, site) : null; // approved changes going live together (1.23.0)
+  return { paused: site.publish_paused, every: site.publish_every, at, mode: site.publish, repo: site.repo, blocked: blockedNow, running: !!(await S.publishBusy(bid)),
+    waiting: rows.filter((r) => r.status === 'approved' || (r.status === 'failed' && ['error', 'retry'].includes(r.publish?.status ?? ''))).map((r) => ({ id: r.id, page: r.page, approved: r.status === 'approved' })),
     checking: rows.filter((r) => r.status === 'posted' && r.live?.status === 'pending').map((r) => ({ id: r.id, page: r.page, next: r.live.next })),
     failed: rows.filter((r) => r.status === 'failed').map((r) => ({ id: r.id, page: r.page, why: r.publish?.why ?? r.error })),
     // Each Game plan task's publishing stage, for its row: publishing, checking live, or needs you.
     byTask: Object.fromEntries([...new Set(rows.map((r) => r.task).filter(Boolean))].map((t) => {
       const mine = rows.filter((r) => r.task === t);
-      return [t, mine.some((r) => r.status === 'posted' && r.live?.status === 'pending' && r.live?.deploy === 'blocked') ? 'deployblock' : blockedNow && mine.some((r) => ['approved', 'scheduled', 'failed'].includes(r.status)) ? 'pubblock' : mine.some((r) => r.status === 'failed') ? 'pubfail' : mine.some((r) => ['approved', 'scheduled'].includes(r.status)) ? 'publishing' : mine.some((r) => r.status === 'posted' && r.live?.status === 'pending') ? 'checking' : ''];
+      return [t, mine.some((r) => r.status === 'posted' && r.live?.status === 'pending' && r.live?.deploy === 'blocked') ? 'deployblock' : blockedNow && mine.some((r) => ['approved', 'scheduled', 'failed'].includes(r.status)) ? 'pubblock' : mine.some((r) => r.status === 'failed') ? 'pubfail' : at && mine.some((r) => r.status === 'approved') ? 'pubwait' : mine.some((r) => ['approved', 'scheduled'].includes(r.status)) ? 'publishing' : mine.some((r) => r.status === 'posted' && r.live?.status === 'pending') ? 'checking' : ''];
     }).filter(([, v]) => v)),
     live: rows.filter((r) => r.status === 'posted').map((r) => ({ id: r.id, page: r.page, live: r.live?.status ?? '', commit: r.publish?.commit ?? '', mode: r.publish?.mode ?? '', at: r.publish?.at ?? '' })) };
 }
@@ -444,19 +449,47 @@ async function upNext(bid: number, site: S.Site, pass: Awaited<ReturnType<typeof
   const [loop, biz, rows, questions, conn] = await Promise.all([loopState(bid), store.getBusinessRow(bid),
     q(`SELECT step, status, run_at, why, input FROM runs WHERE business_id = $1 AND tool = 'seo' AND status IN ('queued', 'running') ORDER BY run_at, id`, [bid]),
     S.liveQuestions(bid), data.connected(bid)]);
-  if (!loop) return [];
+  if (!loop) return { up: [], scheduleNote: '' };
   const jobs = rows.map((r: any) => {
     const t = r.step === 'work_task' ? plan.find((x) => Number(x.id) === Number(r.input?.task)) : null;
     return { step: r.step, status: r.status, run_at: r.run_at, now: r.input?.now === true || !!seo.steps[r.step]?.anytime, thinks: !!seo.steps[r.step]?.thinks,
       title: t?.title ?? (r.step === 'publish' ? 'Publish the changes you approved' : r.step === 'verify_live' ? 'Check your changes on the live site' : S.stepWords(r.step)),
       detail: t ? 'Game plan' : r.why === 'You asked' ? 'You started it' : r.why, task: t ? Number(t.id) : undefined };
   });
+  const left = new Set((pass && !pass.reportAt ? pass.steps : []).filter(r => r.status !== 'done').map(r => r.step));
+  const routines = await upcoming(bid, site, now, left, Boolean(questions.length && (conn.dataforseo || conn.treg || conn.debug_chrome)));
+  let scheduleNote = '';
+  if (biz && plan.some(t => t.status === 'todo' && !t.draft)) {
+    const budget = await gameBudget(biz, site);
+    const limit = await store.agentLimitNow();
+    const full = budget.used + budget.reserved >= budget.limit;
+    const resume = new Date(Math.max(full ? +budget.tomorrow : 0, limit ? +new Date(limit.until) : 0));
+    if (limit) scheduleNote = 'Flash is waiting for the agent usage limit to reset.';
+    else if (budget.used >= budget.limit) scheduleNote = 'Daily limit used. Agent work resumes on the next working day.';
+    else if (full) scheduleNote = 'Today’s remaining agent runs are saved for scheduled work.';
+    for (const t of plan) {
+      if (t.check_id.startsWith('backlinks:') || t.check_id.startsWith('followup:')) continue;
+      const job = jobs.find(j => j.task === Number(t.id));
+      if (job?.now && job.status === 'queued' && new Date(job.run_at) > now) {
+        t.schedule = { title: t.title, detail: 'Game plan', state: 'timed', at: new Date(job.run_at).toISOString() };
+      } else if (job?.status === 'running' || job?.now) {
+        t.schedule = { title: t.title, detail: 'Game plan', state: job.status === 'running' ? 'running' : 'next' };
+      } else {
+        t.schedule = taskTime(t, { now, loop: loop.settings, used: loop.used }, resume);
+      }
+    }
+  }
+  const up = nextUp({ now, loop: loop.settings, used: loop.used, off: biz?.settings?.tools?.seo === false, jobs, pass: pass && !pass.reportAt ? pass.steps : null, passSteps: REPORT_PASS, alias: PASS_ALSO,
+    tasks: plan.filter((t) => !t.draft), publish: site.publish && !site.publish_paused ? publish : undefined, routines });
+  return { up, scheduleNote };
+}
+
+async function upcoming(bid: number, site: S.Site, now: Date, left: Set<string>, includeAI: boolean) {
   // What already ran for its week or day: the same keys plan() queues them under.
   const keys = { audit: `seo.audit:${bid}:${isoWeek()}`, rank: `seo.rank_watch:${bid}:${weekOf()}`, index: `seo.index_watch:${bid}:${weekOf()}`, review: `seo.review:${bid}:${weekOf()}`,
     study: `seo.serp_study:${bid}:${weekOf()}`, gsc: `seo.${site.gsc_via === 'key' ? 'gsc_sync' : 'gsc_chrome'}:${bid}:${today()}`, ai: `seo.ai_check:${bid}:${today()}` };
   const ran = new Set((await q(`SELECT dedupe_key AS k FROM runs WHERE business_id = $1 AND dedupe_key = ANY($2)`, [bid, Object.values(keys)])).map((r: any) => r.k));
   const lastDone = Object.fromEntries((await q(`SELECT step, max(ended_at) AS at FROM runs WHERE business_id = $1 AND tool = 'seo' AND status = 'done' GROUP BY step`, [bid])).map((r: any) => [r.step, new Date(r.at)])) as Record<string, Date>;
-  const left = new Set((pass && !pass.reportAt ? pass.steps : []).filter((r) => r.status !== 'done').map((r) => r.step));
   const routines: Routine[] = [];
   const add = (step: string, title: string, every: string, at: Date | null, after?: string) => { if (at && !left.has(step)) routines.push({ step, title, every, at, after, thinks: !!seo.steps[step]?.thinks }); };
   const monday = (d: Date) => d.getDay() === 1, sunday = (d: Date) => d.getDay() === 0, since = (d: Date, last: Date) => d.getTime() - last.getTime() > 21 * 864e5;
@@ -473,12 +506,35 @@ async function upNext(bid: number, site: S.Site, pass: Awaited<ReturnType<typeof
   if (site.url && targets && lastDone.rank_watch && lastDone.serp_study) add('serp_study', 'Competitor study', 'Every Monday', nextDay(now, 10, monday, ran.has(keys.study)), 'Ranking watch');
   if (site.url && targets && (site.first_report_at || lastDone.review)) add('review', 'Weekly review', 'Every Monday', nextDay(now, 11, monday, ran.has(keys.review)));
   if (site.gsc_property && ['key', 'chrome'].includes(site.gsc_via)) add(site.gsc_via === 'key' ? 'gsc_sync' : 'gsc_chrome', 'Search Console numbers', 'Every night', nextDay(now, 21, () => true, ran.has(keys.gsc)));
-  if (questions.length && lastDone.ai_check && (conn.dataforseo || conn.treg || conn.debug_chrome)) {
+  if (includeAI && lastDone.ai_check) {
     const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
     add('ai_check', 'AI answers check', 'Every 3 days', nextDay(now, 19, (d) => Math.round((day(d) - day(lastDone.ai_check)) / 864e5) >= 3, ran.has(keys.ai)));
   }
-  return nextUp({ now, loop: loop.settings, used: loop.used, off: biz?.settings?.tools?.seo === false, jobs, pass: pass && !pass.reportAt ? pass.steps : null, passSteps: REPORT_PASS, alias: PASS_ALSO,
-    tasks: plan.filter((t) => !t.draft), publish: site.publish && !site.publish_paused ? publish : undefined, routines });
+  return routines;
+}
+
+/** Reserve each scheduled step once, including a routine that plan() is about to queue. */
+async function gameBudget(b: { id: number; settings: Record<string, any> }, site: S.Site, planned: {step: string; key: string}[] = []) {
+  const now = new Date();
+  const loop = businessLoop(b.settings);
+  const since = startOfDay(loop.tz, now);
+  const tomorrow = startOfDay(loop.tz, new Date(+since + 36 * 3600000));
+  const used = (await usedToday([b], now)).get(Number(b.id)) ?? 0;
+  const routines = await upcoming(b.id, site, now, new Set(), false);
+  const queued = await q(`SELECT step FROM runs WHERE business_id=$1 AND tool='seo' AND status='queued' AND run_at < $2`, [b.id, tomorrow]);
+  const reserve = new Set(routines.filter(r => r.thinks && r.at < tomorrow).map(r => r.step));
+  const booked = new Set((await q('SELECT dedupe_key FROM runs WHERE business_id=$1 AND dedupe_key=ANY($2::text[])',
+    [b.id, planned.map(p => p.key)])).map(r => r.dedupe_key));
+  for (const job of [...planned.filter(p => !booked.has(p.key)), ...queued]) {
+    if (job.step !== 'work_task' && seo.steps[job.step]?.thinks) reserve.add(job.step);
+  }
+  let social = 0;
+  if (b.settings.tools?.social !== false) {
+    const [r] = await q(`SELECT count(*)::int AS used FROM runs WHERE business_id=$1 AND tool='social'
+      AND step IN ('research','ideas','write_post','study','learn') AND started_at >= $2 AND status <> 'queued'`, [b.id, since]);
+    social = Math.max(0, 2 - r.used);
+  }
+  return { used, reserved: reserve.size + social, limit: loop.dailyLimit, tomorrow };
 }
 
 // ---------------------------------------------------------------- a new site's first pass (1.16.0, owner's call 2026-12-11)
@@ -545,6 +601,23 @@ const waitRun = (r: { status: string; error?: string | null }) => r.status === '
 const limitOf = (r: { status: string; error?: string | null; at?: Date | string | null }) =>
   r.status === 'failed' ? agentLimit(String(r.error ?? ''), r.at ? new Date(r.at) : new Date())?.until ?? null : null;
 const agentName = (error: unknown) => /\bCodex\b/i.test(String(error)) ? 'Codex' : /Antigravity/i.test(String(error)) ? 'Antigravity' : 'Claude Code';
+// Both entry points use the last completed attempt as the queue generation, even if they race.
+const taskKey = (bid: number, task: number, last: unknown) => `seo.task:${bid}:${task}:after:${last ?? 0}`;
+async function startGameTask(bid: number, task: number, title: string) {
+  const [last] = await q(`SELECT id, status FROM runs WHERE business_id=$1 AND tool='seo' AND step='work_task'
+    AND input->>'task'=$2 ORDER BY id DESC LIMIT 1`, [bid, String(task)]);
+  const key = taskKey(bid, task, last?.id);
+  let run = last?.status === 'queued' || last?.status === 'running' ? last.id : undefined;
+  if (!run) {
+    run = await enqueue('seo', { step: 'work_task', business: bid, key, input: { task, now: true },
+      maxAttempts: 1, why: `You started “${title}”` });
+    if (!run) run = (await q('SELECT id FROM runs WHERE dedupe_key=$1', [key]))[0]?.id;
+  }
+  await q(`UPDATE runs SET input=input || '{"now":true}'::jsonb, run_at=now() WHERE id=$1 AND status='queued'`, [run]);
+  nudge();
+  return { run };
+}
+
 /** Ask SEO's plan() for one business now and queue what it says (1.18.3): when setup finishes, the first pass starts
  *  at once instead of at the loop's next plan (up to 15 minutes later). Keys keep it from queueing anything twice. */
 async function planNow(bid: number) {
@@ -618,7 +691,7 @@ const everDone = async (bid: number, step: string) =>
 export const seo: Tool = {
   id: 'seo', name: 'SEO & AEO',
   // This module's version: bump it with every change here (AGENTS.md → Versions). Changes: CHANGELOG.md in this folder.
-  version: '1.20.0', requires: '1.16.2',
+  version: '1.24.0', requires: '1.16.2',
   steps: {
     google_download: {
       label: 'Checking Chrome downloads', manual: true, thinks: true, timeoutMs: 3 * 60_000,
@@ -1066,19 +1139,35 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
     // One Game plan task, at its time: Claude drafts page changes (approvals) or asks the owner (a Flash task).
     work_task: {
       label: 'Working on a Game plan task', thinks: true, manual: true, timeoutMs: 30 * 60_000,
-      run: (ctx) => runTask(ctx),
+      async run(ctx) {
+        const r = await runTask(ctx), made = (r.output as any)?.made as string[] | undefined;
+        // Their pictures next (1.24.0), so they're there when the owner opens the drafts.
+        if (made?.length) await startSeo(ctx.business!, 'preview', { items: made }, 'Pictures of the changes just drafted').catch(() => {});
+        return r;
+      },
     },
     // The short version of waiting website fixes that have none (lib/summary.ts): one Claude call for all of them.
     summarize: {
       label: 'Summing up website fixes for you', thinks: true, manual: true, timeoutMs: 8 * 60_000,
       run: (ctx) => runSummarize(ctx),
     },
+    // Before and after pictures of every website change waiting in Ready for you (1.24.0, lib/preview.ts): a private copy
+    // of the site on this computer, built with the change. No Claude; nothing is pushed.
+    preview: {
+      label: 'Picturing website changes before you approve them', manual: true, anytime: true, timeoutMs: 25 * 60_000,
+      async run(ctx) {
+        const out: any = { items: [] };
+        const ids = Array.isArray(ctx.input.items) ? ctx.input.items.map(String) : null;
+        const r = await runPreviews(ctx.business!, ids, { signal: ctx.signal, again: ctx.input.again === true, note: (t) => { out.items.push({ k: 'note', text: t }); ctx.progress(out); } });
+        return { summary: r.summary, output: { ...out, ...r } };
+      },
+    },
     // Phase 6 (lib/publish.ts): approved fixes into the site's files, one commit each, published the way Setup says.
     publish: {
       label: 'Publishing approved changes', manual: true, anytime: true, timeoutMs: 5 * 60_000,
       async run(ctx) {
         const out: any = { items: [] };
-        const r = await publishFixes(ctx.business!, (text) => { out.items.push({ k: 'note', text }); ctx.progress(out); });
+        const r = await publishFixes(ctx.business!, (text) => { out.items.push({ k: 'note', text }); ctx.progress(out); }, ctx.input.all === true);
         return { summary: r.summary, output: { ...out, ...r } };
       },
     },
@@ -1263,6 +1352,8 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
           if (next === 'check') due.push({ step: 'ai_check', why: 'AI answers check, every 3 days', key: `seo.ai_check:${b.id}:${today()}`, business: b.id, maxAttempts: 1 });
         }
       }
+      // Who signs the pages (1.22.0): one answer for the site, also one given before this version; its other cards close.
+      await settleByline(b.id);
       // A Game plan task that was dropped or finished closes its cards in Ready for you ("Do" / "Flash asks you").
       for (const t of await store.listTasks(b.id)) {
         if (t.status === 'done' || !['seo_task', 'seo_ask'].includes(String((t as any).flow)) || !(t as any).seoTask) continue;
@@ -1284,19 +1375,29 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
         await backfill(b.id); // fixes published before the change log: logged once
         await fillBaselines(b.id); // a baseline Search Console had no row for: from the next read
         await judgeChanges(b.id); // day 30 after a change went live: its verdict (phase 7)
-        await holdWaiting(b.id); // tasks whose pages are all in their 30 days wait for the first to open
+        await S.checkFailedDays(b.id);
         await S.scheduleTasks(b.id);
-        const busy = (await S.stepRunning(b.id, 'work_task')) || (await S.stepRunning(b.id, 'audit')) || (await S.stepRunning(b.id, 'research'));
+        if (!inQuiet(businessLoop(b.settings))) await handOffDue(b.id);
+        await holdWaiting(b.id); // tasks whose pages are all in their 30 days wait for the first to open
+        const busy = (await S.gameTaskBusy(b.id)) || (await S.stepRunning(b.id, 'audit')) || (await S.stepRunning(b.id, 'research'));
         // A new page waiting for its competitor brief moves aside here (plain code, no agent run), and the next is looked at.
-        let t = busy ? null : await S.dueTask(b.id);
-        for (let i = 0; t && i < 10 && (await newPageWaits(b.id, Number(t.id))); i++) t = await S.dueTask(b.id);
-        if (t) due.push({ step: 'work_task', why: `Game plan: ${t.title}`, input: { task: Number(t.id) }, key: `seo.task:${b.id}:${t.id}:${new Date(t.run_at).getTime()}`, business: b.id, maxAttempts: 1 });
+        let t = busy || inQuiet(businessLoop(b.settings)) ? null : await S.dueTask(b.id);
+        while (t && await newPageWaits(b.id, Number(t.id))) t = await S.dueTask(b.id);
+        if (t) {
+          const budget = await gameBudget(b, s, due.filter(job => job.business === b.id));
+          if (budget.used + budget.reserved >= budget.limit || await store.agentLimitNow()) t = null;
+        }
+        if (t) due.push({ step: 'work_task', why: `Game plan: ${t.title}`, input: { task: Number(t.id) }, key: taskKey(b.id, Number(t.id), t.last_job), business: b.id, maxAttempts: 1 });
       }
       // Phase 6: approving a fix is the go-ahead, so approved fixes go live (unless paused); each is checked on the live site after.
-      if (!s.publish_paused && s.publish && !(await S.stepRunning(b.id, 'publish'))) {
-        const waiting = await toPublish(b.id);
+      if (!s.publish_paused && s.publish && !(await S.publishBusy(b.id))) {
+        await bookTogether(b.id);
+        const waiting = await mayPublish(b.id, s);
         if (waiting.length) due.push({ step: 'publish', why: `${waiting.length} approved change${waiting.length > 1 ? 's' : ''} to publish`, key: `seo.publish:${b.id}:${waiting.map((i: any) => i.id).sort().join(',')}:${today()}`, business: b.id, maxAttempts: 1 });
       }
+      // Drafts with no pictures yet (1.24.0): from before this version, edited since, or drafted outside the Game plan.
+      const bare = await unpictured(b.id);
+      if (bare.length && !(await S.stepRunning(b.id, 'preview'))) due.push({ step: 'preview', why: `Pictures of ${bare.length} website change${bare.length > 1 ? 's' : ''}`, key: `seo.preview:${b.id}:${bare.map((i) => `${i.id}.${draftKey(i)}`).sort().join(',').slice(0, 400)}:${today()}`, business: b.id, maxAttempts: 1 });
       if (await S.liveCheckDue(b.id)) due.push({ step: 'verify_live', why: 'Checking published changes on the live site', key: `seo.verify_live:${b.id}:${Math.floor(Date.now() / 300_000)}`, business: b.id, maxAttempts: 1 });
       // Backlinks: sync setup task (appears once keyword study has targets), check badge fixes gone live, qualify directories, plan daily batch.
       if (s.url) {
@@ -1353,7 +1454,8 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
     const [pass, pub, history] = [await passState(bid, site), await publishState(bid, site), await S.history(bid)];
     return {
       // The Overview: what Flash does next, and the last work it finished (1.19.0).
-      up: await upNext(bid, site, pass, plan, pub), lastDone: history.filter((e) => e.done).slice(0, 5).map((e) => ({ at: e.at, ...e.done })),
+      previewing: !!(await S.stepRunning(bid, 'preview')),
+      ...await upNext(bid, site, pass, plan, pub), lastDone: history.filter((e) => e.done).slice(0, 5).map((e) => ({ at: e.at, ...e.done })),
       setup, hints: hint,
       site: { ...site, research_work: undefined, folder: site.folder.replace(homedir(), '~') },
       firstPass: pass,
@@ -1381,13 +1483,19 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
   },
 
   // The owner approved one of this tool's items (or pressed Try again on a failed one): a page fix is published at once.
-  // The approval is the go-ahead; only a pause (Game plan) makes it wait.
-  async approved(bid, item) {
+  // The approval is the go-ahead; only a pause (Game plan), or going live together with the others (1.23.0), makes it wait.
+  async approved(bid, item, opts) {
     if (item.kind === 'backlink_batch' || item.kind === 'backlink_paid') { await bl.handleBatchApproved(bid, item); return; }
     if (item.kind !== 'fix') return;
     const s = await S.getSite(bid);
     if (item.status === 'failed') await store.patchItem(bid, item.id, { publish: { ...(item.publish ?? {}), status: 'retry' } });
-    if (!s.publish_paused && s.publish && !(await S.stepRunning(bid, 'publish'))) await startSeo(bid, 'publish', {}, 'You approved a change').catch(() => {});
+    if (item.status !== 'failed' && !opts?.now && (await bookTogether(bid))) return;
+    if (!s.publish_paused && s.publish && !(await S.publishBusy(bid))) await startSeo(bid, 'publish', opts?.now ? { all: true } : {}, 'You approved a change').catch(() => {});
+  },
+  // One taken back before it went live: the others' time may move, and with none left there's nothing to publish.
+  async decided(bid, item, action) {
+    if (item.kind === 'fix') keepCopies(bid, (await store.listItems(bid, 'ready')).map((i) => i.id)); // its private copy isn't needed any more
+    if (item.kind === 'fix' && action === 'unapprove') { await store.patchItem(bid, item.id, { done: null }); await bookTogether(bid); }
   },
 
   // Ask for edits / discard with a reason on a page fix: redo now, leave that page, or try next week.
@@ -1423,9 +1531,7 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
     }
     if (item.kind !== 'fix') return fb.kind === 'edit' ? 'Noted. Flash will use it next time.' : 'Discarded.';
     const msg = await itemFeedback(bid, item, fb);
-    const id = Number(item.seoTask);
-    const [drafting] = await q(`SELECT 1 FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = 'work_task' AND status = 'running' LIMIT 1`, [bid]);
-    if (fb.next === 'redo' && id && !drafting) await startSeo(bid, 'work_task', { task: id }, 'You asked for changes').catch(() => {});
+    if (fb.next === 'redo' && item.seoTask) await planNow(bid);
     return msg;
   },
 
@@ -1476,8 +1582,18 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
       const s = await S.getSite(bid);
       if (!s.publish) throw new Error('Connect your website on Setup and choose how changes go live first.');
       await S.patchSite(bid, { publish_paused: false });
-      if (await S.stepRunning(bid, 'publish')) throw new Error('Flash is publishing right now.');
-      return { run: await startSeo(bid, 'publish', {}, 'You pressed Publish now') };
+      if (await S.publishBusy(bid)) throw new Error('Flash is publishing right now.');
+      const run = await startSeo(bid, 'publish', { all: true }, 'You pressed Publish now');
+      return { run };
+    },
+    /** Setup → Settings: each approved change right away, or everything approved together, 30 minutes after the first. */
+    async publishTogether(bid, body) {
+      const on = body.on === true || body.on === 'true';
+      await S.patchSite(bid, { publish_every: on ? TOGETHER_MIN : 0 });
+      const at = await bookTogether(bid), s = await S.getSite(bid);
+      // Switched to right away with changes waiting: they go now.
+      const run = !on && s.publish && !s.publish_paused && (await mayPublish(bid, s)).length && !(await S.publishBusy(bid)) ? await startSeo(bid, 'publish', {}, 'Approved changes go live right away now') : null;
+      return { every: on ? TOGETHER_MIN : 0, at, run };
     },
     /** The names Flash looks for in AI answers (Setup → Settings). Saving re-scores the saved answers; no engine is
      *  asked again. */
@@ -1502,8 +1618,21 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
       await S.patchSite(bid, { new_pages_month: n });
       return { n };
     },
-    async publishPause(bid) { await S.patchSite(bid, { publish_paused: true }); return { ok: true }; },
+    async publishPause(bid) { await S.patchSite(bid, { publish_paused: true }); await bookTogether(bid); return { ok: true }; },
     /** Undo one published fix: revert its commit and publish again. */
+    /** "Open the page" on a draft: the address of the private copy with the change in it, or the run that makes it. */
+    async openPreview(bid, body) {
+      const it: any = await store.getItem(bid, String(body.id ?? ''));
+      if (!it || it.tool !== 'seo' || it.kind !== 'fix' || it.status !== 'ready') throw new Error('That change isn’t waiting any more.');
+      const url = await openPreview(bid, it);
+      return url ? { url } : { run: (await S.stepRunning(bid, 'preview')) ?? await startSeo(bid, 'preview', { items: [it.id] }, 'You pressed Open the page') };
+    },
+    /** "Make them now", "Try again": the pictures of one draft. */
+    async makePreview(bid, body) {
+      const it: any = await store.getItem(bid, String(body.id ?? ''));
+      if (!it || it.tool !== 'seo' || it.kind !== 'fix' || it.status !== 'ready') throw new Error('That change isn’t waiting any more.');
+      return { run: (await S.stepRunning(bid, 'preview')) ?? await startSeo(bid, 'preview', { items: [it.id], again: true }, 'You asked for the pictures') };
+    },
     async undoFix(bid, body) { return undoFix(bid, String(body.id ?? '')); },
     /** "Try again" on a publishing task in Ready for you: publish that fix again (and check the live page again). */
     async retryFix(bid, body) {
@@ -1540,8 +1669,7 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
         return { ok: true, batch: true };
       }
       if (t.status !== 'todo') throw new Error('That task isn’t waiting to start.');
-      await S.patchTask(bid, t.id, { run_at: new Date() });
-      return { run: await startSeo(bid, 'work_task', { task: Number(t.id) }, `You started “${t.title}”`) };
+      return startGameTask(bid, Number(t.id), t.title);
     },
     /** The owner answered Flash's question (the "Flash asks you" task): the task starts again now. */
     async answerTask(bid, body) {
@@ -1555,11 +1683,16 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
         await store.setTask(bid, `t-seo-ask-${bid}-${id}`, 'done', 'You asked Flash back; it looks into it and updates you');
         return { followup: await startFollowUp(bid, { tool: 'seo', source: 'reply', comment: `Flash asked: “${t.ask.q}” The owner replied: “${answer}”`, items: [], heading: t.title, ref: { seoTask: id } }) };
       }
-      await answerTask(bid, id, answer);
-      return { run: await startSeo(bid, 'work_task', { task: id }, 'You answered Flash’s question') };
+      const r = await answerTask(bid, id, answer);
+      await planNow(bid);
+      return { ok: true, ...r };
     },
     /** The owner answered a trust question (or took Flash's recommendation). */
-    async answerTrust(bid, body) { return trust.answerTrust(bid, String(body.key ?? ''), String(body.answer ?? '')); },
+    async answerTrust(bid, body) {
+      const r = await trust.answerTrust(bid, String(body.key ?? ''), String(body.answer ?? ''));
+      if (await settleByline(bid)) await planNow(bid); // the tasks that waited to know who signs (1.22.0)
+      return r;
+    },
     /** Change an answer: the question goes back to Ready for you, with Flash's recommendation. */
     async reaskTrust(bid, body) {
       const [r] = await q(`SELECT key, question, why, recommend, choices, section FROM seo_trust WHERE business_id = $1 AND key = $2`, [bid, String(body.key ?? '')]);
@@ -1689,7 +1822,8 @@ Close your tab with tabs_close_mcp. Finish with one line: DONE. ${DATA} Write no
     /** Step 3: how approved changes go out. */
     async savePublish(bid, body) {
       if (!['live', 'pr'].includes(body.mode)) throw new Error('Choose straight to the live site, or a pull request first.');
-      await S.patchSite(bid, { publish: body.mode });
+      const first = !(await S.getSite(bid)).publish; // a new site starts with changes going live together
+      await S.patchSite(bid, { publish: body.mode, ...(first && { publish_every: TOGETHER_MIN }) });
       await syncSetup(bid);
       return { ok: true };
     },
@@ -1920,8 +2054,10 @@ export const seoReady: ReadyHookMap = {
       const r: any = await seo.routes!.answerTask(bid, { id: t.seoTask, answer });
       return r?.followup
         ? { note: 'You asked Flash back; it looks into it and updates you', text: 'That’s a question back, so I haven’t saved it as your answer. I’m looking into it now and I’ll come back with what I found and what I recommend, in Updates from Flash.' }
-        : { note: `Answered: ${answer.slice(0, 200)}`, text: 'Saved in Your business. I’m picking the task up again now; any change to your site comes back to Ready for you for your OK.' };
+        : r?.site ? { note: `Answered: ${answer.slice(0, 200)}`, text: `Saved. Every article, guide, comparison and free tool is signed this way from now on, and I won’t ask again.${r.also ? ` ${r.also} other task${r.also > 1 ? 's' : ''} asked the same: answered too.` : ''} Change it any time in SEO & AEO → Setup → Who stands behind the site. Drafts still come to Ready for you for your OK.` }
+        : { note: `Answered: ${answer.slice(0, 200)}`, text: 'Saved in Your business. Your task has priority when Flash is free; any change to your site comes back to Ready for you for your OK.' };
     },
+    hint: (t) => (isBylineAsk({ q: t.title }) ? { save: 'their answer (name and role, in their words, "answer"). It signs every article, guide, comparison and free tool from now on, so say that; if they want it for this page only, put "only this page" in the answer', saveLabel: 'Sign your pages this way' } : {}),
   },
   seo_trust: {
     async save(bid, t, answer) {
@@ -2062,7 +2198,7 @@ export const seoReady: ReadyHookMap = {
     hint: () => ({ check: 'publish that change again; the task closes once it goes through' }),
     async check(bid, t) {
       const r: any = await seo.routes!.retryFix(bid, { id: t.item });
-      const run = await S.stepRunning(bid, 'publish');
+      const run = await S.publishBusy(bid);
       if (run) return { run: Number(run), saw: 'I’m publishing it again now. It waits under With Flash meanwhile, and I’ll write here how it went.' };
       return { ok: false, saw: r?.note || 'publishing didn’t start: it may be paused in Settings, or not set up.', next: 'Check SEO & AEO → Settings → Publishing, then tell me again.' };
     },

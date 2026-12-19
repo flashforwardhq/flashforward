@@ -1,6 +1,8 @@
 // Phase 6: putting approved page fixes live, checking them on the live site, and undoing one. Plain code and git, no
 // Claude. Approving a fix is the owner's go-ahead: it starts publishing at once (or within 15 minutes, by the heartbeat),
-// unless the owner paused publishing on the Game plan. Everything is started from the dashboard; nothing from a terminal.
+// unless the owner paused publishing on the Game plan, or chose to send changes live together (1.23.0): then the first
+// approval starts a 30-minute wait, and everything approved by its end is pushed at once, still one commit a page, so
+// the host deploys once and each page can still be undone. Try again and Undo never wait. Everything is started from the dashboard; nothing from a terminal.
 //
 //   publishFixes   every approved fix not yet published: apply its exact edits to the site's files, one git commit per fix,
 //                  then publish the way Setup says:
@@ -24,6 +26,7 @@ import * as store from '../../../src/store.ts';
 import { q } from '../../../src/db.ts';
 import * as S from './store.ts';
 import { verdict, callHook, type Reason } from './deploy.ts';
+import { enqueue } from '../../../src/heartbeat.ts';
 
 const run = promisify(execFile);
 const git = async (cwd: string, ...args: string[]) => (await run('git', args, { cwd, maxBuffer: 16 << 20 })).stdout.trim();
@@ -73,6 +76,35 @@ export async function toPublish(bid: number) {
   return (await Promise.all(rows.map((r) => store.getItem(bid, r.id)))).filter(Boolean) as any[];
 }
 
+/** The wait a site gets when it sends changes live together. */
+export const TOGETHER_MIN = 30;
+/** When the approved changes go live together: the wait counts from the first one still approved, and never starts over.
+ *  Null: nothing waits (right away is on, nothing is approved, or the time has come). */
+export async function togetherAt(bid: number, site: Pick<S.Site, 'publish_every'>, now = new Date()): Promise<Date | null> {
+  if (!site.publish_every) return null;
+  const [r] = await q(`SELECT min(coalesce(decided_at, created_at)) AS first FROM items WHERE business_id = $1 AND tool = 'seo' AND kind = 'fix' AND status = 'approved'`, [bid]);
+  const at = r?.first ? new Date(new Date(r.first).getTime() + site.publish_every * 60_000) : null;
+  return at && at > now ? at : null;
+}
+/** Book the one publish for that time, or move or cancel it after a change (another approval, one taken back, a pause,
+ *  the setting). Each waiting change says when it goes live. Returns the time. */
+export async function bookTogether(bid: number): Promise<Date | null> {
+  const site = await S.getSite(bid);
+  const at = site.publish && !site.publish_paused ? await togetherAt(bid, site) : null;
+  const booked = await q(`SELECT id, run_at FROM runs WHERE business_id = $1 AND tool = 'seo' AND step = 'publish' AND status = 'queued' AND run_at > now() AND input->>'together' = 'true' ORDER BY id`, [bid]);
+  const keep = at ? booked.find((r) => +new Date(r.run_at) === +at) : null;
+  for (const r of booked) if (r !== keep) await q(`DELETE FROM runs WHERE id = $1 AND status = 'queued'`, [r.id]); // never started: nothing to remember
+  if (at && !keep) await enqueue('seo', { step: 'publish', why: 'Approved changes go live together', key: `seo.publish:${bid}:together:${at.toISOString()}`, input: { together: true }, runAt: at, business: bid, maxAttempts: 1 });
+  const done = at ? `Goes live at ${at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : null;
+  await q(`UPDATE items SET payload = payload || jsonb_build_object('done', $2::text) WHERE business_id = $1 AND tool = 'seo' AND kind = 'fix' AND status = 'approved' AND payload->>'done' IS DISTINCT FROM $2::text`, [bid, done]);
+  return at;
+}
+/** What may go out now: while approved changes wait to go together, only the ones being tried again. */
+export async function publishNow(bid: number, site: S.Site) {
+  const items = await toPublish(bid);
+  return (await togetherAt(bid, site)) ? items.filter((i) => i.status !== 'approved') : items;
+}
+
 /** The site's git repo, checked: its root, the branch checked out, the branch it pushes to. Throws a plain reason. */
 async function repoOf(folder: string) {
   if (!folder || !existsSync(folder)) throw new Error('The website’s folder isn’t connected (SEO & AEO → Setup).');
@@ -97,11 +129,14 @@ export async function freshenSite(folder: string): Promise<string> {
   } catch (e: any) { return String(e?.stderr || e?.message || e).split('\n')[0]; }
 }
 
-export async function publishFixes(bid: number, note: (t: string) => void = () => {}) {
+/** `all`: everything approved goes now ("Publish now"), without waiting for the others. */
+export async function publishFixes(bid: number, note: (t: string) => void = () => {}, all = false) {
   const site = await S.getSite(bid);
   if (site.publish_paused) throw new Error('Publishing is paused: press Resume on the SEO & AEO Game plan.');
   if (!site.publish) throw new Error('Choose how changes go live in SEO & AEO → Setup.');
-  const items = await toPublish(bid);
+  const items = all ? await toPublish(bid) : await publishNow(bid, site);
+  const later = !items.length && !all ? await bookTogether(bid) : null;
+  if (later) return { published: 0, failed: 0, summary: `Nothing to publish yet: approved changes go live together at ${later.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` };
   if (!items.length) { await unblocked(bid); return { published: 0, failed: 0, summary: 'Nothing approved is waiting to go live' }; }
   // Anything that stops publishing as a whole becomes one "Do with Flash" task (the owner sorts it out with Flash).
   const stop = async (msg: string): Promise<never> => { await blocked(bid, msg, items.length); throw new Error(msg); };
@@ -122,7 +157,7 @@ export async function publishFixes(bid: number, note: (t: string) => void = () =
   const done: { it: any; sha: string }[] = [], failed: { it: any; why: string }[] = [];
   try {
     for (const it of items) {
-      await store.deliver(bid, it.id, 'scheduled');
+      if (!(await store.deliver(bid, it.id, 'scheduled'))) continue; // the owner took it back a moment ago
       // Check every change first; write only when the whole fix applies.
       const edits = new Map<string, string>();
       let why = '';

@@ -88,3 +88,11 @@ test('a first-pass step stopped at the agent’s usage limit shows when it carri
   const fresh = passRows(REPORT_PASS, {}, new Set())[0];
   assert.deepEqual(passSays(fresh, now), { when: 'Up next', detail: 'Flash starts it at its next check, within 15 minutes' });
 });
+
+test('owner-only slots stay available while the daily agent budget is exhausted', () => {
+  const list = up({used: loop.dailyLimit, tasks: [
+    {id: 1, who:'you', title:'Confirm details',status:'todo',run_at:at(19)},
+    {id: 2, who:'flash',title:'Edit page',status:'todo',run_at:at(19,15)},
+  ]});
+  assert.deepEqual(list.map(row => upWhen(row,now)), ['Today 19:00','Tomorrow 07:00']);
+});

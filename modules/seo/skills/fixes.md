@@ -8,6 +8,12 @@ like pull their text from data files, content collections, JSON or a CMS export.
 sentence you can see on the live page and edit it where it is written. Never edit built output (`dist/`, `.next/`,
 `build/`, `node_modules/`).
 
+**Only the public part.** You change what visitors and Google see: pages, their text and data, shared layouts, the
+sitemap, robots.txt, redirects. Never server code (an `api/` or `functions/` folder, route handlers, middleware),
+private settings (`.env`, keys), the package files, or anything behind a login (login, account, admin, dashboard): a
+change there is dropped. The owner sees a picture of every page before and after, and the site is built with your
+change first, so make sure it still builds.
+
 **Each change is an exact replacement.** `before` is copied character for character from the file (enough of it to be
 found once and only once); `after` is the same text with the change made. Keep the file's own quoting, escaping and
 markup. One change per field per page. Don't reformat or reorder anything else.
@@ -49,7 +55,8 @@ have"). Never copy a competitor's sentence; write ours.
 - *Bylines.* Follow how the owner chose to sign pages: a real person (their name, role and a line on why they know the
   topic, linked to an author or About page), the company (its name, linked to the About page), or none. Put the byline
   in the layout or template articles share, once, and add the same author to the page's Article / BlogPosting structured
-  data as a Person (or Organization) with a `url`, and `sameAs` for the profiles the owner gave. No answer yet: ASK.
+  data as a Person (or Organization) with a `url`, and `sameAs` for the profiles the owner gave. No answer yet: ASK
+  once, with "key": "byline" (it's for the whole site). Already answered: use it, never ask again.
 - *Dates.* A visible "Last updated" date and `datePublished` / `dateModified` in the structured data, the same date in
   both. Change the date only when the content really changes in the same draft; never to look fresh.
 - *Comparisons.* Every "best", "vs" or "alternatives" page has a short "How we compared" section: the criteria, where

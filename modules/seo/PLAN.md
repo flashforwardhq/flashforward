@@ -296,9 +296,8 @@ DataForSEO only (store, drafts, discard, scoring); test data cleared. Research a
 
 
 **Phase 5 status (2026-11-27): built, first real run due 28 Nov 10:00.** Flash works the Game plan. Every open task gets
-a time (`run_at`, migration `*_seo_task_work.sql`): as soon as possible, not on its due week (changed 2026-11-27): tasks that need
-the owner first, up to 10 a day from 10:00, 20 minutes apart; then Flash's own tasks, 4 a day (14:00–17:00), high impact
-first. An audit re-times every task Flash hasn't started. `plan()` picks the next task whose time has come, one at a time, never during an audit or
+a time (`run_at`). Since 1.21.0, all tasks share 15-minute slots starting when quiet hours end, in plan order.
+`plan()` picks the next task whose time has come, one at a time, never during an audit or
 research; "Start now" in the task's Details starts it at once. `seo.work_task` (`seo/work.ts`, skill `fixes.md`):
 Claude reads the site's folder read-only (new `dirs` option in `brain.ts` → `--add-dir`, tools Read/Grep/Glob) and
 either asks the owner one question (a Flash task `seo_ask` in Ready for you; the answer is kept on the task and in Your

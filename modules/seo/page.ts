@@ -21,6 +21,8 @@ import { flashNow, upWhen, type Up } from './lib/up-when.ts';
 import { RANGES_NOTE } from './lib/ads-setup.ts';
 import { taskFlows } from './page-tasks.ts';
 import { backlinksTab, backlinkSettingsCard, backlinkPreviews, backlinkFlows, backlinkActions } from './page-backlinks.ts';
+import { readable } from './lib/readable.ts';
+import { hasText, previewTop, previewRows, previewActions } from './page-preview.ts';
 import './page.css';
 
 // The pages' own state. It lives only in the browser, like the prototype's.
@@ -121,7 +123,7 @@ function trustCard() {
 const auditNote = () => D?.health?.at ? `Audited ${esc(auditWhen())} · next on Sunday` : '';
 
 const PST: Record<string, [string, string]> = { draft: ['Waiting for your OK', 'c-yellow'], todo: ['To do', 'c-gray'], doing: ['In progress', 'c-blue'], you: ['Waiting on you', 'c-yellow'], done: ['Done', 'c-green'], dropped: ['Dropped', 'c-gray'],
-  publishing: ['Publishing', 'c-blue'], checking: ['Checking live', 'c-blue'], pubfail: ['Needs you', 'c-yellow'], pubblock: ['Blocked: needs you', 'c-yellow'], deployblock: ['Not live: deploy blocked', 'c-yellow'] };
+  pubwait: ['Goes live soon', 'c-blue'], publishing: ['Publishing', 'c-blue'], checking: ['Checking live', 'c-blue'], pubfail: ['Needs you', 'c-yellow'], pubblock: ['Blocked: needs you', 'c-yellow'], deployblock: ['Not live: deploy blocked', 'c-yellow'] };
 const dayName = (iso: string) => { const d = new Date(`${iso}T12:00:00`); const t = new Date(); t.setHours(12, 0, 0, 0);
   const n = Math.round((d.getTime() - t.getTime()) / 86400000);
   return n < 0 ? `Was due ${d.getDate()} ${MON[d.getMonth()]}` : n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : `${d.toLocaleDateString('en-GB', { weekday: 'short' })} ${d.getDate()} ${MON[d.getMonth()]}`; };
@@ -138,8 +140,8 @@ function planRows(): any[] {
     const local = at ? `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}` : '';
     const time = at ? at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '';
     return { id: t.id, what: t.title, why: t.why, who: t.who, impact: t.impact, pages: t.pages, steps: t.steps, proof: t.proof, kind: t.kind, draft: t.draft, item: t.item_id, note: t.note,
-      when: pub === 'pubfail' || pub === 'pubblock' || pub === 'deployblock' ? 'When you’ve looked' : pub ? 'Now' : t.status === 'doing' ? 'Now' : t.status === 'you' ? 'When you’ve replied'
-        : at ? `${dayName(local)}, ${time}` : t.due ? dayName(t.due) : 'No date',
+      when: pub === 'pubfail' || pub === 'pubblock' || pub === 'deployblock' ? 'When you’ve looked' : pub === 'pubwait' && D?.publish?.at ? `Today, ${clock(D.publish.at)}` : pub ? 'Now' : t.status === 'doing' ? 'Now' : t.status === 'you' ? 'When you’ve replied'
+        : t.schedule ? upWhen(t.schedule) : at ? `${dayName(local)}, ${time}` : t.due ? dayName(t.due) : 'No date',
       st, week: !t.due || new Date(`${t.due}T12:00:00`) <= eow };
   });
 }
@@ -413,6 +415,7 @@ function introOverview(): string {
   const now = flashNow(S?.activity ?? [], { paused: !!paused, job: up.find((x) => x.state === 'running')?.title, cap: S?.dailyCap, limit: S?.agentLimit });
   const snapshotCard = `<section class="card">
     <div class="ov-day-title"><h3>Flash’s to-do list</h3><div class="status ${now.tone}" title="${esc(`${now.head} · ${now.text}`)}"><i></i><b>${esc(now.head)}</b><span>${esc(now.text)}</span></div></div>
+    ${scheduleNotice()}
     <div class="ov-day">
       <div class="ov-day-col">
         ${head('What Flash will do next', 'The next 5 jobs, and when each one starts', 'plan', 'See full Game plan')}
@@ -570,7 +573,7 @@ function introOverview(): string {
     </a>`).join('')}</div>
   </section>`;
 
-  return `${D?.running ? auditBar('overview') : ''}${pendingCard}${snapshotCard}${whatWeDo}${guide}`;
+  return `${D?.running ? auditBar('overview') : ''}${togetherNotice()}${pendingCard}${snapshotCard}${whatWeDo}${guide}`;
 }
 
 function analyticsTab() {
@@ -600,6 +603,18 @@ function firstPassPlan(): string {
     <section><div class="sec-h"><h2>The first pass</h2><span class="muted sm-t">Each step starts when the one before it is done</span></div>
       <div class="card nx-list"><div class="nx nx-h"><span>Step</span><span>Who</span><span>When</span><span>Status</span></div>${F.steps.map(row).join('')}</div></section>`;
 }
+const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+/** Approved changes waiting to go live together (1.23.0): when, which, and Publish now. */
+function togetherNotice() {
+  const P = D?.publish, w: any[] = (P?.waiting ?? []).filter((x: any) => x.approved);
+  if (!P?.at || !w.length) return '';
+  const names = w.slice(0, 4).map((x) => esc(x.page || 'a change')).join(', ');
+  return `<section class="card an-live au-ask">${icon('clock', 14)}<div class="grow"><b>${w.length} approved change${w.length > 1 ? 's go' : ' goes'} live at ${clock(P.at)}${w.length > 1 ? ', together' : ''}.</b> ${names}${w.length > 4 ? ` and ${w.length - 4} more` : ''}. Anything else you approve before then goes too. <a href="#/ready">Take one back</a> in Ready for you → History.</div><button class="btn sm primary" data-act="seoPublishNow" data-arg="now">Publish now</button></section>`;
+}
+function scheduleNotice() {
+  return D?.scheduleNote ? `<p class="muted sm-t">${esc(D.scheduleNote)}</p>` : '';
+}
+
 function plan() {
   const pass = firstPassPlan();
   if (pass) return pass;
@@ -637,7 +652,7 @@ function plan() {
       <div class="card nx-list">${head}${shown.map(row).join('')}
         ${left ? `<button class="nx-more" data-act="seoPlanMore">Show ${Math.min(10, left)} more <span class="muted">· ${left} left</span></button>` : ''}</div></section>` : '';
   const note = `<p class="muted sm-t ch-note">Flash audits every Sunday night and adds new tasks from what it finds; a task closes by itself when its check passes. Last audit: ${esc(auditWhen())}.</p>`;
-  return `${auditBar('plan')}${ask}${week}${next}${note}`;
+  return `${auditBar('plan')}${togetherNotice()}${scheduleNotice()}${ask}${week}${next}${note}`;
 }
 
 // What a piece of Game plan work is, step by step, in plain words. Built from the kind of work it is.
@@ -846,7 +861,9 @@ function settingsSection(c: ViewCtx): string {
         : `<p class="muted sm-t">Connect your website above first, so approved changes can go live.</p>`}
       ${site.source && site.publish ? `<div class="li-row pub-set"><div class="grow"><b>${D?.publish?.paused ? 'Publishing is paused' : 'Approved changes publish by themselves'}</b>
         <span>${D?.publish?.paused ? `${D.publish.waiting.length ? `${D.publish.waiting.length} approved change${D.publish.waiting.length > 1 ? 's wait' : ' waits'}` : 'Changes you approve wait'} until you resume` : 'Approving a fix is the go-ahead. Flash checks the live page after, and you can undo any change from History'}</span></div>
-        <button class="btn sm${D?.publish?.paused ? ' primary' : ''}" data-act="${D?.publish?.paused ? 'seoPublishNow' : 'seoPublishPause'}">${D?.publish?.paused ? 'Resume' : 'Pause'}</button></div>` : ''}    </section>
+        <button class="btn sm${D?.publish?.paused ? ' primary' : ''}" data-act="${D?.publish?.paused ? 'seoPublishNow' : 'seoPublishPause'}">${D?.publish?.paused ? 'Resume' : 'Pause'}</button></div>
+      <div class="li-row pub-set"><div class="grow"><b>When approved changes go out</b><span>${D?.publish?.every ? `Everything you approve within ${D.publish.every} minutes of the first goes out in one push, so your host deploys once. Each page keeps its own commit, so you can still undo one` : 'Each change goes out as soon as you approve it. Going together means fewer deploys on your host'}</span></div>
+        <select class="inp" style="width:auto" data-change="seoTogether" aria-label="When approved changes go out"><option value="false"${D?.publish?.every ? '' : ' selected'}>Right away</option><option value="true"${D?.publish?.every ? ' selected' : ''}>Together, every 30 minutes</option></select></div>` : ''}    </section>
     <section class="card"><div class="sec-h"><h3>New pages and AI answers</h3></div>
       <div class="li-row pub-set"><div class="grow"><b>New pages a month</b>
         <span>The most new pages Flash starts in a month, so each one gets done well. A search that needs a page beyond this waits for next month.${D?.stage ? ` Auto follows your site’s stage: ${esc(D.stage.label)} (${esc(D.stage.why)}), ${D.stage.stage === 'starting' ? '10 a month' : '6 a month'}.` : ''}</span></div>
@@ -1188,17 +1205,6 @@ function fixPreview(r: any, c: any): string {
 // ---------------------------------------------------------------- a page's changes as they read (Ready for you drawer)
 const FIELD_NAME: Record<string, string> = { Title: 'The title in Google results', Description: 'The text under the title in Google', Opening: 'The first lines of the page',
   Text: 'Text on the page', Questions: 'Hidden FAQ labels for Google and AI', 'Image text': 'Image descriptions', 'New page': 'The new page' };
-/** The words a visitor (or Google's results page) reads, pulled out of the code; '' when there are none. */
-function readable(code: string): string {
-  let t = String(code || '');
-  const attr = t.match(/^\s*[\w-]+\s*=\s*"([^"]*)"\s*$/); if (attr) return attr[1].trim(); // title="…", description="…"
-  t = t.replace(/<script[\s\S]*?<\/script>/g, ' ').replace(/<style[\s\S]*?<\/style>/g, ' ');
-  for (let i = 0; i < 12 && /\{[^{}]*\}/.test(t); i++) t = t.replace(/\{[^{}]*\}/g, ' '); // JSX and data in {…}
-  t = t.replace(/<[^>]*>/g, ' ').replace(/[\w-]+=\s*("[^"]*"|'[^']*')?\s*\/?>?/g, ' ')
-    .replace(/^\s*[\w$]+\s*:\s*['"`]/, '').replace(/^\s*['"`]/, '').replace(/['"`]\s*,?\s*$/, '')
-    .replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
-  return /[a-z]{3}/i.test(t) && !/^(import|const|export)\b/.test(t) ? t : '';
-}
 /** One paragraph: unchanged words plain, removed struck out, added marked; long unchanged runs fold into "…". */
 function wordDiff(a: string, b: string): string {
   const A = a.split(' '), B = b.split(' ');
@@ -1220,19 +1226,26 @@ function wordDiff(a: string, b: string): string {
   }).join(' ');
 }
 /** Ready for you's drawer: one page's changes, each as it will read with only the changed words marked, the code behind
- *  "Show the code"; editing shows the new text to change. */
+ *  closed rows with the pictures (page-preview.ts); editing shows the new text to change. */
 function fixPage(r: any, c: any): string {
   h = c.h; S = c.S; D = c.data ?? D;
   const ed = c.S?.editing;
   const also = r.also?.length ? `<p class="muted sm-t">This text is shared, so it also changes ${esc(r.also.join(', '))}.</p>` : '';
-  return also + (r.changes ?? []).map((ch: any, i: number) => {
-    const what = `<div class="fx-w"><b>${esc(FIELD_NAME[ch.field] ?? ch.field)}</b>${ch.why ? ` · ${esc(ch.why)}` : ''}</div>`;
-    if (ed) return `<div class="fx-c">${what}<textarea class="ta" id="edit-c${i}" rows="${ch.create ? 16 : 4}">${esc(ch.after)}</textarea></div>`;
-    if (ch.create) return `<div class="fx-c">${what}<div class="fx-h">A new file: <code>${esc(ch.file)}</code></div><details class="fx-code"><summary>Show the whole page</summary><pre>${esc(ch.after)}</pre></details></div>`;
+  const list: any[] = r.changes ?? [], fresh = list.filter((ch) => ch.create), old = list.filter((ch) => !ch.create);
+  const what = (ch: any) => `<div class="fx-w"><b>${esc(FIELD_NAME[ch.field] ?? ch.field)}</b>${ch.why ? ` · ${esc(ch.why)}` : ''}</div>`;
+  if (ed) return also + list.map((ch, i) => `<div class="fx-c">${what(ch)}<textarea class="ta" id="edit-c${i}" rows="${ch.create ? 16 : 4}">${esc(ch.after)}</textarea></div>`).join('');
+  const words = list.map((ch) => {
+    if (ch.create) return ch.why ? `<div class="fx-c">${what(ch)}</div>` : '';
     const a = readable(ch.before), b = readable(ch.after);
-    const shown = (a || b) && a !== b ? `<div class="fx-r">${wordDiff(a, b)}</div>` : '<div class="fx-h">Visitors see no change. This is code that Google and AI read.</div>';
-    return `<div class="fx-c">${what}${shown}<details class="fx-code"><summary>Show the code</summary><pre>${ch.file ? `${esc(ch.file)}\n\nNow:\n` : 'Now:\n'}${esc(ch.before)}\n\nAfter:\n${esc(ch.after)}</pre></details></div>`;
+    return `<div class="fx-c">${what(ch)}${(a || b) && a !== b ? `<div class="fx-r">${wordDiff(a, b)}</div>` : '<div class="fx-h">Visitors see no change. This is code that Google and AI read.</div>'}</div>`;
   }).join('');
+  // The rest is there when it's wanted: a new page's whole text, and the code of every change.
+  const pre = (t: string) => `<pre>${esc(t)}</pre>`;
+  const md = fresh.filter((ch) => /\.mdx?$/i.test(ch.file ?? ''));
+  const rows: [string, string, string, string][] = [];
+  if (md.length && !hasText(r)) rows.push(['text', 'Full text', '', md.map((ch) => `<div class="pv-text">${h.md(String(ch.after).replace(/^---\n[\s\S]*?\n---\n/, ''))}</div>`).join('')]);
+  if (list.length) rows.push(['code', 'Code', esc([...new Set(list.map((ch) => ch.file).filter(Boolean))].slice(0, 2).join(', ')), `<div class="fx-code">${fresh.map((ch) => pre(`${ch.file} (new file)\n\n${ch.after}`)).join('')}${old.map((ch) => pre(`${ch.file ? `${ch.file}\n\n` : ''}Now:\n${ch.before}\n\nAfter:\n${ch.after}`)).join('')}</div>`]);
+  return previewTop(r, c) + also + words + previewRows(r, c, rows);
 }
 
 function planPreview(r: any, c: any): string {
@@ -1264,6 +1277,7 @@ register('seo', {
   actions: {
     ...setupActions,
     ...backlinkActions,
+    ...previewActions(() => h),
     seoView: (a) => { setView(a); render(); },
     seoOvPillar: (a) => { M.ovPillar = a; render(); },
     seoAudit: async () => {
@@ -1379,12 +1393,17 @@ register('seo', {
     seoHistWho: (a) => { M.histWho = a; render(); },
     seoEditNames: () => { M.editNames = true; render(); },
     // Phase 6: pause / resume (Setup) and undo (History).
-    seoPublishNow: async () => {
-      try { const { run } = await h.call('seo', 'publishNow', {}); h.toast('Resumed: approved changes publish now.', 'send'); await h.refresh(); render();
+    seoPublishNow: async (a) => {
+      try { const { run } = await h.call('seo', 'publishNow', {}); h.toast(a === 'now' ? 'Publishing your approved changes now.' : 'Resumed: approved changes publish now.', 'send'); await h.refresh(); render();
         h.watchRun(run, async (r: any) => { await h.refresh(); render(); h.toast(r?.status === 'done' ? h.esc(r.summary || 'Published.') : `Publishing stopped: ${h.esc(r?.error || 'see History')}`, r?.status === 'done' ? 'check' : 'alert'); }); }
       catch (e: any) { h.toast(h.esc(e.message), 'alert'); }
     },
     seoPublishPause: async () => { try { await h.call('seo', 'publishPause', {}); await h.refresh(); render(); h.toast('Paused. Approved changes wait until you resume.', 'check'); } catch (e: any) { h.toast(h.esc(e.message), 'alert'); } },
+    seoTogether: async (_a, el) => {
+      try { const r = await h.call('seo', 'publishTogether', { on: (el as HTMLSelectElement).value === 'true' }); await h.refresh(); render();
+        h.toast(r.every ? `Saved. Approved changes go live together, ${r.every} minutes after the first.` : r.run ? 'Saved. The changes that were waiting are going live now.' : 'Saved. Each change goes live as soon as you approve it.', 'check'); }
+      catch (e: any) { h.toast(h.esc(e.message), 'alert'); }
+    },
     seoUndoFix: async (a) => {
       try { await h.call('seo', 'undoFix', { id: a }); await h.refresh(); render(); h.toast('Undone: the old version is going back on the live site.', 'check'); }
       catch (e: any) { h.toast(h.esc(e.message), 'alert'); }

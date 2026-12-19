@@ -4,6 +4,12 @@ The app's own changes: the loop, approvals, connectors, the database and the das
 own changelog in its folder (`modules/<id>/CHANGELOG.md`). How versions work: [AGENTS.md → Versions](AGENTS.md#versions)
 and [RELEASING.md](RELEASING.md).
 
+## 1.17.1 (2026-12-17)
+
+- A website task with several pages shows every page's warning on its card in Ready for you, with the page it's about.
+  Only the open page's was shown, so Approve all could send one out without a word.
+- A task that only adds pages says "See the details" instead of "See exact changes".
+
 ## 1.17.0 (2026-12-16)
 
 The first posts happen in front of the owner (the owner's ask of 2026-12-16: an aha moment right after setting up).

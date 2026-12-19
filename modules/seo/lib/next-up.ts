@@ -10,7 +10,7 @@ export type Job = { step: string; status: 'queued' | 'running'; run_at: Date | s
 export type Routine = { step: string; title: string; every: string; at: Date; thinks?: boolean; after?: string };
 export type UpInput = {
   now: Date; loop: BusinessLoop; used: number; off?: boolean; jobs: Job[]; pass: PassRow[] | null; passSteps: PassStep[]; alias?: Record<string, string[]>;
-  tasks: { id: number; title: string; status: string; run_at?: string | Date | null }[];
+  tasks: { id: number; title: string; status: string; who?: string; schedule?: Up; run_at?: string | Date | null }[];
   publish?: { waiting: { page: string }[]; checking: { page: string; next?: string }[] };
   routines: Routine[]; max?: number;
 };
@@ -38,6 +38,18 @@ export function nextDay(now: Date, hour: number, fits: (d: Date) => boolean, ran
 
 /** A first-pass step: what it's for, and how far it got. */
 const passDetail = (r: PassRow) => r.about || 'First pass';
+
+// Shared by the Game plan and Overview. A slot is the earliest start, including after wake.
+export function taskTime(t: UpInput['tasks'][number], o: Pick<UpInput, 'loop' | 'now' | 'used'>, resume?: Date): Up {
+  const base = { title: t.title, detail: 'Game plan' };
+  if (t.status === 'doing') return { ...base, state: 'running' };
+  if (t.status === 'you') return { ...base, state: 'you' };
+  const thinks = t.who !== 'you';
+  const earliest = Math.max(+o.now, t.run_at ? +new Date(t.run_at) : 0, thinks && resume ? +resume : 0);
+  const at = allowedAt(new Date(earliest), { ...o, thinks });
+  if (+at <= +o.now) return { ...base, state: 'next' };
+  return { ...base, state: 'timed', at: at.toISOString() };
+}
 
 export function nextUp(o: UpInput): Up[] {
   if (o.off || o.loop.paused) return [];
@@ -73,7 +85,10 @@ export function nextUp(o: UpInput): Up[] {
   for (const t of o.tasks) {
     if (tasks.has(Number(t.id))) continue;
     if (t.status === 'doing') rows.push({ title: t.title, detail: 'Game plan', state: 'running', t: 0 });
-    else if (t.status === 'todo' && t.run_at) add(t.title, 'Game plan', time(new Date(t.run_at), true));
+    else if (t.status === 'todo' && t.run_at) {
+      const slot = t.schedule ?? taskTime(t, o);
+      rows.push({ ...slot, t: slot.at ? +new Date(slot.at) : now });
+    }
   }
   for (const r of o.routines) {
     if (has.has(r.step)) continue;

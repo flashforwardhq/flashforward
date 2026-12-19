@@ -323,7 +323,7 @@ function Review({ shell }: { shell: Shell }) {
     } else {
       body = <>
         {s.what.length ? <><p className="r-lbl">What changes</p><ul className="r-what">{s.what.map((w, i) => <li key={i}>{w}</li>)}</ul></> : null}
-        <button className="r-link" onClick={shell.on('rdShow')}>See exact changes <Icon name="arrow" size={13} /></button>
+        <button className="r-link" onClick={shell.on('rdShow')}>{g.every((x: any) => x.changes?.length && x.changes.every((ch: any) => ch.create)) ? 'See the details' : 'See exact changes'} <Icon name="arrow" size={13} /></button>
         {s.why ? <><p className="r-lbl">Why</p><p className="r-why">{s.why}</p></> : null}{check}
       </>;
     }
@@ -338,7 +338,7 @@ function Review({ shell }: { shell: Shell }) {
         <FlashNote n={r.flash_note} />
         {!simple && r.when ? <div className="item-when"><Icon name="clock" size={13} /> {r.when}</div> : null}
         {body}
-        {r.warn ? <div className="warn"><Icon name="alert" size={15} /><span>{r.warn}</span></div> : null}
+        {g.filter((x: any) => x.warn).map((x: any) => <div key={x.id} className="warn"><Icon name="alert" size={15} /><span>{g.length > 1 && x.page ? <b>{x.page}: </b> : null}{x.warn}</span></div>)}
         {busy ? <div className="rv-busy"><span className="fu-spin" /><span>{mod?.busyLabel || 'Editing post… Approve and Discard stay paused until it finishes.'}</span></div> : null}
         <div className="actions">{editing
           ? <><button className="btn primary" disabled={busy} onClick={shell.on('saveEdit')}><Icon name="check" size={15} /> {busy ? 'Saving…' : 'Save'}</button><button className="btn" disabled={busy} onClick={shell.on('cancelEdit')}>Cancel</button></>
