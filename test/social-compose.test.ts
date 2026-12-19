@@ -147,7 +147,8 @@ test('write_post with Flash’s own: the web tools, its own prompt, the purpose 
     },
   } as any);
   assert.equal(calls[0].tools, 'Read,WebSearch,WebFetch');
-  assert.ok(calls[0].prompt.includes('https://tea.example') && !calls[0].prompt.includes('# Hooks'));
+  assert.match(calls[0].prompt, /https:\/\/tea\.example\b/, 'the prompt names the business’s website');
+  assert.ok(!calls[0].prompt.includes('# Hooks'));
   const item = (await store.getItem(bid, (res.output as any).item))!;
   assert.equal(item.style, 'free');
   assert.equal(item.purpose, 'entertain', 'the purpose Flash chose');
