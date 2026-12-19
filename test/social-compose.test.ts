@@ -4,6 +4,7 @@
 // when asked for by name, and it may leave the idea and the purpose to Flash. Run: npm test
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import { rmSync } from 'node:fs';
 import { startDb, stopDb, reset, LOCAL_TZ } from './helpers.ts';
 
@@ -372,7 +373,7 @@ test('Tweet with a picture: a photo as it is, a made picture shown whole, or the
   assert.ok(photo.includes('class="pic fit"') && /class="front"[^>]*object-fit:contain/.test(photo), 'a photo is shown whole, never cropped');
   assert.ok(photo.includes('<img class="size" src="photo-1.jpg"'), 'the box takes the picture’s own shape');
   const [site] = await styles.layout(st, { text: 'Our site', mode: 'light', more: true, picture: { photo: 'site.png' } }, kit);
-  assert.ok(site.includes('class="pic site"') && site.includes('Show more') && site.includes('#fff'));
+  assert.ok(site.includes('class="pic site"') && /class="front"[^>]*object-fit:contain/.test(site) && site.includes('Show more') && site.includes('#fff'));
   const [made] = await styles.layout(st, { text: 'Sale', picture: { headline: '20% off', scene: 'a cup', file: 'ad-1.png' } }, kit);
   assert.ok(made.includes('class="pic fit"') && made.includes('src="ad-1.png"'), 'a made picture is shown whole');
   const [drawn] = await styles.layout(st, { text: 'Sale', picture: { headline: '20% off', scene: 'a cup' } }, kit);
@@ -401,4 +402,74 @@ test('every style can bring reference posts, and a style with a picture says whe
   assert.ok(prompt.includes('No image model is connected'));
   assert.equal(Object.keys(refs.files).length, refs.lines.length, 'one line per reference file (none in a fresh copy)');
   assert.deepEqual(free.refsOf({ id: 'tweet' }).lines, [], 'a style without refs gets none');
+});
+
+test('photo contact sheet and check prompt help choose and verify the right photo', async () => {
+  const bid = await business(IDS[0]);
+  const m = await making.resolveMake(bid, { purpose: 'show', style: 'tweet-picture', noSlot: true }, planOf({}));
+  const html = free.photoSheetHtml([
+    { name: 'photo-1.webp', title: 'midnight chai', w: 1200, h: 800 },
+    { name: 'photo-2.webp', title: 'teal saree', w: 800, h: 1000 },
+  ]);
+  assert.ok(html.includes('photo-1.webp') && html.includes('1200×800') && html.includes('midnight chai') && html.includes('object-fit:contain'));
+  assert.deepEqual(free.photoSheetSize(2), { w: 1200, h: 396 });
+  assert.deepEqual(free.photoSheetSize(12), { w: 1200, h: 1076 });
+  const prompt = await free.postPrompt({ name: 'Tea shop', site: null, m, style: m.styles[0], brand: 'b', known: [],
+    photos: [{ name: 'photo-1.webp', title: 'midnight chai' }], ai: false, choose: false, example: false, clips: [], logo: false, photoSheet: true });
+  assert.ok(prompt.includes('photos.png') && prompt.includes('Look at photos.png with the Read tool'));
+  const chk = await making.checkPrompt('Tea shop', { purpose: 'show', ending: '', style: m.styles[0],
+    content: { text: 'Try it', picture: { photo: 'site.png' } }, caption: 'Cap', slides: ['slide-1.png'], hasPhotos: true });
+  assert.ok(chk.includes('photos.png') && chk.includes('cut-off screenshot'));
+});
+
+test('collectPhotos filters small/banner images, deduplicates URLs, labels from filenames, and ranks better photos first', async () => {
+  const media = await import('../src/media.ts');
+  const fakePng = (w: number, h: number) => {
+    const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 6;
+    const chunk = (t: string, d: Buffer) => { const len = Buffer.alloc(4); len.writeUInt32BE(d.length); return Buffer.concat([len, Buffer.from(t), d, Buffer.alloc(4)]); };
+    return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('tEXt', Buffer.alloc(13_000, 65)), chunk('IEND', Buffer.alloc(0))]);
+  };
+  assert.deepEqual(media.imageSize(fakePng(800, 600)), { w: 800, h: 600 });
+  const srv = createServer((req, res) => {
+    if (req.url === '/') {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.end(`<html><head><title>Tea Co | Home</title><meta property="og:image" content="/og-share.png"></head><body>
+        <a href="/product/masala-chai">Shop</a>
+        <img src="/tiny-thumb.png"><img src="/wide-banner.png">
+        <img src="/hero/late-night-chai-1671.png">
+        <img src="/hero/late-night-chai-1671.png?v=2">
+      </body></html>`);
+      return;
+    }
+    if (req.url === '/product/masala-chai') {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.end(`<html><head><title>Masala Chai</title></head><body><img src="/prod/chai-tin.png" alt="Signature masala chai tin"></body></html>`);
+      return;
+    }
+    const sizes: Record<string, [number, number]> = {
+      '/tiny-thumb.png': [120, 120],
+      '/wide-banner.png': [1500, 200],
+      '/og-share.png': [1200, 630],
+      '/hero/late-night-chai-1671.png': [900, 700],
+      '/prod/chai-tin.png': [1000, 1000],
+    };
+    const path = (req.url ?? '').split('?')[0];
+    const sz = sizes[path];
+    if (!sz) { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { 'Content-Type': 'image/png' });
+    res.end(fakePng(sz[0], sz[1]));
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    const { port } = srv.address() as any;
+    const bid = await business(IDS[1]);
+    const photos = await media.collectPhotos(bid, `http://127.0.0.1:${port}`, 24);
+    assert.equal(photos.length, 3, 'tiny icon, skinny banner and duplicate query URL are dropped');
+    assert.equal(photos[0].title, 'Signature masala chai tin', 'product page photo with alt ranks first');
+    assert.equal(photos[0].w, 1000);
+    assert.equal(photos[1].title, 'late night chai', 'missing alt uses readable filename instead of page title');
+    assert.ok(photos[2].src.endsWith('/og-share.png'), 'generic og:image ranks behind product and scene photos');
+  } finally {
+    srv.close();
+  }
 });

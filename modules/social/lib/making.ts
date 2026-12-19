@@ -154,7 +154,7 @@ export async function placeWaiting(bid: number) {
     await store.patchItem(bid, it.id, { slot: pl.slot.id, when: `Goes up ${DAY(pl.slot.day)}, ${pl.slot.at}` });
   }
 }
-export async function checkPrompt(brief: string, m: { purpose: Purpose; ending: Ending; style: Style; content: any; caption: string; slides: string[]; frames?: string; handle?: string }) {
+export async function checkPrompt(brief: string, m: { purpose: Purpose; ending: Ending; style: Style; content: any; caption: string; slides: string[]; frames?: string; handle?: string; hasPhotos?: boolean }) {
   const ad = m.style.ad && m.content?.picture?.file ? adPictureOf(m.content) : null;
   return `You are Flash, the assistant inside FlashForward, a marketing app for small businesses. Check one Instagram post before the owner sees it.
 
@@ -162,7 +162,8 @@ ${brief}
 
 The post is for: ${purposeLine(m.purpose, m.ending)}. Its style is "${m.style.name}".
 The slides are these picture files, in order: ${m.slides.join(', ')}. Look at each one with the Read tool.${m.handle ? `
-Note: any "@${m.handle}" handle printed on a slide comes from the Brand settings (not from content), so never fail check solely to ask content to edit that handle.` : ''}${m.style.kind === 'reel' ? `
+Note: any "@${m.handle}" handle printed on a slide comes from the Brand settings (not from content), so never fail check solely to ask content to edit that handle.` : ''}${m.hasPhotos ? `
+photos.png in your folder shows the business's real photos labeled by file name. Check that any photo on the slide fits what the post says and isn't a banner, logo, cut-off screenshot or off-topic graphic; if another photo in photos.png fits clearly better (or fixes a bad image), replace its file name in "content".` : ''}${m.style.kind === 'reel' ? `
 This is a Reel: the slides are its screens, 1080×1920, each shown for 2 to 5 seconds, one after another. Each must
 read at a glance, and no words may sit in the bottom 420 px or the top 220 px (Instagram's buttons and caption cover them).${m.style.box && m.style.maker === 'scene-clip' ? `
 Screen 1 is the scene and the caption; the reaction (a person, green screen removed) stands over the scene's lower two thirds, from y ${m.style.box.y} down, so the caption must sit above it.${m.frames ? ` ${m.frames} shows three moments from that clip: look at it with the Read tool.` : ''}

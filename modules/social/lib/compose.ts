@@ -63,14 +63,46 @@ export function refsOf(style: Pick<Style, 'id'>): { files: Record<string, Buffer
   return { files, lines };
 }
 
-/** A screenshot of the business's website as a phone sees it (social/site.png), taken again after a week. */
+/** A screenshot of the business's website above the fold (social/shots/site.png), taken again after a week. */
 export async function siteShot(bid: number, site: string): Promise<string> {
-  // 500 px wide, as a phone: Chrome won't lay a page out narrower, so a 430 px shot cut the right side off.
+  // Desktop 3:2 viewport: shows the whole hero (headline, CTA, visual) without stretching into a tall strip that crops in post cards.
   const f = 'social/shots/site.png';
   try {
     if (exists(bid, f) && Date.now() - statSync(pathIn(bid, f)).mtimeMs < 7 * 86_400_000) return f;
-    return await screenshotPage(bid, site, f, { w: 500, h: 1084, scale: 2 });
+    return await screenshotPage(bid, site, f, { w: 1200, h: 800, scale: 1 });
   } catch { return exists(bid, f) ? f : ''; }
+}
+
+const escHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+
+/** Size for the labeled photo contact sheet (`photos.png`) shown to the writer and checker. */
+export function photoSheetSize(count: number): { w: number; h: number } {
+  const n = Math.max(1, Math.min(16, count));
+  const cols = n <= 4 ? 2 : n <= 9 ? 3 : 4;
+  const rows = Math.ceil(n / cols);
+  return { w: 1200, h: Math.min(2000, rows * 340 + 56) };
+}
+
+/** One HTML contact sheet showing every candidate photo whole (`object-fit: contain`), labeled with its exact file name. */
+export function photoSheetHtml(photos: { name: string; title: string; w?: number; h?: number }[]): string {
+  const items = photos.slice(0, 16);
+  const cols = items.length <= 4 ? 2 : items.length <= 9 ? 3 : 4;
+  const cells = items.map((p) => {
+    const dim = p.w && p.h ? ` · ${p.w}×${p.h}` : '';
+    const title = p.title ? escHtml(p.title.slice(0, 56)) : '';
+    return `<div class="c"><div class="img"><img src="${escHtml(p.name)}" alt=""></div><div class="lbl"><b>${escHtml(p.name)}</b><span>${escHtml(dim)}</span>${title ? `<small>${title}</small>` : ''}</div></div>`;
+  }).join('');
+  return `<style>
+body{background:#0b0e14;color:#f3f4f6;margin:0;padding:24px;font-family:Inter,-apple-system,sans-serif}
+.g{display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));gap:16px}
+.c{background:#151a24;border:1px solid #262e3d;border-radius:14px;overflow:hidden;display:flex;flex-direction:column;height:316px}
+.img{flex:1;min-height:0;background:#0f131b;display:flex;align-items:center;justify-content:center;padding:8px}
+.img img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+.lbl{padding:10px 12px;border-top:1px solid #262e3d;display:flex;flex-wrap:wrap;gap:2px 6px;align-items:baseline}
+.lbl b{font-size:16px;color:#fff;font-family:'JetBrains Mono',monospace}
+.lbl span{font-size:12px;color:#9ca3af}
+.lbl small{width:100%;font-size:12px;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+</style><div class="g">${cells}</div>`;
 }
 
 export type Clip = { file: string; desc: string; frames: string; why?: string };
@@ -78,8 +110,8 @@ export type Clip = { file: string; desc: string; frames: string; why?: string };
 export type Planned = { idea: { title: string; angle: string; why: string }; notes: string; others: { title: string; angle: string }[] };
 
 type Ask = {
-  name: string; site: string | null; m: Make; style: Style; brand: string; known: string[]; photos: { name: string; title: string }[];
-  choose: boolean; example: boolean; refs?: string[];
+  name: string; site: string | null; m: Make; style: Style; brand: string; known: string[]; photos: { name: string; title: string; w?: number; h?: number }[];
+  choose: boolean; example: boolean; refs?: string[]; photoSheet?: boolean;
 };
 
 const HARD_RULES = `Hard rules:
@@ -164,7 +196,7 @@ export async function postPrompt(o: Ask & { ai: boolean; clips: Clip[]; logo: bo
     ? `\nThe clip for this post: ${o.clips[0].desc || 'a short clip'}. ${o.clips[0].frames} shows four moments from it, left to right. Look at it before you write, and build the post around what the clip shows.\n`
     : `\nThe clips you shortlisted, as frames (four moments each, left to right):\n${o.clips.map((c, i) => `${i + 1}. ${c.frames}: ${c.desc || c.file}`).join('\n')}\nLook at them, use the one that fits the idea best (normally the first), and build the post around what it shows. Say which in \`clip\`.\n`;
   return `${await context(o, idea)}
-${clips}${style.maker === 'scene-clip' ? `\nScene photos for \`scene\` (file: what it shows):\n${sceneMenu()}\n${pictures ? '' : 'No image model is connected, so no AI picture: `scene` is one of these files or one of the owner\'s photos (the nearest place fits).\n'}` : ''}${style.ad ? (o.ai ? '\nAn image model is connected: a picture can be made when no photo fits (each costs the owner a little).\n' : '\nNo image model is connected, so no picture can be made: use a photo from your folder for the picture.\n') : ''}${style.mark ? `\nFlashForward puts the business's ${o.logo ? 'logo' : 'name'} on the first slide and on the ending by itself: don't add one.\n` : ''}${pictures ? '\nYou can ask for up to 3 AI pictures (an image model makes them, the owner pays for each). They come back as "<id>.png" files you can use in the content.\n' : ''}
+${clips}${o.photoSheet ? `\nphotos.png in your folder shows all your real photos side by side, each labeled with its exact file name. Look at photos.png with the Read tool before writing (and site.png if present), pick the single photo whose subject best fits what the post says, and skip any logo, banner, duplicate or off-topic graphic.\n` : ''}${style.maker === 'scene-clip' ? `\nScene photos for \`scene\` (file: what it shows):\n${sceneMenu()}\n${pictures ? '' : 'No image model is connected, so no AI picture: `scene` is one of these files or one of the owner\'s photos (the nearest place fits).\n'}` : ''}${style.ad ? (o.ai ? '\nAn image model is connected: a picture can be made when no photo fits (each costs the owner a little).\n' : '\nNo image model is connected, so no picture can be made: use a photo from your folder for the picture.\n') : ''}${style.mark ? `\nFlashForward puts the business's ${o.logo ? 'logo' : 'name'} on the first slide and on the ending by itself: don't add one.\n` : ''}${pictures ? '\nYou can ask for up to 3 AI pictures (an image model makes them, the owner pays for each). They come back as "<id>.png" files you can use in the content.\n' : ''}
 ${HARD_RULES}
 
 Answer with one JSON block and nothing else:

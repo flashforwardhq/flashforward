@@ -6,7 +6,7 @@ import { basename } from 'node:path';
 import * as store from '../../../src/store.ts';
 import * as conn from '../../../src/connectors.ts';
 import { pathIn, writeFile, writeDoc, exists, mediaUrl, slug } from '../../../src/files.ts';
-import { makeImage, imageMaker, listPhotos, canRender, noRenderMessage } from '../../../src/media.ts';
+import { makeImage, imageMaker, listPhotos, canRender, noRenderMessage, renderSlides } from '../../../src/media.ts';
 import { logoOf } from './logo.ts';
 import { PURPOSE, planOf } from './plan.ts';
 import * as data from './data.ts';
@@ -17,7 +17,7 @@ import { pickIgAudio, bakeReelAudio, type IgAudioTrack } from './audio.ts';
 import { DAY, brief, work, lastJson } from './shared.ts';
 import { moveIdea, checkPrompt, resolveMake, brandLine } from './making.ts';
 import { noteChoice } from './lessons.ts';
-import { isOwn, sourceFiles, exampleOf, refsOf, siteShot, planPrompt, postPrompt, chosenPurpose, undash, type Clip, type Planned } from './compose.ts';
+import { isOwn, sourceFiles, exampleOf, refsOf, siteShot, photoSheetHtml, photoSheetSize, planPrompt, postPrompt, chosenPurpose, undash, type Clip, type Planned } from './compose.ts';
 import { scenePath } from './scenes.ts';
 
 export const writePost: Step = {
@@ -58,17 +58,26 @@ export const writePost: Step = {
     // Great posts in this style from other accounts (styles/<id>/refs/): the bar to beat.
     const refs = refsOf(style);
     Object.assign(files, refs.files);
-    // A style with a picture may show the business's own website or app, as a phone sees it.
+    // A style with a picture may show the business's own website or app.
     const site = (style.ad || style.pictures !== 'none') && b.site ? await siteShot(bid, b.site) : '';
-    if (site) { files['site.png'] = readFileSync(pathIn(bid, site)); known.list.push('- site.png: a screenshot of the website as a phone shows it (a picture you can use)'); }
+    if (site) { files['site.png'] = readFileSync(pathIn(bid, site)); known.list.push('- site.png: a screenshot of the website (a picture you can use)'); }
     const id = store.newId('r');
     const dir = `social/posts/${id}`;
 
-    const photoList = lib.map((x) => ({ name: basename(x.file), title: x.title }));
+    const liveLib = lib.filter((x) => basename(x.file) in files);
+    const photoList = liveLib.map((x) => ({ name: basename(x.file), title: x.title, ...(x.w && x.h ? { w: x.w, h: x.h } : {}) }));
+    let photoSheet = false;
+    if (liveLib.length && (style.ad || style.pictures !== 'none') && canRender()) {
+      try {
+        await renderSlides(bid, [photoSheetHtml(photoList)], liveLib.map((x) => x.file), () => `${dir}/photos.png`, photoSheetSize(photoList.length));
+        files['photos.png'] = readFileSync(pathIn(bid, `${dir}/photos.png`));
+        photoSheet = true;
+      } catch { /* fallback to individual files */ }
+    }
     const again = ctx.input.replace ? `\n\nThe owner asked for this post again ${ctx.input.style ? `in the style “${style.name}”` : 'with another ending'}: same idea, made fresh. It replaces the earlier version, so it isn't a repeat.` : '';
     // A follow-up on the owner's comment (src/followup.ts) passes what the new version must do differently.
     const direction = ctx.input.direction ? `\n\nThe owner commented on the last version of this post, and Flash decided the new one must: “${String(ctx.input.direction).slice(0, 800)}”. Follow it.` : '';
-    const base = { name: b.name, site: b.site ?? null, m, style, brand: brandLine(p), known: known.list, photos: photoList, choose, example: !!example, refs: refs.lines };
+    const base = { name: b.name, site: b.site ?? null, m, style, brand: brandLine(p), known: known.list, photos: photoList, choose, example: !!example, refs: refs.lines, photoSheet };
     const tools = 'Read,WebSearch,WebFetch';
 
     // A clip style. The owner chose the clip: the model sees it and builds the post on it. Else the model plans first
@@ -135,11 +144,11 @@ export const writePost: Step = {
       if (m.slot) await data.setSlot(bid, m.slot.id, { idea_id: id, state: 'idea' });
     }
 
-    // Pictures: product photos the content names, and AI pictures made here with your key.
+    // Pictures: product photos the content names (and all candidate photos for picture styles so check can swap), plus AI pictures.
     const assets: string[] = [];
     const named = JSON.stringify(post.content);
-    for (const ph of lib) if (named.includes(basename(ph.file))) assets.push(ph.file);
-    if (site && named.includes('site.png')) assets.push(site);
+    for (const ph of liveLib) if (named.includes(basename(ph.file)) || style.ad || style.pictures !== 'none') assets.push(ph.file);
+    if (site && (named.includes('site.png') || style.ad || style.pictures !== 'none')) assets.push(site);
     // Flash's own places the logo itself (there's no brand mark), so the slides may name it like a photo.
     const ownLogo = own ? logoOf(bid) : null;
     if (ownLogo && named.includes(basename(ownLogo.file))) assets.push(ownLogo.file);
@@ -239,9 +248,10 @@ export const writePost: Step = {
     const runCheck = async (slides: string[], content: any, cap: string, _again = '') => {
       const slideFiles: Record<string, Buffer | string> = {};
       for (const f of slides) slideFiles[basename(f)] = readFileSync(pathIn(bid, f));
-      // The check sees the same frames from the clip as the writer did.
+      // The check sees the same frames from the clip (and photo contact sheet) as the writer did.
       if (clip && files[clip.frames]) slideFiles[clip.frames] = files[clip.frames];
-      const cr = await ctx.think({ prompt: await checkPrompt(text, { purpose: m.purpose, ending: m.ending, style, content, caption: cap, slides: slides.map((f) => basename(f)), frames: clip?.frames, handle: kit.handle }), tools: 'Read', files: slideFiles });
+      if (photoSheet && files['photos.png']) slideFiles['photos.png'] = files['photos.png'];
+      const cr = await ctx.think({ prompt: await checkPrompt(text, { purpose: m.purpose, ending: m.ending, style, content, caption: cap, slides: slides.map((f) => basename(f)), frames: clip?.frames, handle: kit.handle, hasPhotos: photoSheet }), tools: 'Read', files: slideFiles });
       const cj = undash(lastJson(cr.text));
       if (!cj) throw new Error(cr.error || 'no answer');
       if (clip && cj.content && typeof cj.content === 'object') cj.content.clip = clip.file;

@@ -2,6 +2,7 @@
 // up, each on its own calendar day with a purpose its style fits, and only once. Run: npm test
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import { rmSync } from 'node:fs';
 import { startDb, stopDb, reset, LOCAL_TZ } from './helpers.ts';
 
@@ -78,4 +79,32 @@ test('not for a business that already has posts, or has Social posts off', async
   await q(`UPDATE businesses SET settings = settings || '{"tools":{"social":false}}' WHERE id = $1`, [off]);
   assert.deepEqual((await F.startFirstPosts(off)).runs, []);
   assert.equal((await runs(bid)).length + (await runs(off)).length, 0);
+});
+
+test('collects product photos alongside the logo before starting the first 4 posts', async () => {
+  const { listPhotos } = await import('../src/media.ts');
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(800, 0); ihdr.writeUInt32BE(600, 4); ihdr[8] = 8; ihdr[9] = 6;
+  const chunk = (t: string, d: Buffer) => { const len = Buffer.alloc(4); len.writeUInt32BE(d.length); return Buffer.concat([len, Buffer.from(t), d, Buffer.alloc(4)]); };
+  const img = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('tEXt', Buffer.alloc(13_000, 65)), chunk('IEND', Buffer.alloc(0))]);
+  const srv = createServer((req, res) => {
+    if (req.url === '/') {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.end('<html><body><img src="/chai-pack.png" alt="Assam chai pack"></body></html>');
+      return;
+    }
+    if (req.url === '/chai-pack.png') { res.writeHead(200, { 'Content-Type': 'image/png' }); res.end(img); return; }
+    res.writeHead(404); res.end();
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    const { port } = srv.address() as any;
+    const bid = await business(IDS[0]);
+    await q(`UPDATE businesses SET site = $1 WHERE id = $2`, [`http://127.0.0.1:${port}`, bid]);
+    await F.startFirstPosts(bid);
+    const photos = listPhotos(bid);
+    assert.equal(photos.length, 1);
+    assert.equal(photos[0].title, 'Assam chai pack');
+  } finally {
+    srv.close();
+  }
 });

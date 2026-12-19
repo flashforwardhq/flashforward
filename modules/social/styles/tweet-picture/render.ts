@@ -43,9 +43,8 @@ export default function render(c: any, k: Kit): string[] {
 .w>.pic.draw{flex:1 1 auto;min-height:420px}
 .pic img{object-fit:cover}
 .pic img.size{position:static;display:block;width:100%;height:auto;visibility:hidden}
-.pic.fit .blur{filter:blur(48px) brightness(.55) saturate(1.2);transform:scale(1.25)}
-.pic.fit .front{object-fit:contain}
-.pic.site img{object-position:top center !important}
+.pic.fit .blur,.pic.site .blur{filter:blur(48px) brightness(.55) saturate(1.2);transform:scale(1.25)}
+.pic.fit .front,.pic.site .front{object-fit:contain}
 .drawn{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;gap:22px;padding:56px 64px;background:${backdrop(k)};color:var(--ink)}
 .drawn .bar{width:60px;height:6px;border-radius:3px;background:var(--accent)}
 .drawn .h{font-family:var(--display);font-weight:800;line-height:1.05;letter-spacing:-.015em}
@@ -70,9 +69,8 @@ export default function render(c: any, k: Kit): string[] {
     cls = ' fit';
     inner = `${size(made)}${picture(k, made).replace('<img ', '<img class="blur" ')}${picture(k, made, 'object-fit:contain').replace('<img ', '<img class="front" ')}`;
   } else if (photo && picture(k, photo)) {
-    // A photo is shown whole (never cropped through a face), a blurred copy of it filling the rest of the frame.
-    // The website screenshot is the exception: it's tall, so it fills the frame from the top.
-    if (/^site/.test(photo)) { cls = ' site'; inner = `${size(photo)}${picture(k, photo)}`; }
+    // A photo or screenshot is shown whole (never cropped through a face or headline), a blurred copy filling any extra space.
+    if (/^site/.test(photo)) { cls = ' site'; inner = `${size(photo)}${picture(k, photo).replace('<img ', '<img class="blur" ')}${picture(k, photo, 'object-fit:contain;object-position:center').replace('<img ', '<img class="front" ')}`; }
     else { cls = ' fit'; inner = `${size(photo)}${picture(k, photo).replace('<img ', '<img class="blur" ')}${picture(k, photo, 'object-fit:contain').replace('<img ', '<img class="front" ')}`; }
   } else {
     need(headline, '"picture": a photo from the folder (none of the names matched), or a headline');
