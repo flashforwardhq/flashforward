@@ -8,6 +8,9 @@ How to add one: date, the decision in plain words, **Why**, and where it's built
 
 ## 2026-12-21
 
+- **Creators says two things loudly: how you make it (prompts, workflow, tools, code) always stays with you and is never
+  shared; and it runs on its own, so the creator approves orders instead of taking each one on.** We don't name
+  freelance marketplaces; we show the difference. **Why:** the owner: these are what set it apart. *Built: flashforward.site/creators.*
 - **Creators is about what a creator makes, not only tools: "Everyone wants what you make."** What they make it with
   may be a workflow, a prompt, a tool, a preset, a script or something else; we say "how you make it" and never
   assume it's a tool. **Why:** the owner: a tool is only one of the things a creator has made. *Built: flashforward.site/creators.*
