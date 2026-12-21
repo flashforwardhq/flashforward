@@ -8,6 +8,9 @@ How to add one: date, the decision in plain words, **Why**, and where it's built
 
 ## 2026-12-21
 
+- **Creators is about what a creator makes, not only tools: "Everyone wants what you make."** What they make it with
+  may be a workflow, a prompt, a tool, a preset, a script or something else; we say "how you make it" and never
+  assume it's a tool. **Why:** the owner: a tool is only one of the things a creator has made. *Built: flashforward.site/creators.*
 - **flashforward.site/creators explains Creators and anyone can join there, free.** Joining makes the creator's
   account and shows their key once, with a setup prompt for their agent and the steps to put a style online; we offer
   to help them set up, on a call if they like. ~~Invite only~~ (earlier today). **Why:** the owner wants creators to
