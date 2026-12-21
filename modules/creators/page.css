@@ -62,3 +62,15 @@
 .cr-delivered { width: 220px; border-radius: 6px; background: #000; }
 .cr-from { margin-top: 16px; padding-top: 6px; }
 .cr-from > .muted { display: block; margin-bottom: 2px; }
+
+/* Online (flashforward.site): the block on each style, its form, and how an online order was got. */
+.cr .cr-online{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--line,rgba(255,255,255,.08))}
+.cr .cr-online a.grow{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.cr .cr-pub{display:block}
+.cr .cr-pub > b{display:flex;align-items:center;gap:2px;flex-wrap:wrap;font-size:13px;margin-bottom:10px}
+.cr .cr-pub .slug{width:auto;min-width:140px;flex:1;padding:4px 8px}
+.cr .cr-pub label{display:block;margin:8px 0}
+.cr .cr-pub fieldset{border:0;padding:0;margin:8px 0}
+.cr .cr-pub legend{font-size:13px;margin-bottom:4px}
+.cr .cr-pub .chk{display:flex;align-items:center;gap:8px;margin:4px 0;font-size:13px}
+.cr .cr-via{display:block;font-size:12px;margin-top:4px;opacity:.85}

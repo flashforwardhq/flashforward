@@ -24,6 +24,8 @@ const ui = {
   timer: 0 as any,
   recipes: null as null | any[],
   adding: '',
+  publishing: 0,          // style id whose online form is open
+  busy: 0,                // style id being put online
 };
 let C: ViewCtx;
 const e = (s: unknown) => C.h.esc(String(s ?? ''));
@@ -83,13 +85,45 @@ function requests() {
   const list = C.data.incoming;
   if (!list.length) return '';
   return `<section class="card"><h3>Requests ${list.filter((o: any) => o.state === 'requested').length ? `<span class="count">${list.filter((o: any) => o.state === 'requested').length}</span>` : ''}</h3>${list.map((o: any) => `
-    <div class="li-row cr-req"><div class="grow"><b>${e(o.buyer)} <span class="muted">· ${e(o.style)} · ${rupees(o.price_inr)}</span></b>
-      <span class="cr-brief">${e(o.brief)}</span>${o.note ? `<span class="cr-note">${ic('message', 12)} ${e(o.note)}</span>` : ''}
+    <div class="li-row cr-req"><div class="grow"><b>${e(o.buyer)} <span class="muted">· ${e(o.style)}${o.remote_id ? ' · from your link' : ` · ${rupees(o.price_inr)}`}</span></b>
+      <span class="cr-brief">${e(o.brief)}</span>${o.remote_id ? online(o) : ''}${o.note ? `<span class="cr-note">${ic('message', 12)} ${e(o.note)}</span>` : ''}
       ${ui.declining === Number(o.id) ? `<form class="cr-decline" data-form="crDecline"><input type="hidden" name="id" value="${o.id}">
         <input class="in" name="note" placeholder="Why, in a line (optional): “Not a fit for food products”" autocomplete="off">
         <button class="btn sm ghost" type="button" data-act="crDeclineOpen" data-arg="0">Back</button><button class="btn sm danger" type="submit">Decline</button></form>` : ''}</div>
       <span class="muted sm-t">${ago(o.created_at)}</span>
       ${o.state === 'requested' && ui.declining !== Number(o.id) ? `<button class="btn sm ghost" data-act="crDeclineOpen" data-arg="${o.id}">Decline</button><button class="btn sm primary" data-act="crAccept" data-arg="${o.id}">${ic('check')} Accept</button>` : `${chip(o.state)}${['accepted', 'working', 'waiting', 'preview', 'delivered'].includes(o.state) ? `<button class="btn sm${['waiting', 'preview'].includes(o.state) ? ' primary' : ''}" data-act="crJob" data-arg="${o.id}">Open the job</button>` : ''}`}</div>`).join('')}</section>`;
+}
+
+
+/** An order from flashforward.site: how they got it (their shares) and the files they sent. */
+function online(o: any) {
+  const way = (o.shares ?? []).map((x: any) => x.url ? `<a href="${e(x.url)}" target="_blank" rel="noopener">${e(WAY[x.kind] ?? x.kind)}</a>` : `${e(WAY[x.kind] ?? x.kind)} <span class="muted">(on trust)</span>`).join(' · ');
+  const files = (o.files ?? []).length;
+  return `<span class="cr-via">${ic('link', 12)} ${way || 'Shared'}${files ? ` · ${files} file${files > 1 ? 's' : ''} (downloaded when you accept)` : ''}</span>`;
+}
+const WAY: Record<string, string> = { quote: 'Quoted your post', reply: 'Replied to your post', post: 'Posted your link', repost: 'Reposted', follow: 'Followed you' };
+
+function onlineBlock(s: any) {
+  const site = C.data.site ?? { on: false };
+  if (!site.on) return `<div class="cr-online"><span class="muted sm-t">${ic('globe', 12)} Put it online so anyone can order it from your link: connect <b>FlashForward Creators</b> in <a href="#/connectors">Connectors</a> (invite only for now).</span></div>`;
+  const o = s.options ?? {};
+  if (ui.publishing === Number(s.id)) {
+    const ways = o.ways ?? ['quote'];
+    return `<form class="cr-online cr-pub" data-form="crPublish"><input type="hidden" name="id" value="${s.id}">
+      <b>Online at flashforward.site/c/${e(site.handle)}/<input class="in slug" name="slug" value="${e(s.slug || '')}" placeholder="${e((s.title || 'style').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''))}" maxlength="50"></b>
+      <label>Your post on X that people share<input class="in" name="post" value="${e(o.post ?? '')}" placeholder="https://x.com/${e(site.x || 'you')}/status/…" autocomplete="off"></label>
+      <fieldset><legend>How people get it (free)</legend>${Object.entries(WAY).map(([k]) => `<label class="chk"><input type="checkbox" name="way_${k}"${ways.includes(k) ? ' checked' : ''}> ${e({ quote: 'Quote my post', reply: 'Reply to my post', post: 'Post the link', repost: 'Repost (on trust)', follow: 'Follow me (on trust)' }[k] ?? k)}</label>`).join('')}</fieldset>
+      <div class="two"><label>When several are on<select class="in" name="match"><option value="any"${o.match !== 'all' ? ' selected' : ''}>Any one of them</option><option value="all"${o.match === 'all' ? ' selected' : ''}>All of them</option></select></label>
+        <label>Free orders a day<input class="in" name="free" type="number" min="1" max="500" value="${o.free_per_day ?? 5}"></label></div>
+      <label>A word replies must have (optional)<input class="in" name="word" value="${e(o.word ?? '')}" placeholder="mark" maxlength="30"></label>
+      <p class="muted sm-t">Goes online: the name, the line, what buyers fill in, the sample and these options. Your recipe, prompts, tools and files stay here. You accept every order and approve every result.</p>
+      <div class="row"><button class="btn sm ghost" type="button" data-act="crPubOpen" data-arg="0">Cancel</button><span class="grow"></span>
+        <button class="btn sm primary" type="submit"${ui.busy ? ' disabled' : ''}>${ic('globe')} ${ui.busy === Number(s.id) ? 'Putting it online…' : s.online ? 'Update' : 'Put it online'}</button></div></form>`;
+  }
+  if (s.online) return `<div class="cr-online"><span class="chip c-green">Online</span><a class="grow" href="${e(s.online_url)}" target="_blank" rel="noopener">${e(s.online_url.replace(/^https?:\/\//, ''))}</a>
+    <button class="btn sm ghost" data-act="crCopy" data-arg="${e(s.online_url)}">${ic('copy', 13)} Copy link</button>
+    <button class="btn sm ghost" data-act="crPubOpen" data-arg="${s.id}">Edit</button><button class="btn sm ghost" data-act="crUnpublish" data-arg="${s.id}">Take offline</button></div>`;
+  return `<div class="cr-online"><span class="muted sm-t grow">Let anyone order it from a link you post.</span><button class="btn sm" data-act="crPubOpen" data-arg="${s.id}">${ic('globe', 13)} Put it online</button></div>`;
 }
 
 function styleCard(s: any) {
@@ -117,7 +151,8 @@ function styleCard(s: any) {
           <span class="muted sm-t">The full recipe, with your prompts, stays on this computer: <code>data/businesses/${e(s.business_id)}/${e(s.folder)}/SKILL.md</code></span></details>
         <div class="row"><button class="btn sm ghost danger" data-act="crDelete" data-arg="${s.id}">Delete</button><span class="grow"></span>
           <button class="btn sm" data-act="crEdit" data-arg="${s.id}">${ic('edit')} Edit</button>
-          ${s.state === 'listed' ? `<button class="btn sm" data-act="crList" data-arg="${s.id}:0">Unlist</button>` : `<button class="btn sm primary" data-act="crList" data-arg="${s.id}:1">List it</button>`}</div>`}
+          ${s.state === 'listed' ? `<button class="btn sm" data-act="crList" data-arg="${s.id}:0">Unlist</button>` : `<button class="btn sm primary" data-act="crList" data-arg="${s.id}:1">List it</button>`}</div>
+        ${onlineBlock(s)}`}
     </div></article>`;
 }
 
@@ -234,9 +269,12 @@ const val = (f: HTMLFormElement, n: string) => ((f.elements.namedItem(n) as HTML
 register(T, {
   view,
   // A job that needs the creator, from Ready for you: open it on the Sell page.
-  flows: { creators_job: { open: (task, c) => { ui.jobId = Number(task.order) || 0; ui.job = null; ui.jobSig = ''; c.h.go('#/tool/creators/sell'); } } },
+  flows: { creators_order: { open: (_task, c) => { ui.jobId = 0; ui.job = null; c.h.go('#/tool/creators/sell'); } }, creators_job: { open: (task, c) => { ui.jobId = Number(task.order) || 0; ui.job = null; ui.jobSig = ''; c.h.go('#/tool/creators/sell'); } } },
   actions: {
     crOrderOpen: (a) => { ui.ordering = Number(a); C.h.render(); },
+    crPubOpen: (a) => { ui.publishing = Number(a); C.h.render(); },
+    crCopy: (a) => { void navigator.clipboard.writeText(a).then(() => C.h.toast('Link copied. Post it with your style.', 'check')); },
+    crUnpublish: (a) => { void call('unpublish', { id: Number(a) }, 'Offline. The link says it isn’t taking orders.'); },
     crCancel: (a) => { void call('cancel', { id: Number(a) }, 'Order cancelled.'); },
     crAccept: (a) => {
       void C.h.call(T, 'answer', { id: Number(a), accept: true }).then(async (r) => { await C.h.refresh(); C.h.toast('Accepted. The job is starting.', 'check'); if (r?.job) openJob(r.job); else C.h.render(); })
@@ -266,6 +304,16 @@ register(T, {
     },
   },
   forms: {
+    crPublish: (f) => {
+      const id = Number(val(f, 'id'));
+      const s = (C.data.mine ?? []).find((x: any) => Number(x.id) === id);
+      const ways = Object.keys(WAY).filter((k) => (f.elements.namedItem(`way_${k}`) as HTMLInputElement | null)?.checked);
+      ui.busy = id; C.h.render();
+      void C.h.call(T, 'publish', { id, slug: val(f, 'slug'), post: val(f, 'post'), ways, match: val(f, 'match'), word: val(f, 'word'), free_per_day: val(f, 'free'), resample: !s?.online })
+        .then(async (r) => { ui.publishing = 0; await C.h.refresh(); C.h.toast(`Online at ${e(r.url.replace(/^https?:\/\//, ''))}`, 'globe'); })
+        .catch((err) => C.h.toast(e(err?.message ?? 'Couldn’t put it online.'), 'alert'))
+        .finally(() => { ui.busy = 0; C.h.render(); });
+    },
     crSay: (f) => {
       const text = val(f, 'text'); if (!text) return;
       ui.draft = '';

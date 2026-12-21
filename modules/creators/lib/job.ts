@@ -19,9 +19,10 @@ import { pathIn, writeFile } from '../../../src/files.ts';
 import { PERMIT_TOKEN, watchPermits, closeScope } from '../../../src/permits.ts';
 import { recordUse } from '../../../src/usage.ts';
 import * as store from '../../../src/store.ts';
+import { siteCall, siteUpload } from '../../../src/online.ts';
 import type { StepContext } from '../../../src/tools/types.ts';
 
-const MEDIA = /\.(mp4|mov|webm|m4v|gif|png|jpe?g|webp|mp3|wav|m4a)$/i;
+const MEDIA = /\.(mp4|mov|webm|m4v|gif|png|jpe?g|webp|svg|mp3|wav|m4a|pdf|zip)$/i;
 export const taskId = (order: number) => `creators-job-${order}`;
 export const scopeOf = (order: number) => `job:${order}`;
 
@@ -41,13 +42,26 @@ export function sessionFolder(path: string): string {
 
 /** On accept: the job folder (brief, recipe, the original session, inbox/, out/) and where it will run. */
 export async function prepare(creator: number, orderId: number) {
-  const [o] = await q(`SELECT o.*, s.title AS style, s.folder, s.source, s.workspace AS style_workspace, s.est_cost_usd, b.name AS buyer FROM creator_orders o
-    JOIN creator_styles s ON s.id = o.style_id JOIN businesses b ON b.id = o.buyer_id WHERE o.id = $1`, [orderId]);
+  const [o] = await q(`SELECT o.*, s.title AS style, s.folder, s.source, s.workspace AS style_workspace, s.est_cost_usd, COALESCE(b.name, '@' || NULLIF(o.buyer_name, ''), 'a buyer') AS buyer FROM creator_orders o
+    JOIN creator_styles s ON s.id = o.style_id LEFT JOIN businesses b ON b.id = o.buyer_id WHERE o.id = $1`, [orderId]);
   // A style from a recipe says where it runs; one from an agent session runs where that session ran.
   const workspace = o.style_workspace || sessionFolder(o.source);
   if (!workspace || !existsSync(workspace)) throw new Error(`The folder this style was made in (${workspace || 'unknown'}) isn’t on this computer any more.`);
   const rel = `creators/jobs/${orderId}`;
   writeFile(creator, `${rel}/brief.md`, `# Order #${orderId} for ${o.buyer}\n\nStyle: ${o.style}\n\n## What the buyer asked for (their words)\n\n${o.brief}\n`);
+  // An order from flashforward.site: the files the buyer uploaded go in inbox/ (they're deleted once it's delivered).
+  const got: string[] = [];
+  for (const f of (o.files ?? []) as { name: string; url: string }[]) {
+    try {
+      const res = await fetch(f.url, { signal: AbortSignal.timeout(120_000) });
+      if (!res.ok) throw new Error(String(res.status));
+      const name = basename(String(f.name || 'file')).replace(/[^\w.-]+/g, '-') || 'file';
+      writeFile(creator, `${rel}/inbox/${name}`, '');
+      writeFileSync(pathIn(creator, `${rel}/inbox/${name}`), Buffer.from(await res.arrayBuffer()));
+      got.push(name);
+    } catch (e: any) { await say(orderId, 'note', `Couldn’t download the buyer’s file ${f.name}: ${e.message}.`); }
+  }
+  if (got.length) writeFile(creator, `${rel}/brief.md`, `${readFileSync(pathIn(creator, `${rel}/brief.md`), 'utf8')}\n## Files from the buyer (in inbox/)\n\n${got.map((n) => `- ${n}`).join('\n')}\n`);
   for (const f of ['SKILL.md', 'source.md']) {
     const from = pathIn(creator, `${o.folder}/${f}`);
     if (existsSync(from)) copyFileSync(from, pathIn(creator, `${rel}/${f}`));
@@ -180,19 +194,27 @@ export async function turn(ctx: StepContext, orderId: number, message: string) {
 
 /** Put the job in the creator's Ready for you (opens the job's chat). */
 async function needsYou(bid: number, orderId: number, kind: 'answer' | 'decide', what: string) {
-  const [o] = await q(`SELECT b.name AS buyer FROM creator_orders o JOIN businesses b ON b.id = o.buyer_id WHERE o.id = $1`, [orderId]);
+  const [o] = await q(`SELECT COALESCE(b.name, '@' || NULLIF(o.buyer_name, ''), 'a buyer') AS buyer FROM creator_orders o LEFT JOIN businesses b ON b.id = o.buyer_id WHERE o.id = $1`, [orderId]);
   await store.putTask(bid, { id: taskId(orderId), kind, title: `Order #${orderId} for ${o?.buyer ?? 'a business'}: ${what}`, tool: 'creators', flow: 'creators_job', order: orderId });
   await store.setTask(bid, taskId(orderId), 'open', '', { again: false }).catch(() => {});
 }
 
 /** The creator sends the finished file: a copy goes into the buyer's folder, and the buyer's files are deleted. */
-export async function deliver(bid: number, orderId: number) {
+export async function deliver(bid: number, orderId: number, note?: string) {
   const [o] = await q(`SELECT o.*, s.business_id AS creator FROM creator_orders o JOIN creator_styles s ON s.id = o.style_id WHERE o.id = $1`, [orderId]);
   if (!o || Number(o.creator) !== bid) throw new Error('That order isn’t for one of your styles.');
   if (o.state !== 'preview' || !o.result) throw new Error('There’s no finished file to send yet.');
-  const rel = `creators/orders/${orderId}/${basename(o.result)}`;
-  writeFile(Number(o.buyer_id), rel, '');
-  copyFileSync(pathIn(bid, o.result), pathIn(Number(o.buyer_id), rel));
+  let rel = '';
+  if (o.remote_id) {
+    // An order from flashforward.site: the file goes up, and the buyer's order page shows it.
+    const up = await siteUpload(bid, pathIn(bid, o.result));
+    await siteCall(bid, 'state', { id: o.remote_id, state: 'delivered', result: up, note: String(note ?? '').slice(0, 600) });
+    rel = up.url;
+  } else {
+    rel = `creators/orders/${orderId}/${basename(o.result)}`;
+    writeFile(Number(o.buyer_id), rel, '');
+    copyFileSync(pathIn(bid, o.result), pathIn(Number(o.buyer_id), rel));
+  }
   rmSync(pathIn(bid, `${o.job_dir}/inbox`), { recursive: true, force: true });
   await q(`UPDATE creator_orders SET state = 'delivered', delivered = $2, updated_at = now() WHERE id = $1`, [orderId, rel]);
   await say(orderId, 'note', 'Sent to the buyer. The files they gave for this order (inbox/) are deleted.');

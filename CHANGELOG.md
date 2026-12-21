@@ -4,6 +4,15 @@ The app's own changes: the loop, approvals, connectors, the database and the das
 own changelog in its folder (`modules/<id>/CHANGELOG.md`). How versions work: [AGENTS.md → Versions](AGENTS.md#versions)
 and [RELEASING.md](RELEASING.md).
 
+## 1.19.0 (2026-12-21)
+
+- **The online link** (`src/online.ts`, the owner's call 2026-12-21): FlashForward can talk to flashforward.site for a
+  business that connected **FlashForward Creators** (connector `flashforward_site`, a creator token; invite only).
+  Only outgoing calls, every 10 s, and only for those businesses; nothing happens for anyone else (`FF_ONLINE=0` turns
+  it off, `FF_SITE_URL` points it at a preview). Modules use `siteCall()`, `siteUpload()` and `onlinePoll()` (the one
+  timer for everything online, since a module can't run its own). What goes online: `modules/creators/README.md`.
+- **Creators** in the sidebar (module 1.0.0): sell what your own tool or workflow makes, from a link you post.
+
 ## 1.18.2 (2026-12-19)
 
 - **Better product photo scraping (`src/media.ts`)**: `collectPhotos()` reads PNG/JPEG/WebP dimensions from headers (`imageSize`) to drop tiny thumbnails and extreme banners, deduplicates `www.`/query URL variants, falls back to readable image filenames when `alt` is empty instead of repeating the page `<title>`, and ranks product and scene images ahead of generic `og:image`.

@@ -21,6 +21,9 @@ import type { Tool } from '../../src/tools/types.ts';
 import { listSessions, condense, isSessionPath } from './lib/sessions.ts';
 import * as job from './lib/job.ts';
 import { startNow, stopRun } from '../../src/heartbeat.ts';
+import * as store from '../../src/store.ts';
+import { siteCall, SITE_CONNECTOR } from '../../src/online.ts';
+import * as online from './lib/online.ts';
 
 const MEDIA = /\.(mp4|mov|webm|m4v|gif|png|jpe?g|webp|mp3|wav|m4a)$/i;
 const RECIPES = join(import.meta.dirname, 'recipes');
@@ -52,7 +55,7 @@ const STYLE_SCHEMA = {
 
 type Style = Record<string, any>;
 const COLS = `s.id, s.business_id, s.state, s.title, s.line, s.makes, s.inputs, s.tools, s.steps, s.asks, s.autonomous,
-  s.est_cost_usd, s.price_inr, s.delivery, s.folder, s.sample, s.source, s.created_at, s.updated_at`;
+  s.est_cost_usd, s.price_inr, s.delivery, s.folder, s.sample, s.source, s.slug, s.online, s.online_url, s.options, s.created_at, s.updated_at`;
 const withUrl = (s: Style) => ({ ...s, est_cost_usd: s.est_cost_usd == null ? null : Number(s.est_cost_usd),
   sampleUrl: s.sample ? mediaUrl(Number(s.business_id), s.sample) : '' });
 
@@ -121,14 +124,16 @@ export const creators: Tool = {
     const mine = await q(`SELECT ${COLS} FROM creator_styles s WHERE s.business_id = $1 ORDER BY s.created_at DESC`, [bid]);
     const market = await q(`SELECT ${COLS}, b.name AS creator FROM creator_styles s JOIN businesses b ON b.id = s.business_id
       WHERE s.state = 'listed' AND s.business_id <> $1 ORDER BY s.updated_at DESC LIMIT 60`, [bid]);
-    const incoming = await q(`SELECT o.*, s.title AS style, b.name AS buyer FROM creator_orders o JOIN creator_styles s ON s.id = o.style_id
-      JOIN businesses b ON b.id = o.buyer_id WHERE s.business_id = $1 ORDER BY o.created_at DESC LIMIT 50`, [bid]);
+    const incoming = await q(`SELECT o.*, s.title AS style, COALESCE(b.name, '@' || NULLIF(o.buyer_name, ''), 'a buyer') AS buyer FROM creator_orders o JOIN creator_styles s ON s.id = o.style_id
+      LEFT JOIN businesses b ON b.id = o.buyer_id WHERE s.business_id = $1 ORDER BY o.created_at DESC LIMIT 50`, [bid]);
     const outgoing = await q(`SELECT o.*, s.title AS style, s.makes, b.name AS creator FROM creator_orders o JOIN creator_styles s ON s.id = o.style_id
       JOIN businesses b ON b.id = s.business_id WHERE o.buyer_id = $1 ORDER BY o.created_at DESC LIMIT 50`, [bid]);
     const [onb] = await q(`SELECT id, status FROM runs WHERE tool = 'creators' AND step = 'onboard' AND business_id = $1
       AND status IN ('queued', 'running') ORDER BY id DESC LIMIT 1`, [bid]);
     for (const o of outgoing) o.deliveredUrl = o.delivered ? mediaUrl(bid, o.delivered) : '';
-    return { mine: mine.map(withUrl), market: market.map(withUrl), incoming, outgoing, onboarding: onb ? Number(onb.id) : 0 };
+    const [conn] = await q(`SELECT status, account, data FROM connectors WHERE business_id = $1 AND id = $2`, [bid, SITE_CONNECTOR]);
+    const site = conn?.status === 'on' ? { on: true, account: conn.account, handle: conn.data?.handle ?? '', x: conn.data?.x ?? '' } : { on: false };
+    return { mine: mine.map(withUrl), market: market.map(withUrl), incoming, outgoing, onboarding: onb ? Number(onb.id) : 0, site };
   },
 
   routes: {
@@ -205,10 +210,13 @@ export const creators: Tool = {
       return { id: Number(o.id) };
     },
     answer: async (bid, b) => {
-      const [o] = await q(`SELECT o.id, o.state FROM creator_orders o JOIN creator_styles s ON s.id = o.style_id WHERE o.id = $1 AND s.business_id = $2`, [Number(b.id), bid]);
+      const [o] = await q(`SELECT o.id, o.state, o.remote_id FROM creator_orders o JOIN creator_styles s ON s.id = o.style_id WHERE o.id = $1 AND s.business_id = $2`, [Number(b.id), bid]);
       if (!o) throw new Error('That request isn’t for one of your styles.');
       if (o.state !== 'requested') throw new Error('You’ve already answered this one.');
+      // An order from flashforward.site: the buyer's page says it first (if the site can't be reached, nothing changes).
+      if (o.remote_id) await siteCall(bid, 'state', { id: o.remote_id, state: b.accept ? 'accepted' : 'declined', note: clean(b.note, 600) });
       await q(`UPDATE creator_orders SET state = $2, note = $3, updated_at = now() WHERE id = $1`, [o.id, b.accept ? 'accepted' : 'declined', clean(b.note, 600)]);
+      await store.setTask(bid, online.orderTask(Number(o.id)), 'done', b.accept ? 'Accepted' : 'Declined').catch(() => {});
       if (!b.accept) return { ok: true };
       // Accepting starts the job: its folder, then its first turn in the background.
       try { await job.prepare(bid, Number(o.id)); }
@@ -219,8 +227,8 @@ export const creators: Tool = {
     /** One order's job: the order, its chat, the run going now, and Allow / Deny cards waiting for the creator. */
     job: async (bid, b) => {
       const id = Number(b.id);
-      const [o] = await q(`SELECT o.*, s.title AS style, s.business_id AS creator, s.est_cost_usd, bu.name AS buyer FROM creator_orders o
-        JOIN creator_styles s ON s.id = o.style_id JOIN businesses bu ON bu.id = o.buyer_id WHERE o.id = $1 AND s.business_id = $2`, [id, bid]);
+      const [o] = await q(`SELECT o.*, s.title AS style, s.business_id AS creator, s.est_cost_usd, COALESCE(bu.name, '@' || NULLIF(o.buyer_name, ''), 'a buyer') AS buyer FROM creator_orders o
+        JOIN creator_styles s ON s.id = o.style_id LEFT JOIN businesses bu ON bu.id = o.buyer_id WHERE o.id = $1 AND s.business_id = $2`, [id, bid]);
       if (!o) throw new Error('That order isn’t for one of your styles.');
       const msgs = await q('SELECT id, who, text, at FROM creator_job_msgs WHERE order_id = $1 ORDER BY id', [id]);
       const [run] = await q(`SELECT id, status FROM runs WHERE tool = 'creators' AND step = 'job' AND business_id = $1 AND input->>'order' = $2
@@ -257,7 +265,15 @@ export const creators: Tool = {
       await stopRun(Number(run.id), bid);
       return { ok: true };
     },
-    deliver: async (bid, b) => { await job.deliver(bid, Number(b.id)); return { ok: true }; },
+    deliver: async (bid, b) => { await job.deliver(bid, Number(b.id), clean(b.note, 600)); return { ok: true }; },
+    /** Put a style on flashforward.site (or update it there): its public listing, sample and how people get it. */
+    publish: async (bid, b) => online.publish(bid, await myStyle(bid, b.id), b),
+    unpublish: async (bid, b) => {
+      const s = await myStyle(bid, b.id);
+      if (s.slug) await siteCall(bid, 'unpublish', { slug: s.slug });
+      await q('UPDATE creator_styles SET online = false, updated_at = now() WHERE id = $1', [s.id]);
+      return { ok: true };
+    },
     cancel: async (bid, b) => {
       const n = await q(`UPDATE creator_orders SET state = 'cancelled', updated_at = now() WHERE id = $1 AND buyer_id = $2 AND state IN ('requested', 'accepted') RETURNING id`, [Number(b.id), bid]);
       if (!n.length) throw new Error('That order can’t be cancelled now.');

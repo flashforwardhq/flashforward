@@ -11,6 +11,7 @@ import * as store from './store.ts';
 import { ROOT } from './config.ts';
 import { q } from './db.ts';
 import { TOOLS } from './tools/index.ts';
+import { siteCallWith } from './online.ts';
 
 export type ConnectorDef = {
   id: string;
@@ -201,6 +202,20 @@ export const CONNECTORS: ConnectorDef[] = [
       const host = /vercel\.com$/.test(u.hostname) ? 'Vercel' : /netlify\.com$/.test(u.hostname) ? 'Netlify' : /cloudflare\.com$/.test(u.hostname) ? 'Cloudflare Pages' : '';
       if (u.protocol !== 'https:' || !host) throw new Error('That doesn’t look like a Vercel, Netlify or Cloudflare deploy hook.');
       return { account: `${host} hook ${last4(key.trim())}` };
+    },
+  },
+  {
+    id: 'flashforward_site', name: 'FlashForward Creators', kind: 'key',
+    what: 'Lists your styles on flashforward.site so people can order them from your link, and brings their orders here. You accept every order and approve every result; the work runs on this computer.',
+    link: 'https://flashforward.site', hint: 'ffc_…',
+    steps: [
+      'Creators is invite only for now: the FlashForward team sends you a creator token (it starts with ffc_).',
+      'Paste it below. Only this computer keeps it.',
+      'Then open Creators → Sell, and put a style online.',
+    ],
+    async test(key) {
+      const me = await siteCallWith(key.trim(), 'me');
+      return { account: `${me.name || me.handle}${me.x ? ` · @${me.x}` : ''}`, data: { handle: me.handle, x: me.x, site: me.site } };
     },
   },
   {

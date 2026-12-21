@@ -9,6 +9,7 @@ import { config, ROOT } from './config.ts';
 import { connect, close, q } from './db.ts';
 import * as store from './store.ts';
 import * as heartbeat from './heartbeat.ts';
+import { startOnline } from './online.ts';
 import { capture, describeBusiness, setTelemetry, startTelemetry, telemetryState } from './telemetry.ts';
 import { AGENTS, defaultAgent, resolvedModel, savedAgent, versionOf } from './agents.ts';
 import { agentSetupState, browserChallenge, chooseBrowser, chromeAction, configureBrowser, connectAgent, isDownloadChallenge, setAgentEffort, setAgentModel } from './agent-setup.ts';
@@ -660,6 +661,7 @@ else {
   });
   server.listen(config.port, '127.0.0.1', () => {
     heartbeat.start();
+    startOnline(); // flashforward.site, only for businesses that connected it (app 1.19.0, src/online.ts)
     startTelemetry();
     console.log(`[flashforward] ${APP_VERSION}  ·  open http://localhost:${config.port}  ·  database: ${config.databaseUrl ? 'DATABASE_URL' : 'data/postgres'}  ·  Ctrl+C to stop`);
   });

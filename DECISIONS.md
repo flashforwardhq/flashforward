@@ -6,6 +6,31 @@ Older decisions (before 2026-12-09) are in `GAMEPLAN.md`, `PLAN.md` and `modules
 
 How to add one: date, the decision in plain words, **Why**, and where it's built (version) if it is.
 
+## 2026-12-21
+
+- **Creators sell what their tool or workflow makes, never the code.** A buyer asks the creator's agent to make their
+  thing with the creator's tool; there's no "run it yourself" for buyers. **Why:** creators who build tools today can
+  only give them away or sell the code; this lets them earn from it and keep it private. *Built: Creators 1.0.0.*
+- **Buyers order from the creator's own link on flashforward.site, with no install; the work runs on the creator's
+  computer, in their own agent and tools.** The creator's post is the shop window. **Why:** creators already have the
+  audience ("how did you make this?"), so FlashForward doesn't need a marketplace first. *Built: app 1.19.0 (the online
+  link, `src/online.ts`), Creators 1.0.0, the site's `api/creators.js`.*
+- **The creator accepts every order and approves every result; FlashForward does neither.** FlashForward helps them
+  reach buyers and automates the work around it. The agent works on its own and pulls the creator in whenever needed;
+  a job waiting on the creator waits, it doesn't fail. **Why:** it's the creator's work and name; and it keeps each run
+  the creator's own work on their own computer. *Built: Creators 1.0.0.*
+- **Jobs run on the creator's own agent login (their plan); an API key is optional, not required.** **Why:** the
+  creator runs their own tools and workflow and makes the asset themselves; FlashForward never touches their
+  credentials. (Anthropic's terms were read out on 2026-12-21: no routing others' requests through plan credentials, no
+  reselling usage, plan limits assume ordinary use; the owner decided the creator-in-the-loop model covers it.)
+- **Two ways to get a style: pay, or share first (like creators' "repost and comment and I'll send it").** The creator
+  chooses per style which are offered (quote, reply, post the link, repost, follow; any one or all), their post, a
+  reply word and the free orders a day. Shares with their own link are checked with X's public oEmbed; repost and
+  follow are on trust. **Why:** creators today post to grow; a share that shows their work brings their next buyers.
+  *Built: sharing in Creators 1.0.0 and the site; paying comes next (Razorpay), not in the pilot.*
+- **The pilot is invite only:** the team makes each creator and sends their token (`scripts/creator-invite.mjs` in the
+  site's repo); sign-up comes later. **Why:** to try it with a few creators before anything else.
+
 ## 2026-12-19
 
 - **Posts visually pick from a contact sheet (`photos.png`), product photos are collected before the first 4 posts and filtered/ranked on scrape, and `site.png` shows the desktop hero whole without cropping:** `startFirstPosts()` runs `collectPhotos()` alongside `collectLogo()`; `collectPhotos()` drops tiny/banner dimensions, deduplicates `www.` URLs, labels from filenames when `alt` is empty, and ranks product/scene images ahead of generic `og:image`; `write_post` renders one labeled `photos.png` contact sheet for both writer and check (keeping all candidate photos in `assets` so check can swap); and `siteShot()` captures 1200×800 while `tweet-picture` renders `site.png` with `object-fit: contain`. **Why:** in onboarding, `tweet-picture` ran before `collectPhotos()` finished, fell back to a 500×1084 phone `site.png` cropped via `object-fit: cover` (slicing headlines mid-letter), and had no clean way for the model to visually compare scraped photos in one step. *Built: app 1.18.2, Social 1.5.1.*

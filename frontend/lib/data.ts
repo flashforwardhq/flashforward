@@ -118,6 +118,7 @@ export const CONNECTIONS = [
   { id: 'shopify', name: 'Shopify', group: 'account', what: 'Products, customers and page fixes', uses: ['seo', 'email'] },
   { id: 'website', name: 'Your website', group: 'account', what: 'Its code, in a folder here or on GitHub, so approved SEO changes go live', uses: ['seo'] },
   { id: 'gsc', name: 'Google Search Console', group: 'account', what: 'How you rank and get clicks on Google', uses: ['seo'] },
+  { id: 'flashforward_site', name: 'FlashForward Creators', group: 'account', what: 'Your styles on flashforward.site: people order from your link, the orders come here', uses: ['creators'] },
   { id: 'gmail', name: 'Gmail', group: 'account', what: 'Send emails from your own address', uses: ['email'] },
   { id: 'dataforseo', name: 'DataForSEO', group: 'paid', what: 'Keyword volumes, Google results and AI answers (AI Mode, ChatGPT), per call', uses: ['seo'] },
   { id: 'treg', name: 'treg', group: 'paid', what: 'One key for many data providers, including DataForSEO’s keyword and AI-answer data', uses: ['seo'] },
