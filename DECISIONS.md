@@ -28,6 +28,9 @@ How to add one: date, the decision in plain words, **Why**, and where it's built
   reply word and the free orders a day. Shares with their own link are checked with X's public oEmbed; repost and
   follow are on trust. **Why:** creators today post to grow; a share that shows their work brings their next buyers.
   *Built: sharing in Creators 1.0.0 and the site; paying comes next (Razorpay), not in the pilot.*
+- **The site's database is Postgres on Railway (US East, near Vercel's `iad1`), not Neon.** The owner's choice: one
+  provider they already use for the backend. node-postgres with one connection per function; files stay on Vercel
+  Blob. *Built: the site's `api/_lib/creators.js`.*
 - **The pilot is invite only:** the team makes each creator and sends their token (`scripts/creator-invite.mjs` in the
   site's repo); sign-up comes later. **Why:** to try it with a few creators before anything else.
 
