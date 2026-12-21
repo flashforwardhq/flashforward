@@ -209,7 +209,7 @@ export const CONNECTORS: ConnectorDef[] = [
     what: 'Lists your styles on flashforward.site so people can order them from your link, and brings their orders here. You accept every order and approve every result; the work runs on this computer.',
     link: 'https://flashforward.site', hint: 'ffc_…',
     steps: [
-      'Creators is invite only for now: the FlashForward team sends you a creator token (it starts with ffc_).',
+      'Join on flashforward.site/creators: you get your creator key (it starts with ffc_), shown once.',
       'Paste it below. Only this computer keeps it.',
       'Then open Creators → Sell, and put a style online.',
     ],

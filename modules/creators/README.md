@@ -11,7 +11,7 @@ approves every result.** Nothing is made before they accept, and nothing reaches
 
 1. **A style.** In Creators → Sell, add one from an agent session (Flash reads it and writes the recipe) or from a
    ready recipe. The recipe (`SKILL.md`) stays on this computer.
-2. **Online.** Connect **FlashForward Creators** (Connectors; invite only, with a creator token), then **Put it online**
+2. **Online.** Connect **FlashForward Creators** (Connectors, with the creator key you get by joining on flashforward.site/creators), then **Put it online**
    on the style: its link name, your post on X, how people get it (quote, reply, post the link, repost or follow; any
    one or all), a reply word, and the free orders a day. You get `flashforward.site/c/<you>/<style>`; post it.
 3. **An order.** A buyer opens the link, fills in what the style needs (and up to 3 files), shares as asked and pastes

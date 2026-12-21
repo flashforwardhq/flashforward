@@ -8,6 +8,11 @@ How to add one: date, the decision in plain words, **Why**, and where it's built
 
 ## 2026-12-21
 
+- **flashforward.site/creators explains Creators and anyone can join there, free.** Joining makes the creator's
+  account and shows their key once, with a setup prompt for their agent and the steps to put a style online; we offer
+  to help them set up, on a call if they like. ~~Invite only~~ (earlier today). **Why:** the owner wants creators to
+  sign up on their own and be helped to put their listings up. Guarded by a hidden bot field and 3 joins a day per
+  address. Until Creators is merged into main, the setup prompt checks out the `HireCreators` branch.
 - **Creators sell what their tool or workflow makes, never the code.** A buyer asks the creator's agent to make their
   thing with the creator's tool; there's no "run it yourself" for buyers. **Why:** creators who build tools today can
   only give them away or sell the code; this lets them earn from it and keep it private. *Built: Creators 1.0.0.*

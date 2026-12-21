@@ -7,7 +7,7 @@ and [RELEASING.md](RELEASING.md).
 ## 1.19.0 (2026-12-21)
 
 - **The online link** (`src/online.ts`, the owner's call 2026-12-21): FlashForward can talk to flashforward.site for a
-  business that connected **FlashForward Creators** (connector `flashforward_site`, a creator token; invite only).
+  business that connected **FlashForward Creators** (connector `flashforward_site`, the creator key from joining on flashforward.site/creators).
   Only outgoing calls, every 10 s, and only for those businesses; nothing happens for anyone else (`FF_ONLINE=0` turns
   it off, `FF_SITE_URL` points it at a preview). Modules use `siteCall()`, `siteUpload()` and `onlinePoll()` (the one
   timer for everything online, since a module can't run its own). What goes online: `modules/creators/README.md`.

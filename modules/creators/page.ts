@@ -105,7 +105,7 @@ const WAY: Record<string, string> = { quote: 'Quoted your post', reply: 'Replied
 
 function onlineBlock(s: any) {
   const site = C.data.site ?? { on: false };
-  if (!site.on) return `<div class="cr-online"><span class="muted sm-t">${ic('globe', 12)} Put it online so anyone can order it from your link: connect <b>FlashForward Creators</b> in <a href="#/connectors">Connectors</a> (invite only for now).</span></div>`;
+  if (!site.on) return `<div class="cr-online"><span class="muted sm-t">${ic('globe', 12)} Put it online so anyone can order it from your link: connect <b>FlashForward Creators</b> in <a href="#/connectors">Connectors</a> (get your key at flashforward.site/creators).</span></div>`;
   const o = s.options ?? {};
   if (ui.publishing === Number(s.id)) {
     const ways = o.ways ?? ['quote'];
